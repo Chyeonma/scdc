@@ -4,7 +4,7 @@ Trang này mô tả các môi trường chạy SCDC: môi trường phát triể
 
 Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/development.md); thao tác phát hành xem [vận hành](../guides/operations.md).
 
-**Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md) và [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md). Nhánh S3-07/S3-08 đã tách `SCDC.Messaging.Api` và cấu hình database riêng, nhưng dữ liệu dev Messaging vẫn ở `scdc_chat` tới khi phê duyệt cutover; Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).
+**Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Messaging dùng `scdc_messaging`, giữ nguồn cũ `scdc_chat/messaging` với tài khoản nguồn `NOLOGIN`; PR #64 chờ review/merge. Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).
 
 ## Môi trường phát triển hiện tại
 
@@ -14,7 +14,7 @@ Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/
 | Identity | API tài khoản, phiên, worker thu hồi/công bố Redis và worker email tùy cấu hình | [Service](../../services/Identity/README.md), [Program](../../services/Identity/SCDC.Identity.Api/Program.cs) |
 | Community | API cộng đồng, worker quyền/tạo phòng; Identity và Messaging qua gRPC/mTLS | [Service](../../services/Community/README.md), [Program](../../services/Community/SCDC.Community.Api/Program.cs) |
 | SCDC.Messaging.Api | Messaging: DM, ChatHub, outbox và reconciler; gọi Identity qua mạng | [Program](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [appsettings](../../services/Messaging/SCDC.Messaging.Api/appsettings.json), [Dockerfile](../../services/Messaging/SCDC.Messaging.Api/Dockerfile) |
-| PostgreSQL | `scdc_identity` ở instance riêng; `scdc_community` và `scdc_messaging` là cấu hình mới trên instance còn lại; dev Messaging chưa cutover vẫn dùng nguồn `scdc_chat` | [Compose](../../compose.yaml), [Identity](../../database/postgres/identity/README.md), [Community](../../database/postgres/community/README.md) |
+| PostgreSQL | `scdc_identity` ở instance riêng; `scdc_community` và `scdc_messaging` trên instance còn lại; mỗi owner có credential riêng, nguồn lịch sử giữ tài khoản `NOLOGIN` | [Compose](../../compose.yaml), [Identity](../../database/postgres/identity/README.md), [Community](../../database/postgres/community/README.md), [Messaging](../../database/postgres/messaging/README.md) |
 | Volume `scdc-postgres-data` | Giữ dữ liệu DB qua khởi động lại | Compose |
 | Volume `scdc-community-keys` | Key ring cursor Community | Compose |
 | Volume `identity-user-search-keys` | Key ring cursor tìm người của Identity, giữ khóa cũ | Compose |

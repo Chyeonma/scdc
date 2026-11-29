@@ -35,4 +35,4 @@ rõ kết quả vẫn trả về client để đối chiếu bằng cùng `clien
 [Tính năng](../../docs/features/messaging/README.md), [chat nhóm](../../docs/features/messaging/group-messaging.md),
 [tổ chức backend](../../docs/system/backend.md#application-use-cases) và
 [hồ sơ S3-07/S3-08](../../docs/records/verification/architecture/s3-07-s3-08-2026-11-29.md)
-ghi phạm vi, kiểm thử và phần chuyển dev còn chờ phê duyệt.
+ghi phạm vi, kiểm thử và cutover dev đã hoàn tất ngày 2026-11-29; PR #64 còn chờ review/merge.
