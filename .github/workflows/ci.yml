@@ -112,13 +112,16 @@ jobs:
       - name: Upgrade Identity email test schema
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261126_e4-01_email_upgrade.sql
       - name: Test backend
-        run: dotnet test SCDC.slnx --configuration Release --no-build --logger "trx;LogFileName=backend.trx" --results-directory artifacts/ci/backend
+        run: python3 scripts/test_backend.py
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: backend-test-results
-          path: artifacts/ci/backend/*.trx
+          path: |
+            artifacts/ci/backend/**/*.trx
+            artifacts/ci/backend/**/Sequence*.xml
+            artifacts/ci/backend/summary.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -215,7 +218,7 @@ jobs:
           --source-container "$SOURCE_CONTAINER" --source-port 5433
           --target-container "$SOURCE_CONTAINER" --target-port 5433
       - name: Upload transfer summary
-        # Both transfers keep private dumps/manifests out of CI artifacts.
+        # Transfer runners keep private dumps/manifests out of CI artifacts.
         if: always()
         uses: actions/upload-artifact@v6
         with:
