@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <Protobuf Include="../../../docs/contracts/grpc/identity/access.proto" ProtoRoot="../../../docs/contracts/grpc" GrpcServices="Both" />
+    <Protobuf Include="../../../docs/contracts/grpc/identity/operator.proto" ProtoRoot="../../../docs/contracts/grpc" GrpcServices="Both" />
   </ItemGroup>
 </Project>

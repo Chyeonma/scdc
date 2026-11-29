@@ -137,3 +137,24 @@ checksum khác. [Hồ sơ E4-01](../../../docs/records/verification/authenticati
 Schema legacy khác cột/ràng buộc đã rà sẽ bị từ chối. Envelope legacy còn hạn
 chưa có ledger v1 cần kế hoạch chuyển key/envelope riêng; migration không
 tự hủy thư đang chờ. [Kiểm chứng nhận diện legacy](../../../docs/records/verification/authentication/e4-01-legacy-adoption-2026-11-26.md).
+
+<a id="account-upgrades"></a>
+
+## Nâng cấp tài khoản — ACC-W05/06
+
+Sau baseline và E4-01, áp theo thứ tự:
+
+1. `20261129_acc-w05_validation.sql` (`2026112901`): trim/giới hạn UTF-16 của hồ sơ;
+   dừng nguyên tử nếu dữ liệu cũ cần xem xét, không tự cắt hoặc chuẩn hóa dữ liệu.
+2. `20261129_acc-w06_operator.sql` (`2026112902`): biên nhận immutable của lệnh
+   khóa/mở khóa, chỉ chứa ID/fingerprint/thời điểm; FK tới coordinator được kiểm
+   tra lúc commit cùng lệnh đã nhận. Runtime chỉ SELECT/INSERT bảng này.
+
+`make migrate` dừng/drain writer, chạy job `identity-account-migration`; `make up`
+chỉ đối chiếu checksum bằng `--check`, không tự nâng cấp. DbMigrator nhận từng
+file cùng credential owner như E4-01; áp lại cùng checksum không ghi dữ liệu,
+sai thứ tự/checksum bị từ chối. Readiness kiểm hiện vật mới mà không cấp quyền
+đọc/ghi migration ledger cho runtime. Bootstrap/transfer exports giữ nguyên.
+
+CLI operator không chạy migration và không nhận credential owner/runtime.
+Xem [cách cấp quyền và dùng CLI](../../../services/Identity/SCDC.Identity.Operator/README.md).

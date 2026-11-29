@@ -330,6 +330,8 @@ public sealed class IdentityNetworkFixture : IAsyncLifetime
         Community = new HttpClient { BaseAddress = new Uri(Address(CommunityHost.Services, "http")) };
         var identity=Settings("identity-service","chat-service");
         identity["InternalRpc:AllowedPeers:1"]="community-service";
+        identity["InternalRpc:AllowedPeers:2"]="identity-operator-test";
+        identity["InternalRpc:AllowedPeers:3"]="identity-operator-denied";
         if (EmailSender is not null)
         {
             identity["Modules:Identity:Email:Enabled"] = "true";
@@ -392,7 +394,7 @@ public sealed class IdentityNetworkFixture : IAsyncLifetime
         caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign|X509KeyUsageFlags.CrlSign,true));
         using var ca=caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-7),DateTimeOffset.UtcNow.AddDays(7));
         File.WriteAllText(Path.Combine(directory,"ca.crt"),ca.ExportCertificatePem());
-        foreach(var peer in new[]{"identity-service","chat-service","community-service","other-service","expired","untrusted"})
+        foreach(var peer in new[]{"identity-service","chat-service","community-service","other-service","expired","untrusted","identity-operator-test","identity-operator-denied"})
         {
             using var key=RSA.Create(2048);
             var name=peer=="expired"?"chat-service":peer;

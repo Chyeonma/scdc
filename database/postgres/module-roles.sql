@@ -73,6 +73,9 @@ DO $$ BEGIN
         REVOKE DELETE ON identity.access_scopes,identity.access_changes,identity.session_publications FROM scdc_identity;
         REVOKE UPDATE,DELETE ON identity.access_change_acks FROM scdc_identity;
     END IF;
+    IF to_regclass('identity.operator_requests') IS NOT NULL THEN
+        REVOKE UPDATE,DELETE ON identity.operator_requests FROM scdc_identity;
+    END IF;
 END $$;
 
 DO $$ BEGIN

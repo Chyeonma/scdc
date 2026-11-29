@@ -23,6 +23,7 @@
     <Project Path="services/Identity/SCDC.Identity.Domain/SCDC.Identity.Domain.csproj" />
     <Project Path="services/Identity/SCDC.Identity.Infrastructure/SCDC.Identity.Infrastructure.csproj" />
     <Project Path="services/Identity/SCDC.Identity.Grpc/SCDC.Identity.Grpc.csproj" />
+    <Project Path="services/Identity/SCDC.Identity.Operator/SCDC.Identity.Operator.csproj" />
   </Folder>
   <Folder Name="/services/Community/">
     <Project Path="services/Community/SCDC.Community.Api/SCDC.Community.Api.csproj" />

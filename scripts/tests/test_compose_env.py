@@ -52,6 +52,23 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.assertEqual(services["community-database-init"]["environment"],
                          services["community-cutover-gate"]["environment"])
 
+    def test_operator_permissions_are_opt_in_and_only_reach_identity(self):
+        base = self.resolve()
+        self.assertNotIn("Modules__Identity__Operator__Enabled", base["identity-service"]["environment"])
+        policy = self.directory / "operator rights.env"
+        policy.write_text("InternalRpc__AllowedPeers__2=identity-operator-test\n"
+                          "Modules__Identity__Operator__Enabled=true\n"
+                          "Modules__Identity__Operator__Environment=isolated-demo\n")
+        self.environment["SCDC_IDENTITY_OPERATOR_ENV_FILE"] = str(policy)
+        enabled = self.resolve("ops/compose/compose.identity-operator.yaml")
+        self.assertEqual(set(base), set(enabled))
+        identity = enabled["identity-service"]["environment"]
+        self.assertEqual(identity["Modules__Identity__Operator__Enabled"], "true")
+        self.assertEqual(identity["InternalRpc__AllowedPeers__2"], "identity-operator-test")
+        for name, service in enabled.items():
+            if name != "identity-service":
+                self.assertFalse(any(key.startswith("Modules__Identity__Operator__") for key in service.get("environment", {})))
+
     def test_dev_sample_email_and_rollback_layers_keep_their_overrides(self):
         services = self.resolve("compose.dev.yaml", "ops/compose/compose.sample.yaml",
                                 "ops/compose/compose.email.yaml", "ops/compose/compose.community-rollback.yaml")

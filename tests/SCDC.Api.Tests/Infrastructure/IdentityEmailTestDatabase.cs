@@ -12,8 +12,8 @@ internal static class IdentityEmailTestDatabase
         var sql = await File.ReadAllTextAsync(Path.Combine(
             SCDC.Api.Tests.Community.CommunityMigrationTests.RepoRoot, "database/postgres/identity", IdentityEmailMigration.FileName));
         await IdentityEmailMigration.ApplyAsync(adminConnection, sql);
-        var validation = await File.ReadAllTextAsync(Path.Combine(
-            SCDC.Api.Tests.Community.CommunityMigrationTests.RepoRoot, "database/postgres/identity", IdentityOwnerMigration.ValidationFileName));
-        await IdentityOwnerMigration.ApplyAsync(adminConnection, IdentityOwnerMigration.ValidationFileName, validation);
+        foreach (var file in IdentityOwnerMigration.Files)
+            await IdentityOwnerMigration.ApplyAsync(adminConnection, file, await File.ReadAllTextAsync(Path.Combine(
+                SCDC.Api.Tests.Community.CommunityMigrationTests.RepoRoot, "database/postgres/identity", file)));
     }
 }

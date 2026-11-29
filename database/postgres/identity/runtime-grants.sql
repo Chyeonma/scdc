@@ -13,6 +13,9 @@ DO $$ BEGIN
     IF to_regclass('identity.legacy_schema_migrations') IS NOT NULL THEN
         REVOKE ALL ON identity.legacy_schema_migrations FROM scdc_identity;
     END IF;
+    IF to_regclass('identity.operator_requests') IS NOT NULL THEN
+        REVOKE UPDATE,DELETE ON identity.operator_requests FROM scdc_identity;
+    END IF;
 END $$;
 REVOKE UPDATE,DELETE ON identity.security_events FROM scdc_identity;
 REVOKE DELETE ON identity.access_scopes,identity.access_changes,identity.session_publications FROM scdc_identity;

@@ -14,6 +14,7 @@ job tạo khóa, migration, gate chuyển dữ liệu hoặc service mẫu.
 | [`compose.prepare.yaml`](compose/compose.prepare.yaml) | Công cụ chạy một lần; script gọi đích danh bằng `run --rm --no-deps` |
 | [`compose.sample.yaml`](compose/compose.sample.yaml) | Service mẫu và đường health/JWT demo, bật bằng `SAMPLE=1` |
 | [`compose.email.yaml`](compose/compose.email.yaml) | Cấu hình SMTP tùy chọn cho worker Identity |
+| [`compose.identity-operator.yaml`](compose/compose.identity-operator.yaml) | Quyền CLI khóa/mở khóa opt-in, nạp env file đã duyệt ngoài repo vào Identity hiện có |
 | [`compose.community-preview.yaml`](compose/compose.community-preview.yaml) | Stack preview riêng |
 | [`compose.community-rollback.yaml`](compose/compose.community-rollback.yaml) | Cấu hình rollback, chỉ dùng sau rollback dữ liệu được kiểm chứng |
 | [`tests/compose/`](../tests/compose/) | Stack kiểm thử riêng, có dữ liệu và project riêng |
@@ -44,6 +45,11 @@ chọn chế độ tương ứng. File env của công cụ tạo khóa/migratio
 owner; mỗi database Community/Messaging có `compose.admin.env` cho bootstrap/gate.
 Preview độc lập dùng `compose.preview.env`, không lấy cấu hình runtime thật.
 Sample có [`services/Sample/compose.env`](../services/Sample/compose.env).
+
+Quyền vận hành tài khoản dùng [mẫu riêng](../services/Identity/compose.operator.env.example)
+và `SCDC_IDENTITY_OPERATOR_ENV_FILE` ngoài repo, chỉ bật khi chọn overlay operator.
+Chứng thư/private key của operator giữ ở máy CLI; không mount vào host Identity.
+Xem [cấp quyền và chạy CLI](../services/Identity/SCDC.Identity.Operator/README.md).
 
 - `appsettings.json` giữ mặc định của ứng dụng và chính sách nghiệp vụ.
 - `compose*.env` giữ cấu hình container được version cùng source: endpoint,
