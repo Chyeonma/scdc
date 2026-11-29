@@ -4,7 +4,7 @@
 
 Cách cài đặt, chạy, cấu hình và kiểm thử SCDC trên máy phát triển.
 
-**Cập nhật:** 2026-11-28, Identity/Community có host/database riêng; Messaging trong `SCDC.Api`, Compose runtime và công cụ chuẩn bị đã tách. Riêng Community (database thử, kiểm thử, migration) xem [mục 8](#community).
+**Cập nhật:** 2026-11-28, Identity/Community có host/database riêng; Messaging, Compose runtime và công cụ chuẩn bị đã tách. Riêng Community (database thử, kiểm thử, migration) xem [mục 8](#community).
 
 Các lệnh chạy từ thư mục gốc repo, trừ khi ghi khác. Cấu hình và dữ liệu mẫu chỉ dùng cho môi trường phát triển.
 
@@ -119,7 +119,7 @@ Gateway chuyển `/api/v1/auth`, `/api/v1/users`, `/api/v1/health/identity` và 
 
 RPC HTTP/2 TLS nghe cổng nội bộ 8443, bắt buộc mTLS hai chiều và peer allowlist. Mapping `InternalRpc:PeerOwners:chat-service` chỉ có Messaging; `community-service` có Community và delegation `ChannelRead` giới hạn như cấu hình bên dưới. Client xác minh tên service và CA; mỗi lời gọi có deadline hai giây và truyền cancellation. Public HTTP 8080 không cho JWT người dùng thay chứng chỉ RPC.
 
-Chạy riêng `SCDC.Api` cần host Identity và cấu hình `InternalRpc` tương ứng. Mục Community bên dưới cấu hình database cho test, không khởi động host ghép. Để chạy ứng dụng hiện tại, dùng Compose. Backend test component ghép module trong TestServer; `IdentityNetworkTests` và `CommunityNetworkTests` dùng ba Kestrel host thật, ba database thử và Redis để kiểm chứng mạng.
+Chạy riêng `SCDC.Messaging.Api` cần host Identity và cấu hình `InternalRpc` tương ứng. Mục Community bên dưới cấu hình database cho test, không khởi động host ghép. Để chạy ứng dụng hiện tại, dùng Compose. Backend test component ghép module trong TestServer; `IdentityNetworkTests` và `CommunityNetworkTests` dùng ba Kestrel host thật, ba database thử và Redis để kiểm chứng mạng.
 
 Nếu Chromium chạy bằng Playwright `launchServer` trên cùng máy, có thể đặt `SCDC_BROWSER_WS_ENDPOINT` cho runner E2E; phiên bản Playwright của server và client phải trùng. Mặc định runner vẫn dùng browser local.
 
@@ -129,7 +129,7 @@ Nếu Chromium chạy bằng Playwright `launchServer` trên cùng máy, có th�
 
 ### Community tích hợp — bước 2 S3-10
 
-Host Community có chế độ `CommunityHost__Integrated=true` để chạy worker và gọi Identity/Messaging bằng gRPC/mTLS. `SCDC.Api` chỉ chứa Messaging, không còn source hoặc đăng ký Community; mỗi host chỉ nhận database của owner mình. [Cấu hình ba host](../../services/Community/README.md#chế-độ-tích-hợp-qua-mạng) ghi endpoint, allowlist, delegation `ChannelRead` và cách cấp bộ chứng chỉ ba peer vào thư mục thử mới. Profile preview mặc định phía trên vẫn ở chế độ chuẩn bị.
+Host Community có chế độ `CommunityHost__Integrated=true` để chạy worker và gọi Identity/Messaging bằng gRPC/mTLS. `SCDC.Messaging.Api` chỉ chứa Messaging, không còn source hoặc đăng ký Community; mỗi host chỉ nhận database của owner mình. [Cấu hình ba host](../../services/Community/README.md#chế-độ-tích-hợp-qua-mạng) ghi endpoint, allowlist, delegation `ChannelRead` và cách cấp bộ chứng chỉ ba peer vào thư mục thử mới. Profile preview mặc định phía trên vẫn ở chế độ chuẩn bị.
 
 `CommunityNetworkTests` dựng ba Kestrel host thật và ba database thử riêng từ baseline, dùng PostgreSQL/Redis và các biến môi trường test backend hiện hành. Fixture cần tài khoản admin test được tạo database; từ chối database nguồn không có hậu tố `_test`, tự xóa database sinh ra khi kết thúc. Chạy riêng bằng `dotnet test SCDC.slnx --configuration Release --filter FullyQualifiedName~CommunityNetworkTests`. Chuyển dữ liệu, callback Identity và gateway dev thật thuộc bước 3, không thực hiện chỉ bằng việc bật flag trên stack đang dùng.
 
@@ -201,7 +201,7 @@ Cả ba dùng chung [compose.yaml](../../compose.yaml) và Dockerfile. Chọn m�
 
 ### Debug backend local
 
-Phần này là tùy chọn; cần .NET SDK 10. Mỗi host chạy trên máy chỉ nhận connection của owner mình, khóa và cấu hình RPC/mTLS tương ứng. API không tự đọc `.env` của Compose. Cấu hình [Identity](../../services/Identity/README.md) và [ba host](../../services/Community/README.md#chế-độ-tích-hợp-qua-mạng) là đầu vào bắt buộc; một lệnh chạy `SCDC.Api` không cung cấp API Identity hoặc Community.
+Phần này là tùy chọn; cần .NET SDK 10. Mỗi host chạy trên máy chỉ nhận connection của owner mình, khóa và cấu hình RPC/mTLS tương ứng. API không tự đọc `.env` của Compose. Cấu hình [Identity](../../services/Identity/README.md) và [ba host](../../services/Community/README.md#chế-độ-tích-hợp-qua-mạng) là đầu vào bắt buộc; một lệnh chạy `SCDC.Messaging.Api` không cung cấp API Identity hoặc Community.
 
 Build từ gốc repo:
 
@@ -287,7 +287,7 @@ Backend đọc `appsettings.json`; launch profile `http` bật Development và n
 
 Thời hạn token, phiên và khóa đăng nhập xem [Tài khoản](../features/accounts/README.md). Khi đặt bằng biến môi trường, thay `:` bằng `__`, ví dụ `ConnectionStrings__Identity`. Host là địa chỉ publish của database khi chạy trên máy; Compose dùng `identity-postgres` cho Identity và `postgres` cho Community/Messaging. Mỗi pool mặc định tối đa 20 kết nối; có thể đặt `Maximum Pool Size`. Runtime Identity/Community mới đọc password file theo [runbook Identity](../../database/postgres/identity/README.md) và [Community](../../database/postgres/community/README.md); password nguồn trong `.env` không thay cho secret của đích sau cutover. Tài khoản `scdc` chỉ dùng quản trị/migration.
 
-Nguồn: [appsettings.json](../../services/SCDC.Api/appsettings.json), [cấu hình Development](../../services/SCDC.Api/appsettings.Development.json), [Vite config](../../clients/WebClient/vite.config.js).
+Nguồn: [appsettings.json](../../services/Messaging/SCDC.Messaging.Api/appsettings.json), [cấu hình Development](../../services/Messaging/SCDC.Messaging.Api/appsettings.Development.json), [Vite config](../../clients/WebClient/vite.config.js).
 
 ### Khóa JWT khi debug API trên máy
 

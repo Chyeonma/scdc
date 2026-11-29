@@ -60,6 +60,7 @@ Thứ tự triển khai hiện tại: Identity → Community → Messaging; Medi
 - Đầu ra: host Messaging riêng gồm API, Chat Hub và outbox worker (D12, D13); dùng Identity và Community qua mạng.
 - Xong khi: DM, realtime, kết nối lại chạy qua gateway; test DM và Playwright `dm-mvp` qua.
 - Phụ thuộc: S3-01, S3-02.
+- Kết quả: **Đã triển khai trên nhánh S3-07/S3-08, chờ review/merge và chuyển dev — 2026-11-29**. Host Messaging riêng, Hub/worker ở Api, Application điều phối nhóm/DM và giao payload; bỏ project BuildingBlocks legacy. [Hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi kiểm thử và phạm vi còn chờ.
 
 ## S3-08 · 3c: Database Messaging riêng và chuyển dữ liệu
 - Nhãn: refactor
@@ -67,6 +68,7 @@ Thứ tự triển khai hiện tại: Identity → Community → Messaging; Medi
 - Đầu ra: database Messaging trên instance chung (D02, D03); script chuyển schema `messaging` và outbox; chạy thử nhiều lần trên bản sao.
 - Xong khi: đối chiếu tự động số dòng, sequence, version khớp; lịch sử DM cũ đọc được.
 - Phụ thuộc: S3-07.
+- Kết quả: **Đã có công cụ/cấu hình và diễn tập; chưa cutover dev — 2026-11-29**. Manifest, sequence, rollback và dữ liệu cũ đã kiểm trên stack riêng và hai bản sao dev. Database dev gốc chưa đổi; cần phê duyệt bật writer/chuyển dữ liệu sau PR. [Runbook](../../../database/postgres/messaging/README.md), [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
 
 ## S3-09 · 3c: Tạo phòng giữa Community và Messaging qua mạng
 - Nhãn: tech

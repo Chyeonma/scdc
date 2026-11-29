@@ -29,7 +29,7 @@ E4-01 đã tích hợp và kiểm thử; S3-04 tiếp tục hoàn thiện email 
 
 ## Nhánh tính năng chưa tích hợp
 
-S3-09/S3-10 đã hoàn tất và vào main qua [PR #50](https://github.com/Chyeonma/scdc/pull/50) và [PR #52](https://github.com/Chyeonma/scdc/pull/52). [Community](../../../services/Community/README.md) đang chạy host/database riêng trên dev, nối Identity/Messaging qua gRPC/mTLS; [hồ sơ bước 3](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu, gateway, browser và rollback. Messaging tiếp tục ở API cũ tới S3-07/S3-08.
+S3-09/S3-10 đã hoàn tất và vào main qua [PR #50](https://github.com/Chyeonma/scdc/pull/50) và [PR #52](https://github.com/Chyeonma/scdc/pull/52). [Community](../../../services/Community/README.md) đang chạy host/database riêng trên dev, nối Identity/Messaging qua gRPC/mTLS; [hồ sơ bước 3](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu, gateway, browser và rollback. S3-07/S3-08 đã có nhánh triển khai và diễn tập, còn PR/cutover dev; xem [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
 
 | Nhánh | Bằng chứng đang có | Phần còn lại |
 |---|---|---|

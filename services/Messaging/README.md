@@ -1,25 +1,38 @@
 # Messaging
 
-Messaging có project Domain, Application và Infrastructure riêng. Domain/Application không phụ thuộc EF, Npgsql, ASP.NET hoặc transport.
-Host hiện tại vẫn là [SCDC.Api](../SCDC.Api); các bước host/database S3-07/S3-08 tiếp tục theo checklist tách service.
-Assembly Infrastructure tạm giữ tên `SCDC.Modules.Messaging` để giữ tương thích; namespace hiện có không đổi.
+Messaging có bốn tầng riêng: [Api](SCDC.Messaging.Api), [Application](SCDC.Messaging.Application),
+[Domain](SCDC.Messaging.Domain) và [Infrastructure](SCDC.Messaging.Infrastructure).
+Project `.Grpc` chỉ sinh mã hợp đồng mạng. Không tham chiếu implementation Identity/Community
+hoặc liên kết source từ host khác; Dockerfile build từ nguồn của owner và các hợp đồng công khai.
 
-Cấu hình container ở [compose.env](compose.env) và các file `compose.<chế-độ>.env` cạnh đó; xem [cấu hình](../../ops/README.md#service-configuration).
-Tính năng và bằng chứng xem [Messaging](../../docs/features/messaging/README.md).
+Api nhận HTTP, JWT, SignalR và RPC; giữ registry kết nối, reconciler và outbox dispatcher.
+Application điều phối DM, tạo/liệt kê nhóm, gửi/gửi lại, reply, likes, sửa/xóa, inbox,
+lịch sử và kiểm quyền trước giao payload. Infrastructure cài port SQL/transaction,
+claim/ack outbox, fingerprint, cursor, Redis và client gRPC/mTLS. Domain/Application
+không phụ thuộc ASP.NET, EF, Npgsql, Redis hoặc Protobuf.
 
-## Ca sử dụng
+`chat-service` vẫn là tên DNS của container và danh tính mTLS. Entry point là
+`SCDC.Messaging.Api.dll`; telemetry dùng `scdc-messaging`. Đường DM, nhóm và `/hubs/chat`
+được giữ qua Nginx. JWT public keys, Redis generation, HMAC key và purpose/application
+của cursor được giữ khi chuyển host/database.
 
-Application điều phối mở DM, gửi/gửi lại, sửa/xóa, inbox và lịch sử qua port theo
-nhóm thao tác. Nó chọn permit, kiểm fingerprint/no-op/version và quyết định
-sequence/frontier/cursor. Domain giữ model; Infrastructure cài EF/Npgsql,
-transaction, khóa, lookup, fingerprint key và bảo vệ cursor. Thứ tự admit → khóa
-→ ghi dữ liệu/receipt/outbox → kiểm permit → commit tiếp tục trong một transaction
-cục bộ; lookup hồ sơ giữ ngoài transaction ở các vị trí hiện hành.
+Runtime mặc định dùng database `scdc_messaging` trên instance `postgres`, login
+`scdc_messaging_service` và secret file riêng. [Runbook database](../../database/postgres/messaging/README.md)
+phân biệt volume mới với dữ liệu có sẵn. `make up` chỉ bật writer sau gate cutover;
+volume dev cũ cần transfer offline, không tự copy bằng startup.
 
-Các kiểm chứng HTTP/database/realtime vẫn cần chạy sau khi sửa adapter. Unit test
-Application kiểm riêng các nhánh nghiệp vụ, không thay thế các kiểm chứng đó.
-Xem [tổ chức backend](../../docs/system/backend.md#application-use-cases).
+Cấu hình container ở [compose.env](compose.env) và các file chế độ cạnh đó;
+[xem cách nạp cấu hình](../../ops/README.md#service-configuration).
+Khởi chạy bằng `make setup` trên volume mới hoặc quy trình transfer với volume cũ.
+API không tự đọc file env của Compose khi chạy trực tiếp bằng `dotnet run`.
 
-Hub và các adapter realtime hiện vẫn đi cùng assembly Infrastructure để giữ
-bootstrap của host cũ. Việc đưa transport sang Api và kiểm chứng host/database
-Messaging độc lập tiếp tục ở S3-07/S3-08.
+Mỗi transaction giữ cùng connection cho dữ liệu, receipt và outbox; admit permit,
+khóa membership/space, kiểm permit trước commit và rollback khi chưa commit.
+Gửi tin chỉ tự thử lại tối đa hai lần khi PostgreSQL xác nhận lock timeout đã hủy
+transaction, mỗi lần xin permit mới và đọc lại trạng thái. Lỗi kết nối/commit không
+rõ kết quả vẫn trả về client để đối chiếu bằng cùng `clientMessageId`.
+
+[Tính năng](../../docs/features/messaging/README.md), [chat nhóm](../../docs/features/messaging/group-messaging.md),
+[tổ chức backend](../../docs/system/backend.md#application-use-cases) và
+[hồ sơ S3-07/S3-08](../../docs/records/verification/architecture/s3-07-s3-08-2026-11-29.md)
+ghi phạm vi, kiểm thử và phần chuyển dev còn chờ phê duyệt.

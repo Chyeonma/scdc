@@ -39,7 +39,7 @@ dotnet restore SCDC.slnx
 dotnet build SCDC.slnx --no-restore
 
 # 3. Khởi chạy Backend API
-dotnet run --project services/SCDC.Api/SCDC.Api.csproj --launch-profile http
+dotnet run --project services/Messaging/SCDC.Messaging.Api/SCDC.Messaging.Api.csproj --launch-profile http
 ```
 
 API sẽ lắng nghe tại `http://localhost:5026`.

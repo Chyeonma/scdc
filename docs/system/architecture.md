@@ -2,7 +2,7 @@
 
 Trang này mô tả kiến trúc hiện tại sau các lần tách Identity và Community, ranh giới dữ liệu, và kiến trúc mục tiêu v1. Người mới đọc nên bắt đầu từ [hiện trạng](#current), sau đó xem [mục tiêu v1](#summary). Bản chụp modular monolith thuộc [MVP](../releases/mvp.md).
 
-**Trạng thái cập nhật 2026-11-29:** Identity và Community có host và database riêng. `SCDC.Api` đang phục vụ Messaging trên database nguồn `scdc_chat`; Media chưa tích hợp vào `main`. Email worker đã tích hợp vào Identity, còn kiểm chứng Gmail thật ở S3-04. [Hồ sơ Identity](../records/verification/architecture/s3-03-2026-11-25.md), [hồ sơ Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [task hiện hành](../project/tasks/README.md) ghi phần đã kiểm chứng; bốn service mục tiêu chưa hoàn tất.
+**Trạng thái nhánh S3-07/S3-08 — 2026-11-29:** có ba host độc lập Identity, Community, Messaging và cấu hình ba database riêng. Messaging đã kiểm chứng cutover trên stack cô lập và hai bản sao dữ liệu dev; Review/merge và cutover dev còn chờ. Dữ liệu dev Messaging vẫn ở `scdc_chat`, chưa đổi writer; các hồ sơ Identity/Community trước đây tiếp tục là bằng chứng môi trường đã chuyển. Media chưa tích hợp vào `main`; S3-04 và nghiệm thu bốn service vẫn riêng. [Hồ sơ lần này](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi rõ phạm vi. Sơ đồ dưới mô tả cấu hình mới đã kiểm thử.
 
 <a id="ownership"></a>
 
@@ -24,12 +24,12 @@ flowchart LR
     Web[WebClient · React 19 / Vite] --> Gateway[Nginx]
     Gateway -->|HTTP auth/users| Identity[Identity API + worker]
     Gateway -->|REST /servers| Community[Community API + worker]
-    Gateway -->|DM · SignalR /hubs/chat| Messaging[SCDC.Api · Messaging + worker]
+    Gateway -->|DM · SignalR /hubs/chat| Messaging[Messaging API + Hub + worker]
     Community <-->|gRPC/mTLS · permit, lookup, fence| Identity
     Messaging <-->|gRPC/mTLS · permit, lookup, fence| Identity
     Identity --> IdentityPg[(PostgreSQL Identity riêng)]
     Community --> CommunityDb[(Community DB · scdc_community)]
-    Messaging --> MessagingDb[(DB nguồn · scdc_chat)]
+    Messaging --> MessagingDb[(Messaging DB · scdc_messaging)]
     Community -->|gRPC/mTLS · provision, fence, probe| Messaging
     Identity -->|Công bố phiên| Redis[(Redis)]
     Community -->|Đọc phiên| Redis
@@ -40,15 +40,15 @@ flowchart LR
     class CommunityDb,MessagingDb,IdentityPg,Redis data
 ```
 
-- Nginx phục vụ WebClient, định tuyến auth/users tới Identity, `/api/v1/servers` tới Community, DM và `/hubs/chat` tới `SCDC.Api`. Mỗi host có đường health và Swagger riêng.
-- Identity dùng `scdc_identity` trên instance PostgreSQL riêng. Community dùng `scdc_community`; Messaging dùng `scdc_chat` trên cùng instance PostgreSQL còn lại. Runtime có credential riêng; nguồn Identity/Community sau cutover giữ dữ liệu và login `NOLOGIN`.
-- Community và Messaging đã phối hợp qua mạng. Mỗi owner giữ transaction, journal và outbox của mình. Host/database Messaging còn thuộc S3-07/S3-08; Media còn thuộc S1-07/S3-05/S3-06.
+- Nginx phục vụ WebClient, định tuyến auth/users tới Identity, `/api/v1/servers` tới Community, DM và `/hubs/chat` tới `SCDC.Messaging.Api`. Mỗi host có đường health và Swagger riêng.
+- Identity dùng `scdc_identity` trên instance PostgreSQL riêng. Community dùng `scdc_community`; Messaging dùng `scdc_messaging` trên cùng instance PostgreSQL còn lại. Runtime có credential riêng; nguồn của từng owner sau cutover giữ dữ liệu và login `NOLOGIN`.
+- Community và Messaging đã phối hợp qua mạng. Mỗi owner giữ transaction, journal và outbox của mình. Messaging có host độc lập và cấu hình database riêng; S3-07/S3-08 còn chờ PR/cutover dev; Media còn thuộc S1-07/S3-05/S3-06.
 - Identity công bố phiên vào Redis; các consumer chỉ kiểm JWT bằng public key và đọc Redis. Permit/lookup và fence hai chiều đi qua gRPC HTTP/2 với mTLS, deadline hai giây và peer/owner allowlist. Telemetry đi qua Collector tới OpenObserve.
 - Worker email đã tích hợp trong Identity ở [E4-01](../records/verification/authentication/e4-01-2026-11-26.md). Compose mặc định chưa bật Gmail thật; UI mở link và kiểm chứng gửi thư vẫn còn việc riêng.
 - Identity, Community và Messaging đã có Application thực thi ca sử dụng và các project Domain/Application độc lập framework. Adapter SQL, transaction và transport nằm ở Infrastructure; [chi tiết](backend.md#application-use-cases).
 - Thư viện kỹ thuật và phụ thuộc nguồn được phân loại tại [tổ chức backend](backend.md). Hợp đồng gRPC không chứa implementation service; dùng chung repository không thay cho bằng chứng build, test và triển khai riêng.
 
-Code: [Program.cs](../../services/SCDC.Api/Program.cs), [Compose](../../compose.yaml), [HealthController](../../services/SCDC.Api/Controllers/HealthController.cs). Cấu hình xem [môi trường](environments.md); cách chạy xem [hướng dẫn phát triển](../guides/development.md).
+Code: [Program.cs](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [Compose](../../compose.yaml), [HealthController](../../services/Messaging/SCDC.Messaging.Api/Controllers/HealthController.cs). Cấu hình xem [môi trường](environments.md); cách chạy xem [hướng dẫn phát triển](../guides/development.md).
 
 <a id="boundaries"></a>
 
