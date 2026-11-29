@@ -1,3 +1,4 @@
+using SCDC.Modules.Messaging.Application;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,7 +6,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace SCDC.Modules.Messaging.Infrastructure.Security;
 
-public sealed class MessageFingerprint(IConfiguration configuration)
+public sealed class MessageFingerprint(IConfiguration configuration) : IMessageFingerprints
 {
     public string ActiveKeyId => configuration["Modules:Messaging:ActiveFingerprintKeyId"] ?? "dm-local-v1";
     public byte[]? Compute(string keyId, Guid space, Guid author, Guid client, string content)

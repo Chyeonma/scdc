@@ -6,7 +6,7 @@ using SCDC.Modules.Messaging.Infrastructure.Access;
 using SCDC.BuildingBlocks.Infrastructure;
 using SCDC.Modules.Messaging.Application;
 using SCDC.Modules.Messaging.Infrastructure.Persistence;
-using SCDC.Modules.Messaging.Infrastructure.Services;
+using SCDC.Modules.Messaging.Infrastructure.Security;
 using SCDC.Modules.Messaging.Realtime;
 using SCDC.Contracts.Messaging;
 using SCDC.Modules.Messaging.Infrastructure;
@@ -30,6 +30,15 @@ public static class MessagingModule
         services.AddDbContext<MessagingDbContext>((provider, options) =>
             options.UseNpgsql(provider.GetRequiredService<MessagingSession>().Connection));
         services.AddScoped<MessagingIdentityAccess>();
+        services.AddScoped<IMessagingAuthority>(p => p.GetRequiredService<MessagingIdentityAccess>());
+        services.AddScoped<MessagingData>();
+        services.AddScoped<IMessageData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IDirectConversationData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IHistoryData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IInboxData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IMessagingProfiles>(p => p.GetRequiredService<MessagingProfiles>());
+        services.AddSingleton<IMessagingCursorProtection, MessagingCursorProtection>();
+        services.AddSingleton<IMessageFingerprints>(p => p.GetRequiredService<MessageFingerprint>());
         services.AddScoped<MessagingProfiles>();
         services.AddScoped<IDirectConversationService, DirectConversationService>();
         services.AddScoped<IConversationInbox, ConversationInbox>();

@@ -1,3 +1,4 @@
+using SCDC.Modules.Messaging.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,11 +10,7 @@ using SCDC.Modules.Messaging.Infrastructure.Persistence;
 
 namespace SCDC.Modules.Messaging.Infrastructure.Access;
 
-internal sealed class MessagingAccessFailure(Error error) : Exception("Messaging access could not be confirmed.")
-{
-    public Error Error { get; } = error;
-}
-internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Messaging)] IIdentityPermitIssuer issuer, TimeProvider clock)
+internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Messaging)] IIdentityPermitIssuer issuer, TimeProvider clock) : IMessagingAuthority
 {
     public async Task<IdentityPermit> AcquireAsync(AuthenticatedSession actor, IdentityPurpose purpose, Guid resource,
         CancellationToken ct, Guid? peer = null, Guid? operation = null)
