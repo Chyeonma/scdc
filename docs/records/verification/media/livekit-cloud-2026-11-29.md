@@ -37,4 +37,14 @@ RTP ở lượt cuối: caller nhận audio 11745 bytes/video 5278 bytes; recipi
 - Runner bổ sung account migration mới của main trước preflight; giữ các UI và Identity tests mới khi giải quyết xung đột Playwright config.
 - URL Cloud được giữ nguyên WSS (không đổi sang WS như bản local). File cấu hình và secrets được Git bỏ qua; kiểm tra source không chứa API key/secret thật.
 
+## Bổ sung bật/tắt loa — 2026-11-30
+
+Thêm **Tắt loa/Bật loa** cho âm thanh nhận vào, độc lập với micro và camera. Loa mặc định bật ở cuộc gọi mới, trạng thái tắt áp dụng cả audio track đến sau hoặc được gắn lại. Khi trình duyệt chặn phát tiếng, **Cho phép âm thanh** và thao tác bật lại loa gọi lại SDK từ thao tác người dùng.
+
+Bộ browser được mở rộng từ 6 thành 8 ca, đồng thời kiểm tra tắt/bật lại micro và camera ở cả hai phía, track gửi dừng khi tắt, phát lại khi bật và đóng kết nối sau kết thúc. Ca loa kiểm output volume thực của audio element, cả khi audio đến sau lúc tắt loa, và xác nhận micro/video vẫn truyền độc lập. Ca chặn phát tiếng mô phỏng `HTMLMediaElement.play()` trả `NotAllowedError`; kết nối Cloud và các track vẫn thật.
+
+Lượt cuối: **8/8 pass**, 0 skipped, 0 flaky, khoảng 111 giây. Thu hồi phiên cập nhật UI sau 1759 ms và Cloud từ chối token cũ. Media unit 33/33, frontend 116/116, script tests 103/103; frontend production image build thành công. Bằng chứng bị Git bỏ qua: `artifacts/media-cloud/speaker-memory-browser.json`, `speaker-memory-browser.log`, `speaker-memory-browser-exit.json`.
+
+Lượt đầu trên volume đĩa có các ca bị ngắt khi máy nghẽn I/O và Redis kiểm quyền hết hạn. Bổ sung tùy chọn `--memory-databases` cho runner, chỉ chuyển PostgreSQL/Redis của project thử sang tmpfs; giữ các thời hạn kiểm quyền của main. Lượt cuối dùng stack tách biệt `scdc-media-cloud-20261129174435-179149`, cùng các image ứng dụng, chạy lại đầy đủ migrations/gates. Chế độ tmpfs mất dữ liệu khi container dừng hoặc được tạo lại và không kiểm độ bền dữ liệu trên đĩa; cấu hình runtime thông thường vẫn dùng volume đĩa. Thiết bị camera/micro là thiết bị giả Chromium như lượt kiểm chứng trước.
+
 Không đánh dấu toàn bộ Media v1 hoàn tất: phòng thoại nhóm, các source API, distributed lease/fence và SLA dưới mọi lỗi mạng còn ngoài bản direct-call này. Xem [cách chạy và giới hạn](../../../../services/Media/README.md).

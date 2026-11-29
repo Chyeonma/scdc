@@ -11,8 +11,18 @@ async function account(request) {
   const login = await request.post('/api/v1/auth/login', { data: { login: username, password } });
   expect(login.status()).toBe(200); return login.json();
 }
-async function tab(browser, session) {
+async function tab(browser, session, { blockAudio = false } = {}) {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, permissions: ['microphone', 'camera'] });
+  if (blockAudio) await context.addInitScript(() => {
+    // Deterministic autoplay denial, including browsers otherwise allowing test media.
+    window.__mediaBlockAudio = true;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (this.tagName === 'AUDIO' && window.__mediaBlockAudio)
+        return Promise.reject(new DOMException('Playback requires permission', 'NotAllowedError'));
+      return play.apply(this, args);
+    };
+  });
   await context.addInitScript(session => {
     localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session));
     // Observe real Chromium transports without exposing SDK internals in production code.
@@ -39,13 +49,13 @@ async function tab(browser, session) {
   await expect.poll(async () => (await api(`/state?clientInstanceId=${instance}`, null, 'GET')).status, { timeout: 20000 }).toBe(200);
   return { context, page, get instance() { return instance; }, session, api, cloudSockets, close: () => context.close(), state: async () => (await api(`/state?clientInstanceId=${instance}`, null, 'GET')).body.call };
 }
-async function pair(browser, request) {
+async function pair(browser, request, { blockAudio = false } = {}) {
   const first = await account(request), second = await account(request);
   // Warm read-only permit paths before the one-shot mutation on a freshly started stack.
   for (const session of [first, second]) await expect.poll(async () =>
     (await request.get('/api/v1/direct-conversations?limit=1', { headers: { Authorization: `Bearer ${session.accessToken}` } })).status(),
   { timeout: 20000 }).toBe(200);
-  const a = await tab(browser, first), b = await tab(browser, second);
+  const a = await tab(browser, first, { blockAudio }), b = await tab(browser, second);
   try {
     const headers = { Authorization: `Bearer ${first.accessToken}` };
     const open = () => request.post('/api/v1/direct-conversations', { headers, data: { peerUserId: second.user.id } });
@@ -112,6 +122,21 @@ test('real two-browser voice/video, devices initially off, tracks stop after end
       await expect.poll(() => received(side.page, 'audio'), { timeout: 20000 }).toBeGreaterThan(0);
       console.log(`RTP ${side === a ? 'caller' : 'recipient'} received: audio=${await received(side.page, 'audio')} video=${await received(side.page, 'video')} bytes`);
     }
+    for (const side of [a, b]) {
+      await dialog(side).getByRole('button', { name: 'Tắt micro', exact: true }).click();
+      await expect(dialog(side).getByRole('button', { name: 'Bật micro', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(() => side.page.evaluate(() => window.__mediaTestPeers.flatMap(p => p.getSenders())
+        .filter(s => s.track?.kind === 'audio').every(s => !s.track.enabled || s.track.readyState === 'ended'))).toBeTruthy();
+      await dialog(side).getByRole('button', { name: 'Tắt camera', exact: true }).click();
+      await expect(dialog(side).getByRole('button', { name: 'Bật camera', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(() => side.page.locator('[data-testid=local-track] video').evaluateAll(elements =>
+        elements.every(element => (element.srcObject?.getVideoTracks() || []).every(track => !track.enabled || track.readyState === 'ended')))).toBeTruthy();
+      await dialog(side).getByRole('button', { name: 'Bật micro', exact: true }).click();
+      await expect(dialog(side).getByRole('button', { name: 'Tắt micro', exact: true })).toBeEnabled();
+      await dialog(side).getByRole('button', { name: 'Bật camera', exact: true }).click();
+      await expect.poll(() => side.page.locator('[data-testid=local-track] video').evaluateAll(elements =>
+        elements.some(element => (element.srcObject?.getVideoTracks() || []).some(track => track.enabled && track.readyState === 'live')))).toBeTruthy();
+    }
     await a.page.screenshot({ path: '../../artifacts/media-cloud/two-browser-call.png' });
     await dialog(a).getByRole('button', { name: 'Kết thúc', exact: true }).click();
     for (const side of [a, b]) {
@@ -120,6 +145,77 @@ test('real two-browser voice/video, devices initially off, tracks stop after end
       await expect(side.page.getByTestId('remote-track')).toHaveCount(0);
       await expect.poll(() => side.page.evaluate(() => window.__mediaTestPeers.every(p => p.connectionState === 'closed'))).toBeTruthy();
     }
+  } finally { await a.close(); await b.close(); }
+});
+
+test('speaker toggle silences only incoming audio, including tracks arriving after mute', async ({ browser, request }) => {
+  const { a, b } = await pair(browser, request);
+  const audio = side => dialog(side).locator('[data-testid=remote-track][data-kind=audio] audio');
+  const volume = async (side, expected) => {
+    await expect(audio(side)).toHaveCount(1);
+    await expect.poll(() => audio(side).evaluate(element => element.volume)).toBe(expected);
+  };
+  try {
+    await start(a, b); await accept(a, b);
+    for (const side of [a, b]) await expect(dialog(side).getByRole('button', { name: 'Tắt loa', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+    // Mute before the other participant publishes any audio.
+    await dialog(a).getByRole('button', { name: 'Tắt loa', exact: true }).click();
+    await expect(dialog(a).getByRole('button', { name: 'Bật loa', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await dialog(b).getByRole('button', { name: 'Bật micro', exact: true }).click();
+    await volume(a, 0);
+    await dialog(b).getByRole('button', { name: 'Bật camera', exact: true }).click();
+    await expect(dialog(a).locator('[data-testid=remote-track][data-kind=video] video')).toBeVisible();
+    await expect.poll(() => received(a.page, 'video'), { timeout: 20000 }).toBeGreaterThan(0);
+    // Muting speakers must not mute this user's microphone or stop Cloud transport.
+    await dialog(a).getByRole('button', { name: 'Bật micro', exact: true }).click();
+    await volume(a, 0); await volume(b, 1);
+    await expect.poll(() => received(b.page, 'audio'), { timeout: 20000 }).toBeGreaterThan(0);
+    await dialog(b).getByRole('button', { name: 'Tắt loa', exact: true }).click();
+    await volume(b, 0);
+    await dialog(a).getByRole('button', { name: 'Bật loa', exact: true }).click();
+    await expect(dialog(a).getByRole('button', { name: 'Tắt loa', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await volume(a, 1); await volume(b, 0);
+    await expect.poll(() => audio(a).evaluate(element => element.paused)).toBe(false);
+    await expect(dialog(a).getByRole('button', { name: 'Tắt micro', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // A later microphone mute/unmute must preserve the listener's speaker setting.
+    await dialog(a).getByRole('button', { name: 'Tắt loa', exact: true }).click();
+    await dialog(b).getByRole('button', { name: 'Tắt micro', exact: true }).click();
+    await expect(dialog(b).getByRole('button', { name: 'Bật micro', exact: true })).toBeEnabled();
+    await dialog(b).getByRole('button', { name: 'Bật micro', exact: true }).click();
+    await volume(a, 0);
+    await dialog(a).getByRole('button', { name: 'Bật loa', exact: true }).click();
+    await dialog(b).getByRole('button', { name: 'Bật loa', exact: true }).click();
+    await volume(a, 1); await volume(b, 1);
+    await dialog(b).getByRole('button', { name: 'Kết thúc', exact: true }).click();
+    for (const side of [a, b]) {
+      await expect(dialog(side).getByText('Cuộc gọi đã kết thúc.', { exact: true })).toBeVisible();
+      await expect(audio(side)).toHaveCount(0);
+    }
+  } finally { await a.close(); await b.close(); }
+});
+
+test('blocked audio playback can be permitted again using the speaker controls', async ({ browser, request }) => {
+  const { a, b } = await pair(browser, request, { blockAudio: true });
+  try {
+    await start(a, b); await accept(a, b);
+    await dialog(b).getByRole('button', { name: 'Bật micro', exact: true }).click();
+    const permission = dialog(a).getByRole('button', { name: 'Cho phép âm thanh', exact: true });
+    await expect(permission).toBeVisible();
+    await permission.click();
+    await expect(dialog(a).getByRole('alert')).toContainText('Trình duyệt chưa cho phát âm thanh');
+    await dialog(a).getByRole('button', { name: 'Tắt loa', exact: true }).click();
+    await expect(permission).toHaveCount(0);
+    await a.page.evaluate(() => { window.__mediaBlockAudio = false; });
+    await dialog(a).getByRole('button', { name: 'Bật loa', exact: true }).click();
+    await expect(dialog(a).getByRole('button', { name: 'Tắt loa', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const audio = dialog(a).locator('[data-testid=remote-track][data-kind=audio] audio');
+    await expect(audio).toHaveCount(1);
+    await expect.poll(() => audio.evaluate(element => !element.paused && element.volume === 1)).toBeTruthy();
+    await expect(dialog(a).getByRole('alert')).toHaveCount(0);
+    await expect(permission).toHaveCount(0);
+    await dialog(a).getByRole('button', { name: 'Kết thúc', exact: true }).click();
+    await expect(dialog(b).getByText('Cuộc gọi đã kết thúc.', { exact: true })).toBeVisible();
   } finally { await a.close(); await b.close(); }
 });
 

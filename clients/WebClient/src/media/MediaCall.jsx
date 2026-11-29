@@ -8,8 +8,14 @@ const reasons = { rejected: 'Người nhận đã từ chối.', cancelled: 'Đ�
   session_revoked: 'Phiên đăng nhập của một người đã kết thúc.', connection_lost: 'Mất kết nối cuộc gọi.',
   provider_unavailable: 'Máy chủ gọi chưa sẵn sàng.', service_restarted: 'Máy chủ gọi đã khởi động lại.', ended: 'Cuộc gọi đã kết thúc.' };
 
-function MediaTrack({ item }) {
+function MediaTrack({ item, speakerEnabled }) {
   const host = useRef(null);
+  // Apply output volume before attachment, including tracks arriving while muted.
+  // Use the SDK so the setting also follows reattached tracks.
+  useEffect(() => {
+    if (!item.local && item.track.kind === Track.Kind.Audio)
+      item.track.setVolume(speakerEnabled ? 1 : 0);
+  }, [item.track, item.local, speakerEnabled]);
   useEffect(() => {
     const element = item.track.attach();
     element.autoplay = true; element.playsInline = true;
@@ -29,12 +35,15 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
   const [error, setError] = useState('');
   const [tracks, setTracks] = useState([]);
   const [mic, setMic] = useState(false), [camera, setCamera] = useState(false);
+  const [speakerEnabled, setSpeakerEnabled] = useState(true);
+  const [speakerChanging, setSpeakerChanging] = useState(false);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [changing, setChanging] = useState(false);
   const roomRef = useRef(null);
   useEffect(() => {
     let disposed = false; const abort = new AbortController();
     const room = new Room({ adaptiveStream: true, dynacast: true }); roomRef.current = room;
-    setState('connecting'); setError(''); setMic(false); setCamera(false); setTracks([]);
+    setState('connecting'); setError(''); setMic(false); setCamera(false); setTracks([]); setPlaybackBlocked(false);
     function refreshTracks() {
       if (disposed) return;
       const items = [];
@@ -50,6 +59,7 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
     for (const event of [RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.LocalTrackPublished,
       RoomEvent.LocalTrackUnpublished, RoomEvent.ParticipantDisconnected, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted]) room.on(event, refreshTracks);
     room.on(RoomEvent.ConnectionStateChanged, value => { if (!disposed) setState(value); });
+    room.on(RoomEvent.AudioPlaybackStatusChanged, () => { if (!disposed) setPlaybackBlocked(!room.canPlaybackAudio); });
     room.on(RoomEvent.MediaDevicesError, () => { if (!disposed) setError('Không truy cập được thiết bị. Kiểm tra quyền camera và micro.'); });
     (async () => {
       try {
@@ -57,6 +67,7 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
         if (disposed) return;
         await room.connect(cloudConnectionUrl(grant.serverUrl), grant.token, { autoSubscribe: true });
         if (disposed) { await room.disconnect(); return; }
+        setPlaybackBlocked(!room.canPlaybackAudio);
         refreshTracks();
       } catch (failure) { if (!disposed) { setState('disconnected'); setError('Không kết nối được cuộc gọi. Bạn có thể thử nối lại hoặc kết thúc.'); } }
     })();
@@ -73,15 +84,31 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
     } catch { setError('Không mở được thiết bị. Hãy cấp quyền và kiểm tra camera/micro rồi thử lại.'); }
     finally { setChanging(false); }
   }
+  async function enableSpeaker() {
+    const room = roomRef.current;
+    if (!room || speakerChanging) return;
+    setSpeakerChanging(true); setError('');
+    try {
+      await room.startAudio();
+      if (roomRef.current !== room) return;
+      setSpeakerEnabled(true); setPlaybackBlocked(false);
+    } catch {
+      if (roomRef.current === room) setError('Trình duyệt chưa cho phát âm thanh. Hãy cho phép âm thanh rồi thử lại.');
+    } finally { setSpeakerChanging(false); }
+  }
   return <>
     <p role="status" data-testid="media-connection">{state === 'connected' ? 'Đã kết nối' : state === 'disconnected' ? 'Đã ngắt kết nối' : 'Đang kết nối lại…'}</p>
-    <div className="media-grid">{tracks.map(item => <MediaTrack key={item.key} item={item} />)}
+    <div className="media-grid">{tracks.map(item => <MediaTrack key={item.key} item={item} speakerEnabled={speakerEnabled} />)}
       {!tracks.some(item => item.track.kind === Track.Kind.Video) && <div className="media-placeholder">Camera đang tắt</div>}</div>
     {error && <p role="alert">{error}</p>}
     <div className="media-actions">
       <button onClick={() => toggle('mic')} disabled={state !== 'connected' || changing} aria-pressed={mic}>{mic ? 'Tắt micro' : 'Bật micro'}</button>
       <button onClick={() => toggle('camera')} disabled={state !== 'connected' || changing} aria-pressed={camera}>{camera ? 'Tắt camera' : 'Bật camera'}</button>
-      <button onClick={() => roomRef.current?.startAudio().catch(() => setError('Trình duyệt chưa cho phát âm thanh.'))}>Phát âm thanh</button>
+      <button onClick={() => speakerEnabled ? setSpeakerEnabled(false) : enableSpeaker()}
+        disabled={state !== 'connected' || speakerChanging} aria-pressed={speakerEnabled}
+        title="Bật/tắt tiếng bạn nghe từ người bên kia">{speakerEnabled ? 'Tắt loa' : 'Bật loa'}</button>
+      {speakerEnabled && playbackBlocked && <button onClick={enableSpeaker}
+        disabled={state !== 'connected' || speakerChanging}>Cho phép âm thanh</button>}
       {state === 'disconnected' && <button onClick={() => setAttempt(value => value + 1)}>Nối lại</button>}
       <button className="media-danger" onClick={onEnd} disabled={disabled}>Kết thúc</button>
     </div>
@@ -105,7 +132,7 @@ export function MediaCall({ media, actorId }) {
       </div>
     </>}
     {call?.status === 'active' && (call.ownsCall
-      ? <ActiveRoom call={call} connection={media.connection} onEnd={() => media.act('end')} disabled={busy || !!pending} />
+      ? <ActiveRoom key={call.id} call={call} connection={media.connection} onEnd={() => media.act('end')} disabled={busy || !!pending} />
       : <p role="status">Cuộc gọi đang mở ở tab hoặc thiết bị khác.</p>)}
     {call?.status === 'ended' && <><p role="status">{reasons[call.endReason] || 'Cuộc gọi đã kết thúc.'}</p><button onClick={media.dismiss}>Đóng</button></>}
     {error && <p role="alert">{error}</p>}

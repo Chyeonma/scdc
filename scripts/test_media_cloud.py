@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--cloud-env', type=Path, default=ROOT / '.env.livekit-cloud')
     parser.add_argument('--keep', action='store_true')
     parser.add_argument('--skip-build', action='store_true', help='Use previously built scdc-media-cloud-test-* images')
+    parser.add_argument('--memory-databases', action='store_true', help='Use disposable tmpfs database storage on this isolated test stack; does not test disk durability')
     parser.add_argument('--control-only', action='store_true', help='Test ring/cancel/reject over real services without Cloud credentials; never verifies media transport')
     parser.add_argument('--grep', help='Select matching Media browser checks')
     args = parser.parse_args()
@@ -46,6 +47,20 @@ def main():
     runtime_env.write_text('COMMUNITY_OPERATION_KEY=' + base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
     runtime_env.chmod(0o600)
     override = artifact / 'test.override.yaml'
+    postgres_storage = '''    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql
+        tmpfs:
+          size: 536870912
+''' if args.memory_databases else ''
+    memory_services = f'''  media-postgres:
+{postgres_storage}  auth-redis:
+    volumes:
+      - type: tmpfs
+        target: /data
+        tmpfs:
+          size: 67108864
+''' if args.memory_databases else ''
     override.write_text(f'''services:
   web-client:
     ports: !override ["127.0.0.1:{args.port}:80"]
@@ -68,9 +83,9 @@ def main():
     ports: !reset []
   postgres:
     ports: !reset []
-  identity-postgres:
+{postgres_storage}  identity-postgres:
     ports: !reset []
-  otel-collector:
+{postgres_storage}{memory_services}  otel-collector:
     profiles: [manual-observability]
   openobserve:
     profiles: [manual-observability]
@@ -137,6 +152,7 @@ def main():
             (artifact / 'result.json').write_text(json.dumps({'passed': passed, 'project': project,
                 'origin': env['SCDC_MEDIA_URL'], 'provider': 'livekit-cloud', 'kept': args.keep,
                 'scope': 'control-only' if args.control_only else 'real-cloud', 'media_transport_verified': passed and not args.control_only,
+                'database_storage': 'tmpfs' if args.memory_databases else 'disk',
                 'base': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}, indent=2) + '\n')
             print('Evidence:', artifact.relative_to(ROOT), flush=True)
     return 0

@@ -26,6 +26,8 @@ Profile local thêm một container PostgreSQL Media độc lập với role adm
 
 Ứng dụng tại <http://localhost:3000>, debug Media tại <http://localhost:5029>. Truy cập camera/micro cần localhost hoặc HTTPS. Tạo hai tài khoản đã xác minh email, mở DM và nhấn **Gọi**; micro/camera ban đầu tắt. Chức năng chỉ dành cho DM 1–1; không bật nút gọi trong chat nhóm mới của main.
 
+Trong cuộc gọi, **Bật/Tắt micro** điều khiển tiếng bạn gửi, **Bật/Tắt camera** điều khiển hình ảnh bạn gửi, **Bật/Tắt loa** điều khiển tiếng bạn nghe từ người bên kia. Loa mặc định bật ở cuộc gọi mới; tắt loa giữ micro/video và kết nối hoạt động. Trạng thái loa được áp dụng cho cả audio track đến sau hoặc được gắn lại. Nếu trình duyệt chặn phát tiếng, nhấn **Cho phép âm thanh**, hoặc bật lại loa để thử phát tiếng sau thao tác người dùng.
+
 `GET /api/v1/media/health` là liveness. `/api/v1/media/health/ready` kiểm bảng Media, Redis, gRPC Identity và Cloud API; 503 khi chưa xác nhận được một dependency. Kiểm tra này không tạo phòng hay participant trên Cloud. Không cần webhook hoặc tunnel để chạy local vì backend chủ động quan sát RoomService.
 
 ## API đã triển khai
@@ -56,6 +58,8 @@ python3 scripts/test_media_cloud.py --engine docker --keep
 ```
 
 Runner Cloud tạo project Compose/database/CA/credentials thử riêng, dùng đúng các host trên main cùng Media. Nó đọc cấu hình Cloud thật trong `.env.livekit-cloud`; thiếu cấu hình thì dừng trước khi tạo container, không tự chuyển sang SFU local. Test browser dùng thiết bị giả Chromium nhưng LiveKit Cloud và RTP thật; kiểm received bytes audio/video ở hai phía, quyền tab, hủy/từ chối, deadline và thu hồi phiên/token Cloud. Đặt `SCDC_BROWSER_EXECUTABLE` nếu dùng Chromium sẵn có. Cài dependencies và Chromium Playwright trước khi chạy.
+
+Máy có ổ đĩa chậm có thể thêm `--memory-databases`: chỉ PostgreSQL/Redis của project thử dùng tmpfs. Dữ liệu thử mất khi container dừng hoặc được tạo lại; chế độ này kiểm luồng gọi, không kiểm độ bền dữ liệu trên đĩa. Cấu hình chạy thông thường vẫn dùng volume đĩa.
 
 Runner chỉ xóa volume của project thử do chính nó tạo khi không có `--keep`; không dùng database/secret dev. Cloud có quota/tính phí theo sử dụng; nên dùng project dev riêng. Bằng chứng và trạng thái kiểm chứng: [Media Cloud](../../docs/records/verification/media/livekit-cloud-2026-11-29.md).
 
