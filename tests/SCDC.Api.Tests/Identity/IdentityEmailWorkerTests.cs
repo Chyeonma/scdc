@@ -324,12 +324,17 @@ public sealed class IdentityEmailWorkerTests(RedisAccessDatabase database) : ICl
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var user = await db.Users.SingleAsync(item => item.Id == account.Id);
-        var rawToken = scope.ServiceProvider.GetRequiredService<SCDC.Modules.Identity.Infrastructure.Security.ITokenService>().CreateOpaqueToken();
+        var rawToken = scope.ServiceProvider.GetRequiredService<SCDC.Modules.Identity.Application.ITokenService>().CreateOpaqueToken();
         var token = new AccountToken
         {
-            Id = Guid.CreateVersion7(), UserId = account.Id, User = user,
-            Purpose = AccountTokenPurpose.ResetPassword, TokenHash = rawToken.Hash, TargetValue = account.Email,
-            CreatedAt = _clock.GetUtcNow(), ExpiresAt = _clock.GetUtcNow().AddMinutes(30)
+            Id = Guid.CreateVersion7(),
+            UserId = account.Id,
+            User = user,
+            Purpose = AccountTokenPurpose.ResetPassword,
+            TokenHash = rawToken.Hash,
+            TargetValue = account.Email,
+            CreatedAt = _clock.GetUtcNow(),
+            ExpiresAt = _clock.GetUtcNow().AddMinutes(30)
         };
         db.AccountTokens.Add(token);
         scope.ServiceProvider.GetRequiredService<AccountEmailQueue>().Enqueue(user, token, rawToken.Value, _clock.GetUtcNow());
@@ -395,7 +400,10 @@ public sealed class IdentityEmailWorkerTests(RedisAccessDatabase database) : ICl
             var username = "email_host_" + Guid.NewGuid().ToString("N")[..12];
             var created = await host.Post(host.Identity, "/api/v1/auth/register", new
             {
-                username, displayName = "Email host", email = username + "@example.test", password = Password
+                username,
+                displayName = "Email host",
+                email = username + "@example.test",
+                password = Password
             }, null, 201);
             Assert.Null(created!["developmentVerificationToken"]);
             await sender.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));

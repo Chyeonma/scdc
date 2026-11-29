@@ -5,14 +5,22 @@ Community có bốn project ứng dụng và project hợp đồng gRPC riêng. 
 | Project | Vai trò |
 |---|---|
 | `SCDC.Community.Domain` | Model và bộ tính quyền thuần .NET |
-| `SCDC.Community.Application` | Interface ca sử dụng, command và DTO; không tham chiếu SQL hoặc ASP.NET |
-| `SCDC.Community.Infrastructure` | Implementation hiện hành, SQL/transaction, cursor, outbox, coordinator và đăng ký worker |
+| `SCDC.Community.Application` | Handler ca sử dụng, quy tắc, command/DTO và port; không tham chiếu SQL hoặc ASP.NET |
+| `SCDC.Community.Infrastructure` | Adapter query/ghi, SQL/transaction, cursor, outbox, journal/coordinator và worker |
 | `SCDC.Community.Api` | HTTP Community, Swagger, health, nhận Identity fence và cấp channel readiness permit |
 | `SCDC.Community.Grpc` | Mã sinh hợp đồng fence và channel readiness; chỉ chứa message/client/server base |
 
 Domain/Application/Infrastructure giữ namespace cũ để tương thích. API, controller, lỗi, xác thực, telemetry và receiver dùng namespace `SCDC.Community.Api.*` và source của chính Community. Không có liên kết source tới `SCDC.Api`, không tham chiếu BuildingBlocks hoặc implementation Identity/Messaging. Chiều ngược lại cũng đã bỏ: host Messaging không tham chiếu implementation Community hoặc biên dịch controller Community.
 
 Infrastructure Community sở hữu connection/pool, transaction, outbox, ghi fence, Redis reader và client gRPC. Bộ ghi dữ liệu chỉ dùng schema `community`. Core, Contracts và các project `.Grpc` là dependency công khai; Protobuf và text policy tiếp tục ở `docs/` theo D44–D47. [Phân loại BuildingBlocks](../SCDC.BuildingBlocks/README.md) ghi phần theo owner và phần legacy Messaging còn lại.
+
+## Ca sử dụng
+
+Application điều phối tạo server/vai trò, cập nhật phòng, join/rejoin và chuẩn
+bị thay đổi quyền. Infrastructure giữ các transaction port theo owner; dữ liệu,
+receipt và outbox dùng cùng transaction, permit được kiểm ngay trước commit.
+Các query chỉ đọc có adapter riêng. Policy writer độc lập với service nhận HTTP;
+coordinator không gọi ngược hoặc ép kiểu service đó. Xem [ranh giới và kiểm thử](../../docs/system/backend.md#application-use-cases).
 
 ## Dev sau cutover
 

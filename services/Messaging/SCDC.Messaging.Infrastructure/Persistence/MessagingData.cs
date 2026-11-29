@@ -1,0 +1,146 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using SCDC.Contracts.Identity;
+using SCDC.Modules.Messaging.Application;
+using SCDC.Modules.Messaging.Domain;
+using SCDC.Modules.Messaging.Infrastructure.Access;
+
+namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+
+internal sealed class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData
+{
+    public Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        var owner = await session.BeginAsync(ct);
+        var work = new Work(db, owner, access, permit);
+        try
+        {
+            await db.Database.UseTransactionAsync(session.Transaction, ct);
+            await access.AdmitAsync(db, permit, ct);
+            return (IMessagingTransaction)work;
+        }
+        catch { await work.DisposeAsync(); throw; }
+    });
+    public Task SaveAsync(CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_direct_conversations_pair" })
+        { throw new DirectConversationRaceException(error); }
+        return true;
+    });
+    public void ClearChanges() => db.ChangeTracker.Clear();
+    public void AddMembers(params SpaceMember[] members) => db.SpaceMembers.AddRange(members);
+    public Task LockSpaceAsync(Guid space, bool writer, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        if (writer) await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM messaging.spaces WHERE id={space} FOR UPDATE").ToListAsync(ct);
+        else await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM messaging.spaces WHERE id={space} FOR SHARE").ToListAsync(ct);
+        return true;
+    });
+    public void Add(TextMessage value) => db.Set<TextMessage>().Add(value);
+    public void Add(SendOperation value) => db.Set<SendOperation>().Add(value);
+    public void Add(MessageOutbox value) => db.Set<MessageOutbox>().Add(value);
+    public void Add(ChatSpace value) => db.Set<ChatSpace>().Add(value);
+    public void Add(DirectConversation value) => db.Set<DirectConversation>().Add(value);
+
+    public Task<DirectConversation?> ReadPairAsync(Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.DirectConversations.AsNoTracking().SingleOrDefaultAsync(p => p.SpaceId == space, cancellationToken));
+
+    public Task<bool> HasSendOperationAsync(Guid space, Guid actor, Guid client, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.SendOperations.AsNoTracking().AnyAsync(o => o.SpaceId == space && o.AuthorUserId == actor && o.ClientMessageId == client, cancellationToken));
+
+    public Task<ChatSpace?> TrackActiveSpaceAsync(Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.Spaces.SingleOrDefaultAsync(s => s.Id == space
+                    && s.SpaceType == 1 && s.Status != 3 && s.DeletedAt == null, cancellationToken));
+
+    public Task<List<Guid>> ReadMembersAsync(Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.SpaceMembers.AsNoTracking().Where(m => m.SpaceId == space
+                    && m.MembershipStatus == 1 && m.LeftAt == null).Select(m => m.UserId).ToListAsync(cancellationToken));
+
+    public Task<SendOperation?> ReadSendOperationAsync(Guid space, Guid actor, Guid client, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.SendOperations.AsNoTracking().SingleOrDefaultAsync(o => o.SpaceId == space
+                    && o.AuthorUserId == actor && o.ClientMessageId == client, cancellationToken));
+
+    public Task<TextMessage> ReadReplayedMessageAsync(Guid messageId, Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.Messages.AsNoTracking().SingleAsync(m => m.Id == messageId && m.SpaceId == space, cancellationToken));
+
+    public Task<bool> HasActiveSpaceAsync(Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.Spaces.AsNoTracking().AnyAsync(s => s.Id == space && s.SpaceType == 1 && s.Status != 3 && s.DeletedAt == null, cancellationToken));
+
+    public Task<TextMessage?> TrackMessageAsync(Guid message, Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.Messages.SingleOrDefaultAsync(m => m.Id == message && m.SpaceId == space, cancellationToken));
+
+    public Task<DirectConversation?> ReadPairByUsersAsync(Guid low, Guid high, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.DirectConversations.AsNoTracking().SingleOrDefaultAsync(d => d.UserLowId == low && d.UserHighId == high, cancellationToken));
+
+    public Task<ChatSpace?> ReadActiveSpaceAsync(Guid space, CancellationToken cancellationToken) => MessagingPersistenceErrors.RunAsync(() =>
+        db.Spaces.AsNoTracking().SingleOrDefaultAsync(s => s.Id == space && s.SpaceType == 1 && s.Status != 3 && s.DeletedAt == null, cancellationToken));
+
+    public Task<List<InboxRow>> ReadInboxRowsAsync(Guid actor, int limit, InboxPosition? position, CancellationToken cancellationToken)
+        => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        var query = from member in db.SpaceMembers.AsNoTracking()
+                    join space in db.Spaces.AsNoTracking() on member.SpaceId equals space.Id
+                    join pair in db.DirectConversations.AsNoTracking() on space.Id equals pair.SpaceId
+                    where member.UserId == actor && member.MembershipStatus == 1 && member.LeftAt == null
+                        && space.SpaceType == 1 && space.Status != 3 && space.DeletedAt == null
+                        && (pair.UserLowId == actor || pair.UserHighId == actor)
+                    select new { Space = space, Pair = pair };
+        if (position is not null)
+        {
+            query = position.Activity is null
+                ? query.Where(x => x.Space.LastActivityAt == null && x.Space.Id.CompareTo(position.Id) > 0)
+                : query.Where(x => x.Space.LastActivityAt == null || x.Space.LastActivityAt < position.Activity
+                    || (x.Space.LastActivityAt == position.Activity && x.Space.Id.CompareTo(position.Id) > 0));
+        }
+        return await query.OrderByDescending(x => x.Space.LastActivityAt != null)
+            .ThenByDescending(x => x.Space.LastActivityAt).ThenBy(x => x.Space.Id)
+            .Take(limit + 1).Select(x => new InboxRow(x.Space, x.Pair)).ToListAsync(cancellationToken);
+    });
+    public Task<List<Guid>> ReadVisibleInboxIdsAsync(Guid[] ids, Guid actor, CancellationToken cancellationToken)
+        => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM messaging.spaces WHERE id=ANY(@ids) ORDER BY id FOR SHARE",
+            new NpgsqlParameter("ids", ids)).ToListAsync(cancellationToken);
+        return await db.SpaceMembers.AsNoTracking().Where(m => ids.Contains(m.SpaceId)
+            && m.UserId == actor && m.MembershipStatus == 1 && m.LeftAt == null)
+            .Join(db.Spaces.Where(s => s.Status != 3 && s.DeletedAt == null), m => m.SpaceId, s => s.Id, (m, s) => s.Id)
+            .ToListAsync(cancellationToken);
+    });
+    public Task<List<HistoryRow>> ReadHistoryRowsAsync(Guid space, long frontier, long position, bool forward, bool hasCursor, int limit, CancellationToken cancellationToken)
+        => MessagingPersistenceErrors.RunAsync(async () =>
+    {
+        var query = db.Messages.AsNoTracking().Where(m => m.SpaceId == space && m.ConversationSequence <= frontier);
+        if (forward) query = query.Where(m => m.ConversationSequence > position);
+        else if (hasCursor) query = query.Where(m => m.ConversationSequence < position);
+        query = forward ? query.OrderBy(m => m.ConversationSequence) : query.OrderByDescending(m => m.ConversationSequence);
+        // Nullable projections fail closed for incompatible legacy rows rather than silently skipping them.
+        return await query.Take(limit + 1).Select(m => new HistoryRow(m.Id, m.SpaceId, (Guid?)m.AuthorUserId, (Guid?)m.ClientMessageId,
+            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt)).ToListAsync(cancellationToken);
+    });
+    private sealed class Work(MessagingDbContext db, MessagingSession.Owner owner, MessagingIdentityAccess access, IdentityPermit permit) : IMessagingTransaction
+    {
+        private bool disposed;
+        public Task CommitAsync(CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
+        { await access.EnsureAsync(db, permit, ct); await owner.CommitAsync(ct); return true; });
+        public async ValueTask DisposeAsync()
+        {
+            if (disposed) return;
+            disposed = true;
+            await MessagingPersistenceErrors.RunAsync(async () =>
+            {
+                try { await db.Database.UseTransactionAsync(null, CancellationToken.None); }
+                finally { await owner.DisposeAsync(); }
+                return true;
+            });
+        }
+    }
+}
+
+internal static class MessagingPersistenceErrors
+{
+    public static async Task<T> RunAsync<T>(Func<Task<T>> action)
+    {
+        try { return await action(); }
+        catch (Exception error) when (MessagingFailures.Temporary(error)) { throw new MessagingUnavailableException(error); }
+    }
+}

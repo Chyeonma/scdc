@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -37,11 +38,11 @@ public static class IdentityModule
         var identitySection = configuration.GetSection(ModuleIdentityOptions.SectionName);
         if (configureAuthentication)
         {
-        services.AddOptions<JwtTrustOptions>()
-            .Bind(configuration.GetSection(JwtTrustOptions.SectionName))
-            .Validate(options => { _ = options.LoadPublicKeys(); return true; }, "Invalid JWT trust.")
-            .ValidateOnStart();
-        services.AddSingleton(provider => provider.GetRequiredService<IOptions<JwtTrustOptions>>().Value);
+            services.AddOptions<JwtTrustOptions>()
+                .Bind(configuration.GetSection(JwtTrustOptions.SectionName))
+                .Validate(options => { _ = options.LoadPublicKeys(); return true; }, "Invalid JWT trust.")
+                .ValidateOnStart();
+            services.AddSingleton(provider => provider.GetRequiredService<IOptions<JwtTrustOptions>>().Value);
         }
         services.AddSingleton(provider => new IdentitySigningKey(
             provider.GetRequiredService<IOptions<ModuleIdentityOptions>>().Value,
@@ -63,6 +64,28 @@ public static class IdentityModule
             options.UseNpgsql(ModuleDatabaseConnection.Get(provider.GetRequiredService<IConfiguration>(), "Identity")));
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddSingleton<ITokenService, TokenService>();
+        services.AddScoped<IdentityAccountData>();
+        services.AddScoped<IRegistrationData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IAuthenticationData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IUserAccountData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IIdentityPasswordHasher, IdentityPasswordHasher>();
+        services.AddScoped<IIdentitySecurityChanges, IdentitySecurityChanges>();
+        services.AddScoped<IAccountEmailQueue>(p => p.GetRequiredService<AccountEmailQueue>());
+        services.AddSingleton<IIdentitySessionPublisher>(p => p.GetRequiredService<SessionPublisher>());
+        services.AddSingleton(p =>
+        {
+            var options = p.GetRequiredService<IOptions<ModuleIdentityOptions>>().Value;
+            return new IdentityApplicationPolicy
+            {
+                SessionDays = options.SessionDays,
+                EmailVerificationTokenMinutes = options.EmailVerificationTokenMinutes,
+                PasswordResetTokenMinutes = options.PasswordResetTokenMinutes,
+                MaxFailedLoginAttempts = options.MaxFailedLoginAttempts,
+                LockoutMinutes = options.LockoutMinutes,
+                AccountTokenCooldownSeconds = options.AccountTokenCooldownSeconds,
+                ExposeDevelopmentTokens = options.ExposeDevelopmentTokens && p.GetRequiredService<IHostEnvironment>().IsDevelopment()
+            };
+        });
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IUserAccountService, UserAccountService>();
@@ -89,45 +112,45 @@ public static class IdentityModule
 
         if (configureAuthentication)
         {
-        services
-            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer();
-        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<JwtTrustOptions>((options, trust) =>
-            {
-                options.MapInboundClaims = false;
-                options.IncludeErrorDetails = false;
-                options.TokenValidationParameters = new TokenValidationParameters
+            services
+                .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+                .AddJwtBearer();
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<JwtTrustOptions>((options, trust) =>
                 {
-                    ValidateIssuer = true,
-                    ValidIssuer = trust.Issuer,
-                    ValidateAudience = true,
-                    ValidAudience = trust.Audience,
-                    ValidateIssuerSigningKey = true,
-                    IssuerSigningKeys = trust.LoadPublicKeys().Select(key => new RsaSecurityKey(key.Parameters) { KeyId = key.KeyId }),
-                    ValidAlgorithms = [JwtTrustOptions.Algorithm],
-                    TryAllIssuerSigningKeys = false,
-                    ValidateLifetime = true,
-                    RequireExpirationTime = true,
-                    RequireSignedTokens = true,
-                    ClockSkew = TimeSpan.FromSeconds(trust.ClockSkewSeconds),
-                    NameClaimType = "name"
-                };
-                options.Events = new JwtBearerEvents
-                {
-                    OnMessageReceived = context =>
+                    options.MapInboundClaims = false;
+                    options.IncludeErrorDetails = false;
+                    options.TokenValidationParameters = new TokenValidationParameters
                     {
-                        // Browsers cannot set an Authorization header on the WebSocket handshake.
-                        // Never accept query credentials on REST or another Hub route.
-                        if (context.Request.Path == "/hubs/chat" && context.Request.Method == "GET"
-                            && context.Request.Query.TryGetValue("access_token", out var token))
-                            context.Token = token.ToString();
-                        return Task.CompletedTask;
-                    },
-                    OnTokenValidated = ValidateSessionAsync
-                };
-            });
-        services.AddAuthorization();
+                        ValidateIssuer = true,
+                        ValidIssuer = trust.Issuer,
+                        ValidateAudience = true,
+                        ValidAudience = trust.Audience,
+                        ValidateIssuerSigningKey = true,
+                        IssuerSigningKeys = trust.LoadPublicKeys().Select(key => new RsaSecurityKey(key.Parameters) { KeyId = key.KeyId }),
+                        ValidAlgorithms = [JwtTrustOptions.Algorithm],
+                        TryAllIssuerSigningKeys = false,
+                        ValidateLifetime = true,
+                        RequireExpirationTime = true,
+                        RequireSignedTokens = true,
+                        ClockSkew = TimeSpan.FromSeconds(trust.ClockSkewSeconds),
+                        NameClaimType = "name"
+                    };
+                    options.Events = new JwtBearerEvents
+                    {
+                        OnMessageReceived = context =>
+                        {
+                            // Browsers cannot set an Authorization header on the WebSocket handshake.
+                            // Never accept query credentials on REST or another Hub route.
+                            if (context.Request.Path == "/hubs/chat" && context.Request.Method == "GET"
+                                && context.Request.Query.TryGetValue("access_token", out var token))
+                                context.Token = token.ToString();
+                            return Task.CompletedTask;
+                        },
+                        OnTokenValidated = ValidateSessionAsync
+                    };
+                });
+            services.AddAuthorization();
         }
         services.AddScoped<IIdentityReadiness, IdentityReadiness>();
         services.AddSingleton<IModuleDescriptor, IdentityModuleDescriptor>();

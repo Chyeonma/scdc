@@ -54,6 +54,27 @@ class ServiceSourceBoundaryTests(unittest.TestCase):
             if include is not None:
                 self.assertTrue((project.parent / include).resolve().is_relative_to(project.parent))
 
+    def test_owner_domain_and_application_projects_are_framework_free(self):
+        for owner in ("Identity", "Community", "Messaging"):
+            base = ROOT / "services" / owner
+            domain = base / f"SCDC.{owner}.Domain" / f"SCDC.{owner}.Domain.csproj"
+            core = ROOT / "services/Shared/SCDC.Shared.Core/SCDC.Shared.Core.csproj"
+            contracts = ROOT / "services/SCDC.Contracts/SCDC.Contracts.csproj"
+            for layer in ("Domain", "Application"):
+                project = base / f"SCDC.{owner}.{layer}" / f"SCDC.{owner}.{layer}.csproj"
+                with self.subTest(owner=owner, layer=layer):
+                    tree = ET.parse(project).getroot()
+                    self.assertEqual([], list(tree.iter("FrameworkReference")))
+                    self.assertEqual([], list(tree.iter("PackageReference")))
+                    references = {(project.parent / node.attrib["Include"]).resolve()
+                                  for node in tree.iter("ProjectReference")}
+                    allowed = {core} if layer == "Domain" else {domain, core, contracts}
+                    self.assertLessEqual(references, allowed)
+                    for source in tree.iter("Compile"):
+                        include = source.attrib.get("Include")
+                        if include is not None:
+                            self.assertTrue((project.parent / include).resolve().is_relative_to(project.parent))
+
     def test_migration_tool_does_not_depend_on_service_transport(self):
         project = ROOT / "tools/SCDC.DbMigrator/SCDC.DbMigrator.csproj"
         references = {

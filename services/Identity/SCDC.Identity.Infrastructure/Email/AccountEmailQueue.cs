@@ -1,3 +1,4 @@
+using SCDC.Modules.Identity.Application;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.Modules.Identity.Domain;
@@ -5,7 +6,7 @@ using SCDC.Modules.Identity.Infrastructure.Persistence;
 
 namespace SCDC.Modules.Identity.Infrastructure.Email;
 
-internal sealed class AccountEmailQueue(IdentityDbContext dbContext, [FromKeyedServices("Identity.Email")] IDataProtectionProvider protectionProvider)
+internal sealed class AccountEmailQueue(IdentityDbContext dbContext, [FromKeyedServices("Identity.Email")] IDataProtectionProvider protectionProvider) : IAccountEmailQueue
 {
     private readonly IDataProtector _protector = protectionProvider.CreateProtector("Identity.EmailDelivery.v1");
 

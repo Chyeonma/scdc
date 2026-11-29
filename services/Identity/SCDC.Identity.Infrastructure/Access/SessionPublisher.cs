@@ -1,3 +1,4 @@
+using SCDC.Modules.Identity.Application;
 using System.Globalization;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Configuration;
@@ -9,7 +10,7 @@ using StackExchange.Redis;
 namespace SCDC.Modules.Identity.Infrastructure.Services;
 
 /// <summary>Only Identity resolves the writer connection. A journal survives every publication failure.</summary>
-internal sealed class SessionPublisher(IConfiguration configuration) : IDisposable
+internal sealed class SessionPublisher(IConfiguration configuration) : IIdentitySessionPublisher, IDisposable
 {
     private readonly RedisSessionConnection writer = new(configuration, "Writer");
     private readonly SemaphoreSlim gate = new(1);

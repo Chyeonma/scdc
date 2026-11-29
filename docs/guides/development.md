@@ -822,3 +822,17 @@ docker compose exec -T postgres sh /docker-entrypoint-initdb.d/003-module-roles.
 Podman dùng `podman compose`. PostgreSQL ngoài Compose dùng `psql -X -f database/postgres/module-roles.sql` cùng ba biến mật khẩu ở bước S2-03. Script chạy trong một transaction, chạy lại được, thu hồi cả quyền SELECT/UPDATE cột ID và EXECUTE đã cấp chéo. Nó cũng đặt lại mật khẩu theo cấu hình; giữ cùng secret và connection string khi khởi chạy lại.
 
 Chạy bộ backend với ba login runtime thật và kiểm tra SELECT/UPDATE ngoài schema bị từ chối `42501`; kiểm tra cả quyền bảng, cột, sequence và hàm trong catalog. Giữ quyền ledger, journal, fence và receipt theo chính sách owner. Sau đó build/chạy API/WebClient cùng phiên bản và kiểm tra đăng nhập, Community, DM, realtime và thu hồi. [Hồ sơ S2-11](../records/verification/architecture/s2-11-2026-11-25.md) ghi kết quả, phép đo và giới hạn; phần tổng kết/demo STEP-2 thuộc S2-12. [Dev đã nâng cấp ngày 2026-11-25](../records/verification/environment/dev-sync-2026-11-25.md), gồm khôi phục thử backup, áp migration và quyền, kiểm tra dữ liệu cũ và smoke qua gateway.
+
+## Kiểm tra Application độc lập database
+
+Sau `dotnet build SCDC.slnx -c Release`, chạy các unit test quyết định nghiệp vụ:
+
+```bash
+dotnet test tests/SCDC.Api.Tests/SCDC.Api.Tests.csproj -c Release --no-build \
+  --filter 'FullyQualifiedName~ApplicationTests|FullyQualifiedName~CreateServerUseCaseTests'
+```
+
+Nhóm này không dựng PostgreSQL, Redis hay host. Bộ backend đầy đủ và kiểm tra
+HTTP/gRPC/realtime vẫn phải chạy khi thay adapter, transaction hoặc transport.
+Ranh giới framework của cả ba owner được kiểm bởi
+`python3 -m unittest discover -s scripts/tests -p test_service_boundaries.py`.

@@ -28,6 +28,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../services/Messaging/SCDC.Messaging.Domain/SCDC.Messaging.Domain.csproj" />
+    <ProjectReference Include="../../services/Messaging/SCDC.Messaging.Application/SCDC.Messaging.Application.csproj" />
+    <ProjectReference Include="../../services/Messaging/SCDC.Messaging.Infrastructure/SCDC.Messaging.Infrastructure.csproj" />
     <ProjectReference Include="../../services/SCDC.Api/SCDC.Api.csproj" Aliases="global,ScdcApi" />
     <ProjectReference Include="../../services/SCDC.BuildingBlocks/SCDC.BuildingBlocks.csproj" />
     <ProjectReference Include="../../tools/SCDC.DbMigrator/SCDC.DbMigrator.csproj" />
