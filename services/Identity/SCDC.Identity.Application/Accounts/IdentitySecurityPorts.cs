@@ -38,7 +38,7 @@ internal interface IIdentityTransaction : IAsyncDisposable
 }
 internal sealed record IdentitySecurityChange(string Reason, string EventType, Guid[] SessionIds,
     RequestContext Context, string? PasswordHash = null, Guid? ResetTokenId = null, Guid? RequestSessionId = null,
-    int? AccountStatus = null);
+    int? AccountStatus = null, Guid? OperationId = null, OperatorAudit? Operator = null);
 internal interface IIdentitySecurityChanges
 {
     Task AcceptAndCompleteAsync(Guid userId, IdentitySecurityChange change, IIdentityTransaction transaction, CancellationToken ct);

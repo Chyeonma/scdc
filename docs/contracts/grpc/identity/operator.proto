@@ -1,0 +1,23 @@
+syntax = "proto3";
+package scdc.identity.v1;
+option csharp_namespace = "SCDC.Identity.Grpc.V1";
+
+// Dedicated, pinned operator mTLS identities only. Never routed by the public gateway.
+service IdentityOperator {
+  rpc Inspect(OperatorTarget) returns (OperatorAccount);
+  rpc Execute(OperatorCommand) returns (OperatorResult);
+  rpc GetOperation(OperatorStatusQuery) returns (OperatorResult);
+}
+message OperatorTarget { string environment = 1; string user_id = 2; }
+message OperatorAccount { string user_id = 1; string status = 2; int32 version = 3; bool email_verified = 4; }
+message OperatorCommand {
+  string operation_id = 1;
+  OperatorTarget target = 2;
+  string action = 3;
+  int32 expected_version = 4;
+  string expected_status = 5;
+  string decision = 6;
+  string reason = 7;
+}
+message OperatorStatusQuery { OperatorTarget target = 1; string operation_id = 2; }
+message OperatorResult { string operation_id = 1; string phase = 2; int64 version = 3; }

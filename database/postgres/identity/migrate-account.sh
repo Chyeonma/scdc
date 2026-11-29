@@ -5,7 +5,7 @@ case "$#:${1:-}" in
   *) echo 'Usage: migrate-account.sh [--check]' >&2; exit 2 ;;
 esac
 export PGPASSWORD="$(cat /run/secrets/identity_database_admin_password)"
-for migration in 2026112901:20261129_acc-w05_validation.sql; do
+for migration in 2026112901:20261129_acc-w05_validation.sql 2026112902:20261129_acc-w06_operator.sql; do
   version=${migration%%:*}
   migration_path=/opt/scdc/identity/${migration#*:}
   checksum=$(sha256sum "$migration_path" | cut -d ' ' -f 1)

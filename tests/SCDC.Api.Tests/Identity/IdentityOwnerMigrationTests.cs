@@ -77,6 +77,21 @@ public sealed class IdentityOwnerMigrationTests : IAsyncLifetime
     }
 
     private Task<bool> Apply() => IdentityOwnerMigration.ApplyAsync(target, IdentityOwnerMigration.ValidationFileName, sql);
+
+    [Fact]
+    public async Task Operator_receipts_require_ordered_owner_upgrade_and_remain_immutable_after_grants_are_reapplied()
+    {
+        var upgrade = await File.ReadAllTextAsync(Path.Combine(Root,"database/postgres/identity",IdentityOwnerMigration.OperatorFileName));
+        Task<bool> OperatorUpgrade(string value) => IdentityOwnerMigration.ApplyAsync(target,IdentityOwnerMigration.OperatorFileName,value);
+        await Assert.ThrowsAsync<MigrationPreflightException>(()=>OperatorUpgrade(upgrade));
+        Assert.True(await Apply()); Assert.True(await OperatorUpgrade(upgrade)); Assert.False(await OperatorUpgrade(upgrade));
+        await Assert.ThrowsAsync<MigrationPreflightException>(()=>OperatorUpgrade(upgrade+"\n-- drift"));
+        await Execute(target,await File.ReadAllTextAsync(Path.Combine(Root,"database/postgres/identity/runtime-grants.sql")));
+        Assert.Equal(false,await Scalar(runtime,"SELECT has_table_privilege(current_user,'identity.operator_requests','UPDATE')"));
+        Assert.Equal(false,await Scalar(runtime,"SELECT has_table_privilege(current_user,'identity.operator_requests','DELETE')"));
+        Assert.Equal(true,await Scalar(runtime,"SELECT has_table_privilege(current_user,'identity.operator_requests','INSERT')"));
+        await Assert.ThrowsAsync<PostgresException>(()=>Execute(runtime,"DELETE FROM identity.operator_requests"));
+    }
     private async Task<Guid> Seed(string displayName)
     {
         var id = Guid.NewGuid();

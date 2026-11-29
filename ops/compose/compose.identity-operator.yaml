@@ -1,0 +1,5 @@
+# Opt-in operator permissions on the existing Identity host; no extra runtime service.
+services:
+  identity-service:
+    env_file:
+    - ${SCDC_IDENTITY_OPERATOR_ENV_FILE:?Set the reviewed operator env file outside the repository}

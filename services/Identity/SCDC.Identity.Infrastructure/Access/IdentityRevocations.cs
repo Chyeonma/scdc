@@ -29,7 +29,7 @@ internal sealed class IdentityRevocations(IConfiguration configuration, IService
     {
         if (fenceOwners.Length != 2 || !fenceOwners.Select(o => o.Owner).SequenceEqual(new[] { AccessOwner.Community, AccessOwner.Messaging }))
             throw new AccessCheckException();
-        var operation = Guid.CreateVersion7();
+        var operation = change.OperationId ?? Guid.CreateVersion7();
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         var tx = (NpgsqlTransaction)transaction.GetDbTransaction();
         var stamps = new List<IdentityScope>();
@@ -167,8 +167,18 @@ internal sealed class IdentityRevocations(IConfiguration configuration, IService
                 foreach (var token in resetTokens) token.ConsumedAt = now;
                 db.OutboxEvents.Add(IdentityData.Outbox("Identity.PasswordChanged", user, account.Version, now, new { user_id = user, reason = plan.Reason }));
             }
-            if (plan.AccountStatus is int state) { account.Status = (UserStatus)state; account.UpdatedAt = now; }
-            db.SecurityEvents.Add(IdentityData.SecurityEvent(user, plan.EventType, plan.Context, now, new { operation_id = operation, session_id = plan.RequestSessionId }));
+            if (plan.AccountStatus is int state)
+            {
+                account.Status = (UserStatus)state; account.UpdatedAt = now;
+                var security = account.SecurityState ?? throw new AccessCheckException();
+                security.SecurityStamp = Guid.NewGuid(); security.UpdatedAt = now;
+                foreach (var token in await db.AccountTokens.Where(t => t.UserId == user && t.ConsumedAt == null).ToListAsync(ct))
+                    token.ConsumedAt = now;
+                db.OutboxEvents.Add(IdentityData.Outbox("Identity.AccountStateChanged", user, account.Version, now,
+                    new { user_id = user, status = state, operation_id = operation }));
+            }
+            db.SecurityEvents.Add(IdentityData.SecurityEvent(user, plan.EventType, plan.Context, now,
+                new { operation_id = operation, session_id = plan.RequestSessionId, @operator = plan.Operator }));
             await db.SaveChangesAsync(ct);
             await using (var finish = new NpgsqlCommand("""
                 UPDATE identity.access_scopes SET current_epoch=current_epoch+1,pending_operation_id=NULL,
