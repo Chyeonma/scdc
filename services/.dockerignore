@@ -6,3 +6,8 @@
 **/*.key
 **/appsettings.Local.json
 **/appsettings.*.Local.json
+
+# Deployment env files are supplied by Compose, never baked into an image.
+**/compose*.env
+**/.env
+**/.env.*

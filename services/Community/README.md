@@ -98,3 +98,10 @@ Build riêng bằng `dotnet build services/Community/SCDC.Community.Api/SCDC.Com
 Baseline database thử nằm trong [database/postgres/community](../../database/postgres/community/README.md). Bước 3 đã chuyển dev và kiểm chứng theo [hồ sơ](../../docs/records/verification/architecture/s3-10-phase-3-2026-11-26.md). S3-09/S3-10 đã hoàn tất và vào main; Messaging/Media còn task tách riêng. Readiness/Activate chưa có caller production cho tính năng chat phòng.
 
 Nguồn: [task S3-10](../../docs/project/tasks/step-3.md), [cấu trúc backend](../../docs/system/backend.md#v1-code-layout), D12, D40, D43, D47.
+
+## Cấu hình container
+
+Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
+được nạp theo chế độ Compose; giá trị riêng của ứng dụng tiếp tục ở
+`appsettings.json` của host. Tham số chung cho Compose và file secret xem
+[hướng dẫn cấu hình](../../ops/README.md#service-configuration).

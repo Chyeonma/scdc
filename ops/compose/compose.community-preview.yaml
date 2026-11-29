@@ -4,10 +4,8 @@ services:
   community-preview-postgres:
     profiles: [community-preview]
     image: docker.io/library/postgres:18-alpine
-    environment:
-      POSTGRES_DB: scdc_community
-      POSTGRES_USER: scdc_community_preview_admin
-      POSTGRES_PASSWORD_FILE: /run/secrets/community_preview_admin_password
+    env_file:
+    - ../../database/postgres/community/compose.preview.env
     secrets:
       - community_preview_admin_password
       - community_preview_password
@@ -27,16 +25,8 @@ services:
     build:
       context: ../..
       dockerfile: services/Community/SCDC.Community.Api/Dockerfile
-    environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_HTTP_PORTS: '8080'
-      ConnectionStrings__Community: Host=community-preview-postgres;Database=scdc_community;Username=scdc_community
-      ConnectionStrings__CommunityPasswordFile: /run/secrets/community_preview_password
-      Modules__Community__KeyRingPath: /app/community-keys
-      Modules__Community__Operations__ActiveKeyId: preview
-      Modules__Community__Operations__KeyFiles__preview: /run/secrets/community_preview_operation_key
-      Authentication__Jwt__PublicKeyDirectory: /app/auth-public
-      Authentication__Jwt__KeyIds__0: identity-preview
+    env_file:
+    - ../../services/Community/compose.preview.env
     secrets:
       - community_preview_password
       - community_preview_operation_key

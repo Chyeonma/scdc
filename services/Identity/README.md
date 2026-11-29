@@ -71,3 +71,10 @@ Overlay tắt token Development. Host ngoài Compose dùng
 CLI argv hoặc log. S3-04 tiếp tục kiểm chứng Gmail thật; giao diện mở link
 xác minh/đặt lại chưa được nối trong E4-01.
 [Hồ sơ kiểm chứng](../../docs/records/verification/authentication/e4-01-2026-11-26.md).
+
+## Cấu hình container
+
+Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
+được nạp theo chế độ Compose; giá trị riêng của ứng dụng tiếp tục ở
+`appsettings.json` của host. Tham số chung cho Compose và file secret xem
+[hướng dẫn cấu hình](../../ops/README.md#service-configuration).

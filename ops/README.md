@@ -22,6 +22,60 @@ File bổ sung ghép bằng `-f` dùng đường dẫn tương đối từ file 
 Các stack kiểm thử/preview chạy độc lập giữ quy tắc đường dẫn riêng của chúng.
 Không có file override được tự động nạp: Make và script chọn file một cách tường minh.
 
+<a id="service-configuration"></a>
+
+## Cấu hình của từng thành phần
+
+Compose nạp biến container bằng `env_file` từ nơi sở hữu cấu hình:
+
+| Thành phần | Cấu hình mặc định |
+|---|---|
+| Identity | [`services/Identity/compose.env`](../services/Identity/compose.env) |
+| Community | [`services/Community/compose.env`](../services/Community/compose.env) |
+| Messaging trong `SCDC.Api` | [`services/Messaging/compose.env`](../services/Messaging/compose.env) |
+| WebClient/Nginx | [`clients/WebClient/compose.env`](../clients/WebClient/compose.env) |
+| PostgreSQL nguồn | [`database/postgres/compose.env`](../database/postgres/compose.env) |
+| PostgreSQL Identity | [`database/postgres/identity/compose.env`](../database/postgres/identity/compose.env) |
+| Collector/OpenObserve | [`compose.collector.env`](observability/compose.collector.env), [`compose.openobserve.env`](observability/compose.openobserve.env) |
+
+File `compose.dev.env`, `compose.email.env`, `compose.sample.env` và
+`compose.rollback.env` đặt cạnh file mặc định của owner, chỉ được nạp khi
+chọn chế độ tương ứng. File env của công cụ tạo khóa/migration/gate cũng ở
+owner; Community bootstrap và cutover dùng chung `compose.admin.env`.
+Preview độc lập dùng `compose.preview.env`, không lấy cấu hình runtime thật.
+Sample có [`services/Sample/compose.env`](../services/Sample/compose.env).
+
+- `appsettings.json` giữ mặc định của ứng dụng và chính sách nghiệp vụ.
+- `compose*.env` giữ cấu hình container được version cùng source: endpoint,
+  đường dẫn trong container, JWT metadata, telemetry và tham số công cụ.
+- `.env` ở gốc hoặc `ENV_FILE` phục vụ nội suy `${...}` của Compose: project,
+  image, thư mục secret và các giá trị triển khai được tham chiếu trong file env.
+- File mật khẩu/khóa riêng/chứng chỉ tiếp tục ở ngoài repo và cấp qua secrets.
+  Các placeholder mật khẩu dev hiện có được giữ để không đổi credential của
+  dữ liệu cũ trong lần tổ chức lại này. Không đưa bí mật triển khai thực vào
+  file `compose*.env` được commit.
+
+Thứ tự nạp là file mặc định → file chế độ theo thứ tự `-f`. Giá trị
+`environment` khai báo tường minh trong Compose hoặc `run -e` ghi đè các file
+`env_file`. Vì vậy khi đổi một giá trị, đối chiếu cả file chế độ và overlay
+được chọn; một giá trị đặt trong `environment` luôn ưu tiên hơn `env_file`.
+Root `.env` không tự cấp toàn bộ biến cho mọi container.
+
+Tùy chỉnh local có thể đặt trong `services/<owner>/.env.local` (đã được Git
+và build context bỏ qua), rồi tham chiếu từ `compose.override.yaml` local:
+
+```yaml
+services:
+  identity-service:
+    env_file:
+      - ./services/Identity/.env.local
+```
+
+Chọn tường minh bằng `COMPOSE_ARGS="-f compose.override.yaml"`; Make không tự
+nạp override. Dùng `make config` để kiểm tra. `compose*.env` và env local được
+loại khỏi build context; các file này không được copy vào image.
+Thay đổi env áp dụng khi tạo lại container, không cần sửa mã ứng dụng.
+
 ## Khởi chạy và cập nhật
 
 ```bash
