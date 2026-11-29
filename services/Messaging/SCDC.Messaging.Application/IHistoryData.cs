@@ -3,7 +3,7 @@ using SCDC.Modules.Messaging.Domain;
 
 namespace SCDC.Modules.Messaging.Application;
 
-internal interface IHistoryData : IMessagingTransactions
+internal interface IHistoryData : IMessagingTransactions, IGroupAccessData
 {
     Task LockSpaceAsync(Guid space, bool writer, CancellationToken cancellationToken);
     Task<List<HistoryRow>> ReadHistoryRowsAsync(Guid space, long frontier, long position, bool forward, bool hasCursor, int limit, CancellationToken cancellationToken);

@@ -40,6 +40,13 @@ public static class MessagingModule
         services.AddSingleton<IMessagingCursorProtection, MessagingCursorProtection>();
         services.AddSingleton<IMessageFingerprints>(p => p.GetRequiredService<MessageFingerprint>());
         services.AddScoped<MessagingProfiles>();
+        services.AddScoped<IGroupData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IGroupMessageData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped(p => new CreateGroupHandler(p.GetRequiredService<IGroupData>(), p.GetRequiredService<IMessagingAuthority>(), p.GetRequiredService<TimeProvider>()));
+        services.AddScoped(p => new ListGroupsHandler(p.GetRequiredService<IGroupData>(), p.GetRequiredService<IMessagingAuthority>()));
+        services.AddScoped<IGroupMessageLikes, GroupMessageLikes>();
+        services.AddScoped<PrivateConversationMembership>();
+        services.AddSingleton<GroupChatEvents>();
         services.AddScoped<IDirectConversationService, DirectConversationService>();
         services.AddScoped<IConversationInbox, ConversationInbox>();
         services.AddScoped<ITextMessageSender, TextMessageSender>();

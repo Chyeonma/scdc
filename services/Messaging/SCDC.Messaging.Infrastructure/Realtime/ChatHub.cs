@@ -5,13 +5,15 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.BuildingBlocks.Infrastructure;
 using SCDC.Contracts.Identity;
+using SCDC.Modules.Messaging.Domain;
 
 namespace SCDC.Modules.Messaging.Realtime;
 
 public sealed record SubscriptionAcknowledgement(Guid ConversationId, bool Subscribed);
 
 [Authorize]
-public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory scopes) : Hub
+public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory scopes,
+    GroupChatEvents groupEvents, TimeProvider clock) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -59,6 +61,27 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
             await CheckSession(entry.Actor); entry.Spaces.Remove(space); return new(space, false);
         }
         finally { entry.Gate.Release(); }
+    }
+
+    public async Task ReportGroupTyping(JsonElement payload)
+    {
+        var space = Parse(payload);
+        var entry = Entry();
+        var token = Context.ConnectionAborted;
+        await entry.Gate.WaitAsync(token);
+        try
+        {
+            if (entry.Closed || !entry.Spaces.Contains(space)) return;
+            var now = clock.GetUtcNow();
+            if (now - entry.LastGroupTypingAt < TimeSpan.FromSeconds(2)) return;
+            entry.LastGroupTypingAt = now;
+            await CheckSession(entry.Actor);
+            await using var scope = scopes.CreateAsyncScope();
+            if (!(await scope.ServiceProvider.GetRequiredService<ConversationAccess>()
+                .AuthorizeAsync(entry.Actor, space, token, ConversationKind.Group)).IsSuccess) return;
+        }
+        finally { entry.Gate.Release(); }
+        await groupEvents.TypingAsync(space, entry.Actor.UserId, token);
     }
     private ConversationRegistry.Connection Entry() => registry.Find(Context.ConnectionId) ?? throw Problem(401, "Common.Unauthorized");
     private async Task CheckSession(AuthenticatedSession actor)

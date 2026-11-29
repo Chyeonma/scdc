@@ -36,4 +36,4 @@ internal interface IMessagingTransaction : IAsyncDisposable
 internal sealed record InboxPosition(DateTimeOffset? Activity, Guid Id);
 internal sealed record InboxRow(ChatSpace Space, DirectConversation Pair);
 internal sealed record HistoryRow(Guid Id, Guid SpaceId, Guid? AuthorId, Guid? ClientId, long ConversationSequence,
-    int Version, string? Content, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt);
+    int Version, string? Content, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt, Guid? ReplyToMessageId = null);

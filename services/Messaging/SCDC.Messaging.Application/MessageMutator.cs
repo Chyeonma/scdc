@@ -17,12 +17,19 @@ internal sealed class MessageMutator(IMessageData data, IMessagingAuthority acce
                 command.Delete ? IdentityPurpose.DmDeleteOwn : IdentityPurpose.DmEditOwn, command.ConversationId, token);
             var people = await profiles.ReadAsync(new[] { command.ActorId }, token);
             await using var owner = await data.BeginAsync(permit, token);
+            if (command.Kind == ConversationKind.Group)
+            {
+                if (await data.LockGroupAsync(command.ActorId, command.ConversationId, true, token) is null) return Missing();
+            }
+            else
+            {
             var pair = await data.ReadPairAsync(command.ConversationId, token);
             if (pair == null || pair.UserLowId != command.ActorId && pair.UserHighId != command.ActorId) return Missing();
             await data.LockSpaceAsync(command.ConversationId, true, token);
             var space = await data.HasActiveSpaceAsync(command.ConversationId, token);
             var members = await data.ReadMembersAsync(command.ConversationId, token);
             if (!space || members.Count != 2 || !members.Contains(pair.UserLowId) || !members.Contains(pair.UserHighId)) return Missing();
+            }
             var message = await data.TrackMessageAsync(command.MessageId, command.ConversationId, token);
             if (message == null) return Missing();
             if (message.AuthorUserId != command.ActorId) return Fail(Error.Forbidden("AUTHOR_REQUIRED", "Only the author can change this message."));

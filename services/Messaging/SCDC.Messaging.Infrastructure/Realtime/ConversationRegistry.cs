@@ -15,6 +15,7 @@ public sealed class ConversationRegistry
         public Action Abort { get; } = abort;
         public SemaphoreSlim Gate { get; } = new(1);
         public HashSet<Guid> Spaces { get; } = [];
+        public DateTimeOffset LastGroupTypingAt { get; set; }
         public bool Closed { get; set; }
     }
     private readonly ConcurrentDictionary<string, Connection> connections = new();

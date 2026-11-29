@@ -10,6 +10,7 @@ internal sealed class TextMessage
     public long ConversationSequence { get; set; }
     public int Version { get; set; } = 1;
     public string? Content { get; set; }
+    public Guid? ReplyToMessageId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? EditedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

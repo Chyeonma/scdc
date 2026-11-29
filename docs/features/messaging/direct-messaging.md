@@ -269,7 +269,7 @@ Code: [schema.sql](../../../database/postgres/schema.sql), [migration](../../../
 
 ### Mã lỗi
 
-Đã có trong backend: [kiểm tra nội dung](../../../services/Messaging/SCDC.Messaging.Application/TextContent.cs), [gửi và gửi lại](../../../services/Messaging/SCDC.Messaging.Application/TextMessageSender.cs), [sửa và xóa](../../../services/Messaging/SCDC.Messaging.Application/MessageMutator.cs), [cursor](../../../services/Messaging/SCDC.Messaging.Application/MessageHistory.cs). Có mã lỗi không có nghĩa mọi nhánh giao diện đã kiểm thử.
+Backend thực hiện kiểm tra nội dung, gửi và gửi lại, sửa và xóa, và quản lý cursor lịch sử. Phạm vi kiểm thử giao diện nằm trong hồ sơ nghiệm thu. [Kiểm tra nội dung](../../../services/Messaging/SCDC.Messaging.Application/TextContent.cs), [gửi và gửi lại](../../../services/Messaging/SCDC.Messaging.Application/TextMessageSender.cs), [sửa và xóa](../../../services/Messaging/SCDC.Messaging.Application/MessageMutator.cs), [cursor](../../../services/Messaging/SCDC.Messaging.Application/MessageHistory.cs)
 
 | HTTP và mã | Giao diện |
 |---|---|

@@ -3,7 +3,7 @@ using SCDC.Modules.Messaging.Domain;
 
 namespace SCDC.Modules.Messaging.Application;
 
-internal interface IMessageData : IMessagingTransactions
+internal interface IMessageData : IMessagingTransactions, IGroupAccessData
 {
     Task SaveAsync(CancellationToken cancellationToken);
     Task LockSpaceAsync(Guid space, bool writer, CancellationToken cancellationToken);

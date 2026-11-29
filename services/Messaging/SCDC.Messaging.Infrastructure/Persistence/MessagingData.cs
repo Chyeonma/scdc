@@ -7,16 +7,17 @@ using SCDC.Modules.Messaging.Infrastructure.Access;
 
 namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
 
-internal sealed class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData
+internal sealed partial class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData, IGroupData, IGroupMessageData
 {
-    public Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
+    public Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => BeginAsync([permit], ct);
+    public Task<IMessagingTransaction> BeginAsync(IReadOnlyList<IdentityPermit> permits, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
     {
         var owner = await session.BeginAsync(ct);
-        var work = new Work(db, owner, access, permit);
+        var work = new Work(db, owner, access, permits);
         try
         {
             await db.Database.UseTransactionAsync(session.Transaction, ct);
-            await access.AdmitAsync(db, permit, ct);
+            await access.AdmitAsync(db, permits, ct);
             return (IMessagingTransaction)work;
         }
         catch { await work.DisposeAsync(); throw; }
@@ -115,13 +116,13 @@ internal sealed class MessagingData(MessagingDbContext db, MessagingSession sess
         query = forward ? query.OrderBy(m => m.ConversationSequence) : query.OrderByDescending(m => m.ConversationSequence);
         // Nullable projections fail closed for incompatible legacy rows rather than silently skipping them.
         return await query.Take(limit + 1).Select(m => new HistoryRow(m.Id, m.SpaceId, (Guid?)m.AuthorUserId, (Guid?)m.ClientMessageId,
-            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt)).ToListAsync(cancellationToken);
+            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt, m.ReplyToMessageId)).ToListAsync(cancellationToken);
     });
-    private sealed class Work(MessagingDbContext db, MessagingSession.Owner owner, MessagingIdentityAccess access, IdentityPermit permit) : IMessagingTransaction
+    private sealed class Work(MessagingDbContext db, MessagingSession.Owner owner, MessagingIdentityAccess access, IReadOnlyList<IdentityPermit> permits) : IMessagingTransaction
     {
         private bool disposed;
         public Task CommitAsync(CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
-        { await access.EnsureAsync(db, permit, ct); await owner.CommitAsync(ct); return true; });
+        { foreach (var permit in permits) await access.EnsureAsync(db, permit, ct); await owner.CommitAsync(ct); return true; });
         public async ValueTask DisposeAsync()
         {
             if (disposed) return;
