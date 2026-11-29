@@ -47,6 +47,7 @@ def main():
         ('init_rpc_certificates.py', 'rpc', 'SCDC_RPC_SECRET_DIR'),
         ('init_identity_database_secrets.py', 'identity-database', 'SCDC_IDENTITY_DB_SECRET_DIR'),
         ('init_community_database_secrets.py', 'community-database', 'SCDC_COMMUNITY_DB_SECRET_DIR'),
+        ('init_messaging_database_secrets.py', 'messaging-database', 'SCDC_MESSAGING_DB_SECRET_DIR'),
     ]:
         secret_directory = artifact / 'private' / directory
         command = [sys.executable, str(ROOT / 'scripts' / script), str(secret_directory), '--label-for-containers']
@@ -117,6 +118,7 @@ def main():
                  'services-ready')
         wait_for(lambda: request(observe + '/healthz')[0] == 200, 'openobserve-ready')
         assert request(origin + '/health?access_token=' + canary, headers=headers)[0] == 200
+        assert request(origin + '/api/v1/health?access_token=' + canary, headers=headers)[0] == 200
         run(['stop', 'identity-postgres'], 'stop-test-database')
         code, body = request(origin + '/api/v1/auth/login?access_token=' + canary,
                              {'login': 'probe@scdc-test.local', 'password': canary}, headers)
@@ -133,9 +135,11 @@ def main():
                         and s.get('http_response_status_code') == '503' and s.get('span_status') == 'ERROR'
                         for s in spans)
                     and any(s.get('trace_id') == trace_id and s.get('service_name') == 'scdc-sample' for s in spans)
+                    and any(s.get('trace_id') == trace_id and s.get('service_name') == 'scdc-messaging' for s in spans)
                     and any(l.get('trace_id') == trace_id and l.get('service_name') == 'scdc-identity'
                             and l.get('statuscode') == 503 and l.get('severity') == 'Error' for l in logs)
-                    and any(l.get('trace_id') == trace_id and l.get('service_name') == 'scdc-sample' for l in logs))
+                    and any(l.get('trace_id') == trace_id and l.get('service_name') == 'scdc-sample' for l in logs)
+                    and any(l.get('trace_id') == trace_id and l.get('service_name') == 'scdc-messaging' for l in logs))
         wait_for(ingested, 'correlated-logs-traces')
         stored = (artifact / 'traces.json').read_text() + (artifact / 'logs.json').read_text()
         assert canary not in stored, 'Sensitive request data leaked into telemetry'

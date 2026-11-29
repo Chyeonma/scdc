@@ -1,10 +1,11 @@
 using System.Text.Json;
 using SCDC.DbMigrator;
 
-if (args.FirstOrDefault() is "identity-transfer" or "community-transfer")
+if (args.FirstOrDefault() is "identity-transfer" or "community-transfer" or "messaging-transfer")
 {
     var community = args[0] == "community-transfer";
-    var owner = community ? "Community" : "Identity";
+    var messaging = args[0] == "messaging-transfer";
+    var owner = community ? "Community" : messaging ? "Messaging" : "Identity";
     try
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -24,6 +25,7 @@ if (args.FirstOrDefault() is "identity-transfer" or "community-transfer")
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancelled.Cancel(); };
         var changed = community
             ? await CommunityDatabaseTransfer.RunAsync(new(values.GetValueOrDefault("--engine", "docker"), source, target, artifacts, quiesced, rollback), cancelled.Token)
+            : messaging ? await MessagingDatabaseTransfer.RunAsync(new(values.GetValueOrDefault("--engine", "docker"), source, target, artifacts, quiesced, rollback), cancelled.Token)
             : await IdentityDatabaseTransfer.RunAsync(new(values.GetValueOrDefault("--engine", "docker"), source, target, artifacts, quiesced, rollback), cancelled.Token);
         Console.WriteLine(rollback ? "Source restored before target writes; target runtime remains frozen."
             : changed ? owner + " transfer verified and ready; source runtime remains frozen." : "Matching " + owner + " transfer is already ready; no data copied.");

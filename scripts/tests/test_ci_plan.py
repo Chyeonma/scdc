@@ -34,7 +34,7 @@ class SelectionTests(unittest.TestCase):
     def test_frontend_and_backend_are_independent(self):
         self.assertEqual(selection("frontend"), ci.classify(["clients/WebClient/src/App.jsx", "clients/WebClient/package-lock.json"]))
         self.assertEqual(selection("backend"), ci.classify(["services/Identity/SCDC.Identity.Api/Program.cs", "tests/SCDC.Api.Tests/Identity/Tests.cs"]))
-        self.assertEqual(selection("frontend", "backend"), ci.classify(["clients/WebClient/src/App.jsx", "services/SCDC.Api/Program.cs"]))
+        self.assertEqual(selection("frontend", "backend"), ci.classify(["clients/WebClient/src/App.jsx", "services/Messaging/SCDC.Messaging.Api/Program.cs"]))
 
     def test_database_and_migrator_require_both_backend_and_transfer(self):
         for path in ["database/postgres/schema.sql", "database/postgres/community/cutover-gate.sh", "tools/SCDC.DbMigrator/Program.cs"]:

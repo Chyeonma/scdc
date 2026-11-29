@@ -10,10 +10,12 @@ TO ?=
 DEV ?= 1
 SAMPLE ?= 0
 ROLLBACK ?= 0
+MESSAGING_ROLLBACK ?= 0
 export COMPOSE COMPOSE_ARGS PYTHON SERVICE
 export SCDC_DEV = $(DEV)
 export SCDC_SAMPLE = $(SAMPLE)
 export SCDC_ROLLBACK = $(ROLLBACK)
+export SCDC_MESSAGING_ROLLBACK = $(MESSAGING_ROLLBACK)
 SCDC_REDIS_SECRET_DIR ?= $(HOME)/.local/share/scdc/redis-secrets
 export SCDC_REDIS_SECRET_DIR
 SCDC_RPC_SECRET_DIR ?= $(HOME)/.local/share/scdc/rpc-secrets
@@ -22,6 +24,8 @@ SCDC_IDENTITY_DB_SECRET_DIR ?= $(HOME)/.local/share/scdc/identity-database-secre
 export SCDC_IDENTITY_DB_SECRET_DIR
 SCDC_COMMUNITY_DB_SECRET_DIR ?= $(HOME)/.local/share/scdc/community-database-secrets
 export SCDC_COMMUNITY_DB_SECRET_DIR
+SCDC_MESSAGING_DB_SECRET_DIR ?= $(HOME)/.local/share/scdc/messaging-database-secrets
+export SCDC_MESSAGING_DB_SECRET_DIR
 
 export SCDC_ENV_FILE = $(ENV_FILE)
 export SCDC_DOCS_FROM = $(FROM)
@@ -56,6 +60,7 @@ help:
 	  '  Hướng dẫn: docs/guides/development.md'
 
 init:
+	$(PYTHON) scripts/init_messaging_database_secrets.py "$$SCDC_MESSAGING_DB_SECRET_DIR" --label-for-containers
 	$(PYTHON) scripts/init_identity_database_secrets.py "$$SCDC_IDENTITY_DB_SECRET_DIR" --label-for-containers
 	$(PYTHON) scripts/init_rpc_certificates.py "$$SCDC_RPC_SECRET_DIR" --add-community --label-for-containers
 	$(PYTHON) scripts/init_redis_secrets.py "$$SCDC_REDIS_SECRET_DIR" --label-for-containers

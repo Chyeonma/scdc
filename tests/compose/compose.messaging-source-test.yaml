@@ -1,0 +1,29 @@
+# Before-cutover phase for test_messaging_cutover.py only, on its unique _test stack.
+services:
+  postgres:
+    ports:
+    - 127.0.0.1:${MESSAGING_TRANSFER_TEST_PORT:?Select a private test port}:5432
+    volumes: !override
+    - gateway-postgres-data:/var/lib/postgresql
+    - ../../database/postgres/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro,z
+    - ../../database/postgres/init-module-roles.sh:/docker-entrypoint-initdb.d/003-module-roles.sh:ro,z
+    - ../../database/postgres/module-roles.sql:/opt/scdc/module-roles.sql:ro,z
+    - ../../database/postgres/init-identity-source-freeze.sh:/docker-entrypoint-initdb.d/004-freeze-identity.sh:ro,z
+    - ../../database/postgres/community:/opt/scdc/community:ro,z
+    - ../../database/postgres/community/init-source.sh:/docker-entrypoint-initdb.d/005-community-database.sh:ro,z
+    - ../../database/postgres/messaging:/opt/scdc/messaging:ro,z
+  chat-service:
+    environment:
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=scdc_gateway_test;Username=scdc_messaging;Password=scdc_messaging_dev
+      ConnectionStrings__MessagingPasswordFile: ''
+    depends_on: !override
+      identity-keygen: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      auth-redis: {condition: service_healthy}
+      identity-service: {condition: service_started}
+      messaging-cursor-keygen: {condition: service_completed_successfully}
+      community-cutover-gate: {condition: service_completed_successfully}
+  messaging-database-init:
+    profiles: [after-cutover]
+  messaging-cutover-gate:
+    profiles: [after-cutover]

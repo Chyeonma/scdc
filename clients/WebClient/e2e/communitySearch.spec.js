@@ -25,7 +25,7 @@ async function discover(page, request) {
   await page.locator('input[name="password"]').fill(password);
   await page.locator('.auth-form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Cộng đồng của tôi' })).toBeVisible();
-  await page.getByRole('button', { name: 'Khám phá cộng đồng', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng cộng đồng' }).getByRole('link', { name: 'Khám phá', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Khám phá cộng đồng' })).toBeVisible();
   return user;
 }

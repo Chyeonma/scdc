@@ -45,7 +45,7 @@ class ComposeOperationsTests(unittest.TestCase):
         positions = [calls.index(args) for args in [
             ("build",), ("stop", *operations.WRITERS),
             tool("identity-keygen"), tool("messaging-keygen"), tool("messaging-cursor-keygen"),
-            tool("community-database-init"), tool("identity-cutover-gate"),
+            tool("community-database-init"), tool("messaging-database-init"), tool("identity-cutover-gate"), tool("messaging-cutover-gate"),
             tool("community-cutover-gate"), tool("identity-email-migration"),
             tool("identity-email-migration", "--check"),
             ("up", "-d", "--no-build", "--remove-orphans"),
@@ -65,7 +65,7 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertEqual(calls[-1], ("up", "-d", "--no-build", "--remove-orphans"))
 
     def test_failed_gate_or_schema_check_leaves_all_writers_stopped(self):
-        for failure in [tool("identity-cutover-gate"), tool("community-cutover-gate"),
+        for failure in [tool("messaging-cutover-gate"), tool("identity-cutover-gate"), tool("community-cutover-gate"),
                         tool("identity-email-migration", "--check")]:
             with self.subTest(failure=failure):
                 stack = RecordingStack(fail=failure)
@@ -93,7 +93,7 @@ class ComposeOperationsTests(unittest.TestCase):
         stack.execute("preflight")
         self.assertFalse(any(args[0] in ("stop", "build", "up") for args, _ in stack.calls))
         self.assertEqual([args for args, tools in stack.calls if tools and args[0] == "run"], [
-            tool("identity-cutover-gate"), tool("community-cutover-gate"),
+            tool("identity-cutover-gate"), tool("messaging-cutover-gate"), tool("community-cutover-gate"),
             tool("identity-email-migration", "--check"),
         ])
 
@@ -141,28 +141,16 @@ class ComposeOperationsTests(unittest.TestCase):
         with patch.object(operations.Stack, "execute", side_effect=subprocess.CalledProcessError(17, "gate")):
             self.assertEqual(operations.main(["up"]), 17)
 
-    @unittest.skipUnless(shutil.which("docker"), "Docker Compose CLI is needed to resolve deployment configuration")
-    def test_rollback_uses_the_old_hosts_available_readiness_endpoint(self):
-        with tempfile.TemporaryDirectory() as directory:
-            env_file = Path(directory) / "compose.env"
-            env_file.write_text("")
-            environment = dict(os.environ, COMMUNITY_OPERATION_KEY="Y29tcG9zZS10ZXN0LW9ubHkta2V5LWF0LWxlYXN0LTMyLWJ5dGVz",
-                               SCDC_COMMUNITY_ROLLBACK_IMAGE="example.invalid/verified-legacy:test",
-                               SCDC_COMMUNITY_SOURCE_DATABASE="scdc_rollback_source_test")
-            base = ["docker", "compose", "--project-directory", str(ROOT), "--env-file", str(env_file),
-                    "-f", str(ROOT / "compose.yaml")]
-            for rollback in (False, True):
-                command = base + (["-f", str(ROOT / "ops/compose/compose.community-rollback.yaml")] if rollback else [])
-                result = subprocess.run(command + ["config", "--format", "json"], env=environment,
-                                        text=True, capture_output=True, check=True)
-                services = json.loads(result.stdout)["services"]
-                expected = "chat-service:8080/api/v1/health/access" if rollback else "community-service:8080/health/ready"
-                self.assertEqual(services["web-client"]["environment"]["SCDC_COMMUNITY_HEALTH_UPSTREAM"], expected)
-                if rollback:
-                    self.assertIn("scdc_rollback_source_test", services["chat-service"]["environment"]["ConnectionStrings__Community"])
-                    self.assertEqual(services["chat-service"]["image"], environment["SCDC_COMMUNITY_ROLLBACK_IMAGE"])
-                    self.assertNotIn("build", services["chat-service"])
-                    self.assertNotIn("community-service", services)
+    def test_messaging_rollback_checks_its_own_data_gate_without_migrating(self):
+        stack = RecordingStack(SCDC_MESSAGING_ROLLBACK="1")
+        stack.execute("up")
+        self.assertIn((tool("messaging-cutover-gate", "--rollback"), True), stack.calls)
+        self.assertNotIn((tool("messaging-cutover-gate"), True), stack.calls)
+        self.assertIn((tool("community-cutover-gate"), True), stack.calls)
+        for action in ("setup", "migrate"):
+            stack = RecordingStack(SCDC_MESSAGING_ROLLBACK="1")
+            with self.assertRaises(ValueError): stack.execute(action)
+            self.assertEqual(stack.calls, [])
 
 
 if __name__ == "__main__":

@@ -48,6 +48,7 @@ services:
       POSTGRES_USER: scdc_gateway_test
       POSTGRES_PASSWORD: gateway-test-only
       COMMUNITY_DATABASE_NAME: scdc_community_gateway_test
+      MESSAGING_DATABASE_NAME: scdc_messaging_gateway_test
     healthcheck:
       test:
       - CMD-SHELL
@@ -63,7 +64,10 @@ services:
     - ../../database/postgres/init-identity-source-freeze.sh:/docker-entrypoint-initdb.d/004-freeze-identity.sh:ro,z
     - ../../database/postgres/community:/opt/scdc/community:ro,z
     - ../../database/postgres/community/init-source.sh:/docker-entrypoint-initdb.d/005-community-database.sh:ro,z
+    - ../../database/postgres/messaging:/opt/scdc/messaging:ro,z
+    - ../../database/postgres/messaging/init-source.sh:/docker-entrypoint-initdb.d/006-messaging-database.sh:ro,z
     secrets:
+    - messaging_database_password
     - community_database_password
   chat-service:
     build:
@@ -76,7 +80,8 @@ services:
       Authentication__Jwt__KeyIds__0: identity-local-v1
       ASPNETCORE_ENVIRONMENT: Development
       Authentication__Sessions__Endpoint: auth-redis:6379
-      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=scdc_gateway_test;Username=scdc_messaging;Password=${MESSAGING_DB_PASSWORD:-scdc_messaging_dev}
+      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=scdc_messaging_gateway_test;Username=scdc_messaging_service
+      ConnectionStrings__MessagingPasswordFile: /run/secrets/messaging_database_password
       Modules__Messaging__FingerprintKeyDirectory: /app/messaging-keys
       Modules__Messaging__ActiveFingerprintKeyId: dm-local-v1
       InternalRpc__CaPath: /run/secrets/rpc_ca
@@ -89,6 +94,8 @@ services:
       Hosting__CommunityEnabled: 'false'
       InternalRpc__AllowedPeers__1: community-service
     depends_on:
+      messaging-cutover-gate:
+        condition: service_completed_successfully
       identity-keygen:
         condition: service_completed_successfully
       postgres:
@@ -107,6 +114,7 @@ services:
     - gateway-public-keys:/app/auth-public:ro
     - gateway-messaging-cursor-keys:/app/messaging-cursor-keys
     secrets:
+    - messaging_database_password
     - rpc_ca
     - rpc_monolith_certificate
     - rpc_monolith_private_key
@@ -339,6 +347,40 @@ services:
     depends_on:
       identity-cutover-gate:
         condition: service_completed_successfully
+  messaging-database-init:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /opt/scdc/messaging/bootstrap-target.sh
+    environment:
+      PGHOST: postgres
+      PGUSER: scdc_gateway_test
+      PGPASSWORD: gateway-test-only
+      PGDATABASE: scdc_gateway_test
+      MESSAGING_DATABASE_NAME: scdc_messaging_gateway_test
+    secrets:
+    - messaging_database_password
+    volumes:
+    - ../../database/postgres/messaging:/opt/scdc/messaging:ro,z
+    depends_on:
+      postgres:
+        condition: service_healthy
+  messaging-cutover-gate:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /opt/scdc/messaging/cutover-gate.sh
+    environment:
+      PGHOST: postgres
+      PGUSER: scdc_gateway_test
+      PGPASSWORD: gateway-test-only
+      PGDATABASE: scdc_gateway_test
+      MESSAGING_DATABASE_NAME: scdc_messaging_gateway_test
+    volumes:
+    - ../../database/postgres/messaging:/opt/scdc/messaging:ro,z
+    depends_on:
+      messaging-database-init:
+        condition: service_completed_successfully
 volumes:
   gateway-identity-email-keys: null
   gateway-postgres-data: null
@@ -370,3 +412,5 @@ secrets:
     file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/community-service.key
   community_database_password:
     file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/community-database-secrets}/community_database_password
+  messaging_database_password:
+    file: ${SCDC_MESSAGING_DB_SECRET_DIR:-${HOME}/.local/share/scdc/messaging-database-secrets}/messaging_database_password

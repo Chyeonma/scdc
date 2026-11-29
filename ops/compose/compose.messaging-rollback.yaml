@@ -1,0 +1,8 @@
+# Only after messaging-transfer --rollback-before-writes with all writers stopped.
+# Pin a verified standalone Messaging API image containing the same public contracts.
+services:
+  chat-service:
+    image: ${SCDC_MESSAGING_ROLLBACK_IMAGE:?Set a verified standalone Messaging API image tag or digest}
+    build: !reset null
+    env_file:
+    - ./services/Messaging/compose.rollback.env

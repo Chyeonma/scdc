@@ -1,3 +1,5 @@
+# Historical MVP replay only. Set SCDC_DM_LEGACY_IMAGE to a reviewed pre-extraction image.
+# Current acceptance: python3 scripts/test_gateway.py --projects gateway community dm-mvp
 # Isolated acceptance stack. Init only: schema.sql runs on a fresh volume.
 # Never combine this file with compose.yaml; seed.sql is intentionally absent.
 name: scdc-dm-acceptance
@@ -11,9 +13,7 @@ services:
       timeout: 2s
       retries: 30
   identity-keygen:
-    build:
-      context: ../..
-      dockerfile: services/Messaging/SCDC.Messaging.Api/Dockerfile
+    image: ${SCDC_DM_LEGACY_IMAGE:?Use a reviewed pre-extraction image for historical replay; current tests use scripts/test_gateway.py}
     entrypoint: ["dotnet", "SCDC.Api.dll", "--initialize-jwt-keys"]
     environment:
       Authentication__Jwt__PublicKeyDirectory: /app/auth-public
@@ -44,9 +44,7 @@ services:
       - ../../database/postgres/module-roles.sql:/opt/scdc/module-roles.sql:ro
 
   chat-service:
-    build:
-      context: ../..
-      dockerfile: services/Messaging/SCDC.Messaging.Api/Dockerfile
+    image: ${SCDC_DM_LEGACY_IMAGE:?Use a reviewed pre-extraction image for historical replay; current tests use scripts/test_gateway.py}
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       Authentication__Sessions__Endpoint: auth-redis:6379

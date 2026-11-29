@@ -1,24 +1,9 @@
-# Only after community-transfer --rollback-before-writes succeeds while all writers are stopped.
-# Use make up ROLLBACK=1 so the read-only rollback gate runs before any writer.
-# Docker Compose 2.24.4+ supports !override / !reset.
+# Only after community-transfer --rollback-before-writes with all writers stopped.
+# The rollback image is an independent Community API; Messaging stays on its own database.
 services:
   community-service:
-    profiles: [community-target-disabled]
-  chat-service:
-    # This image must already contain the pre-extraction Community compatibility host.
-    # Never rebuild the Messaging-only current host as a cutover rollback target.
-    image: ${SCDC_COMMUNITY_ROLLBACK_IMAGE:?Set a verified pre-extraction image tag or digest}
+    image: ${SCDC_COMMUNITY_ROLLBACK_IMAGE:?Set a verified standalone Community API image tag or digest}
     build: !reset null
+    entrypoint: [dotnet, SCDC.Community.Api.dll]
     env_file:
-    - ./services/Messaging/compose.rollback.env
-    volumes:
-      - scdc-community-keys:/app/community-keys
-  identity-service:
-    env_file:
-    - ./services/Identity/compose.rollback.env
-  web-client:
-    env_file:
-    - ./clients/WebClient/compose.rollback.env
-    depends_on: !override
-      chat-service: {condition: service_started}
-      identity-service: {condition: service_started}
+    - ./services/Community/compose.rollback.env

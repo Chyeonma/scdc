@@ -207,6 +207,13 @@ jobs:
           python3 scripts/test_community_transfer.py --engine docker
           --source-container "$SOURCE_CONTAINER" --source-port 5433
           --target-container "$SOURCE_CONTAINER" --target-port 5433
+      - name: Exercise Messaging transfer and recovery
+        env:
+          SOURCE_CONTAINER: ${{ job.services.source.id }}
+        run: >-
+          python3 scripts/test_messaging_transfer.py --engine docker
+          --source-container "$SOURCE_CONTAINER" --source-port 5433
+          --target-container "$SOURCE_CONTAINER" --target-port 5433
       - name: Upload transfer summary
         # Both transfers keep private dumps/manifests out of CI artifacts.
         if: always()
@@ -216,6 +223,7 @@ jobs:
           path: |
             artifacts/identity-transfer/*/result.json
             artifacts/community-transfer/*/result.json
+            artifacts/messaging-transfer/*/result.json
           if-no-files-found: warn
           retention-days: 7
 

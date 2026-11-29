@@ -25,6 +25,7 @@ services:
       identity-postgres:
         condition: service_healthy
     secrets:
+    - messaging_database_password
     - redis_reader_password
     - redis_writer_password
     - rpc_ca
@@ -42,6 +43,7 @@ services:
     env_file:
     - ./services/Community/compose.env
     secrets:
+    - messaging_database_password
     - community_database_password
     - rpc_ca
     - rpc_community_certificate
@@ -74,6 +76,7 @@ services:
         condition: service_started
     restart: unless-stopped
     secrets:
+    - messaging_database_password
     - redis_reader_password
     - rpc_ca
     - rpc_monolith_certificate
@@ -103,7 +106,10 @@ services:
     - ./database/postgres/init-identity-source-freeze.sh:/docker-entrypoint-initdb.d/004-freeze-identity.sh:ro,z
     - ./database/postgres/community:/opt/scdc/community:ro,z
     - ./database/postgres/community/init-source.sh:/docker-entrypoint-initdb.d/005-community-database.sh:ro,z
+    - ./database/postgres/messaging:/opt/scdc/messaging:ro,z
+    - ./database/postgres/messaging/init-source.sh:/docker-entrypoint-initdb.d/006-messaging-database.sh:ro,z
     secrets:
+    - messaging_database_password
     - community_database_password
     restart: unless-stopped
   identity-postgres:
@@ -217,3 +223,5 @@ secrets:
     file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/community-database-secrets}/community_database_password
   community_operation_key:
     file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/community-database-secrets}/community_operation_key
+  messaging_database_password:
+    file: ${SCDC_MESSAGING_DB_SECRET_DIR:-${HOME}/.local/share/scdc/messaging-database-secrets}/messaging_database_password
