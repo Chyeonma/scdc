@@ -26,10 +26,10 @@ Thông số dưới đây dùng cho stack Compose Development:
 | Host / port | `localhost:5432` |
 | Database | `scdc_chat` |
 | Quản trị / migration | `scdc` / `scdc_dev` |
-| User API trên instance `postgres` | `scdc_messaging` dùng `scdc_chat`; `scdc_community_service` dùng `scdc_community`. Login nguồn `scdc_identity` và `scdc_community` giữ `NOLOGIN` sau chuyển |
+| User API trên instance `postgres` | `scdc_messaging_service` dùng `scdc_messaging`; `scdc_community_service` dùng `scdc_community`. Login nguồn của từng owner giữ `NOLOGIN` sau transfer; dev Messaging chưa cutover xem hồ sơ S3-08 |
 | SSL mode | `disable` |
 
-Trong DBeaver, dùng connection đúng database owner. Các schema Identity/Community còn trong `scdc_chat` là nguồn lịch sử đã khóa writer; không phải database runtime mới. S2-05 chỉ loại Moderation khi cả hai bảng rỗng; gặp dữ liệu thì migration dừng và giữ nguyên database.
+Trong DBeaver, dùng connection đúng database owner. Các schema nguồn còn trong `scdc_chat` là nguồn lịch sử đã khóa writer; không phải database runtime mới. S2-05 chỉ loại Moderation khi cả hai bảng rỗng; gặp dữ liệu thì migration dừng và giữ nguyên database.
 
 ## SQL và migration
 
@@ -73,3 +73,5 @@ SELECT *
 FROM messaging.outbox_events
 ORDER BY occurred_at;
 ```
+
+Messaging: [runbook database riêng](messaging/README.md). Cấu hình mới và dữ liệu dev chưa cutover được phân biệt trong [hồ sơ S3-07/S3-08](../../docs/records/verification/architecture/s3-07-s3-08-2026-11-29.md).

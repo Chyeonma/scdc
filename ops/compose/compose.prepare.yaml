@@ -85,3 +85,27 @@ services:
     - ./database/postgres/community:/opt/scdc/community:ro,z
     profiles:
     - tools
+  messaging-database-init:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /opt/scdc/messaging/bootstrap-target.sh
+    env_file:
+    - ./database/postgres/messaging/compose.admin.env
+    secrets:
+    - messaging_database_password
+    volumes:
+    - ./database/postgres/messaging:/opt/scdc/messaging:ro,z
+    profiles:
+    - tools
+  messaging-cutover-gate:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /opt/scdc/messaging/cutover-gate.sh
+    env_file:
+    - ./database/postgres/messaging/compose.admin.env
+    volumes:
+    - ./database/postgres/messaging:/opt/scdc/messaging:ro,z
+    profiles:
+    - tools

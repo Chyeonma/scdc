@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
-using SCDC.BuildingBlocks.Infrastructure;
+using SCDC.Messaging.Infrastructure;
 using SCDC.Contracts.Messaging;
 using SCDC.Contracts.Identity;
 using SCDC.Contracts.Community;
 
-namespace SCDC.Modules.Messaging.Infrastructure;
+namespace SCDC.Messaging.Infrastructure;
 
 internal sealed class ChannelProvisioning(IConfiguration configuration, TimeProvider clock) : IChannelProvisioning
 {

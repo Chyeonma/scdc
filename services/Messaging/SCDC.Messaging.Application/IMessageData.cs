@@ -1,10 +1,11 @@
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
-internal interface IMessageData : IMessagingTransactions
+internal interface IMessageData : IMessagingTransactions, IGroupAccessData
 {
+    void ClearChanges();
     Task SaveAsync(CancellationToken cancellationToken);
     Task LockSpaceAsync(Guid space, bool writer, CancellationToken cancellationToken);
     void Add(TextMessage value);

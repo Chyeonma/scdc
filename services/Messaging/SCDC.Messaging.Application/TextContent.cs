@@ -1,7 +1,7 @@
 using System.Text;
 using SCDC.BuildingBlocks.Application.Results;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 // Unicode 17.0.0 ranges pinned by docs/fixtures/text-policy.json.
 public static class TextContent

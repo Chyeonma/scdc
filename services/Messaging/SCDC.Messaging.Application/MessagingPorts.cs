@@ -1,14 +1,15 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class MessagingAccessFailure(Error error) : Exception("Messaging access could not be confirmed.")
 {
     public Error Error { get; } = error;
 }
-internal sealed class MessagingUnavailableException(Exception inner) : Exception("Messaging persistence is temporarily unavailable.", inner);
+internal class MessagingUnavailableException(Exception inner) : Exception("Messaging persistence is temporarily unavailable.", inner);
+internal sealed class MessagingLockContentionException(Exception inner) : MessagingUnavailableException(inner);
 internal sealed class DirectConversationRaceException(Exception inner) : Exception("The direct conversation was created concurrently.", inner);
 internal interface IMessagingAuthority
 {
@@ -36,4 +37,4 @@ internal interface IMessagingTransaction : IAsyncDisposable
 internal sealed record InboxPosition(DateTimeOffset? Activity, Guid Id);
 internal sealed record InboxRow(ChatSpace Space, DirectConversation Pair);
 internal sealed record HistoryRow(Guid Id, Guid SpaceId, Guid? AuthorId, Guid? ClientId, long ConversationSequence,
-    int Version, string? Content, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt);
+    int Version, string? Content, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt, Guid? ReplyToMessageId = null);

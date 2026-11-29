@@ -59,24 +59,29 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.assertEqual(identity["ASPNETCORE_ENVIRONMENT"], "Development")
         self.assertEqual(identity["Modules__Identity__Email__Enabled"], "true")
         self.assertEqual(identity["Modules__Identity__ExposeDevelopmentTokens"], "false")
-        self.assertEqual(identity["InternalRpc__PeerOwners__chat-service__0"], "Community")
-        self.assertEqual(identity["InternalRpc__PeerOwners__chat-service__1"], "Messaging")
-        self.assertEqual(services["chat-service"]["environment"]["Hosting__CommunityEnabled"], "true")
+        self.assertEqual(identity["InternalRpc__PeerOwners__chat-service__0"], "Messaging")
+        self.assertEqual(services["chat-service"]["environment"]["Hosting__CommunityEnabled"], "false")
+        self.assertIn("Username=scdc_community;Password=", services["community-service"]["environment"]["ConnectionStrings__Community"])
+        self.assertEqual(services["community-service"]["environment"]["ConnectionStrings__CommunityPasswordFile"], "")
+        self.assertEqual(services["community-service"]["image"], self.environment["SCDC_COMMUNITY_ROLLBACK_IMAGE"])
+        self.assertNotIn("build", services["community-service"])
         web = services["web-client"]["environment"]
         self.assertEqual(web["SCDC_SAMPLE_ENABLED"], "true")
-        self.assertEqual(web["SCDC_HEALTH_UPSTREAM"], "sample-service:8080/health")
-        self.assertEqual(web["SCDC_COMMUNITY_HEALTH_UPSTREAM"], "chat-service:8080/api/v1/health/access")
-        self.assertNotIn("community-service", services)
+        self.assertEqual(web["SCDC_COMMUNITY_UPSTREAM"], "community-service:8080")
 
     def test_stack_env_and_shell_interpolation_preserve_special_characters(self):
         self.env_file.write_text("MESSAGING_DB_PASSWORD=from-stack-file\n")
         services = self.resolve()
-        self.assertIn("Password=from-stack-file", services["chat-service"]["environment"]["ConnectionStrings__Messaging"])
+        self.assertEqual("from-stack-file", services["postgres"]["environment"]["MESSAGING_DB_PASSWORD"])
         self.environment["MESSAGING_DB_PASSWORD"] = "shell #$ sentinel"
         services = self.resolve()
         # `config` escapes literal dollars for its output to be reusable as Compose input.
-        connection = services["chat-service"]["environment"]["ConnectionStrings__Messaging"].replace("$$", "$")
-        self.assertIn("Password=shell #$ sentinel", connection)
+        connection = services["postgres"]["environment"]["MESSAGING_DB_PASSWORD"].replace("$$", "$")
+        self.assertEqual("shell #$ sentinel", connection)
+        runtime = services["chat-service"]["environment"]
+        self.assertIn("Database=scdc_messaging;Username=scdc_messaging_service", runtime["ConnectionStrings__Messaging"])
+        self.assertNotIn("Password=", runtime["ConnectionStrings__Messaging"])
+        self.assertEqual(runtime["ConnectionStrings__MessagingPasswordFile"], "/run/secrets/messaging_database_password")
         self.assertEqual(len(services), 9)
 
     def test_explicit_environment_override_has_precedence_over_env_files(self):

@@ -377,3 +377,45 @@ test('browser DM reconnects after API restart and a forced IP change without res
     if (held) await engine('rm', '--force', '--volumes', holder);
   }
 });
+
+test('group UI creates a private conversation and keeps replies, likes and realtime through the gateway', async ({ page, request }) => {
+  const a = await actor(request), b = await actor(request), c = await actor(request), outsider = await actor(request);
+  await page.goto('/#home');
+  await page.locator('input[name="login"]').fill(a.user.username);
+  await page.locator('input[name="password"]').fill(password);
+  const login = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/login') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).last().click();
+  sessions.push(await (await login).json());
+  await page.getByRole('button', { name: 'Chat nhóm', exact: true }).click();
+  await page.getByTitle('Tạo nhóm chat', { exact: true }).click();
+  await page.getByLabel('Tên nhóm', { exact: true }).fill('Gateway group');
+  for (const user of [b.user, c.user]) {
+    await page.getByLabel('Tên tài khoản hoặc tên hiển thị', { exact: true }).fill(user.username);
+    await page.locator('.dm-search__result').filter({ hasText: '@' + user.username }).click();
+  }
+  const create = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/group-conversations' && r.request().method() === 'POST');
+  await page.getByRole('dialog').getByRole('button', { name: 'Tạo nhóm', exact: true }).click();
+  const created = await create; expect(created.status()).toBe(200);
+  const group = await created.json(); expect(group.memberCount).toBe(3);
+  await expect(page.locator('.dm-connection-state')).toHaveAttribute('data-state', 'online', { timeout: 20_000 });
+  const messages = `/api/v1/group-conversations/${group.id}/messages`;
+  expect((await request.get(messages, { headers: headers(outsider) })).status()).toBe(404);
+  const sent = await request.post(messages, { headers: headers(b), data: { clientMessageId: randomUUID(), content: 'Group live message' } });
+  expect(sent.status()).toBe(200); const parent = await sent.json();
+  const row = page.locator(`[data-message-id="${parent.id}"]`);
+  await expect(row).toContainText('Group live message');
+  await row.locator('.dm-text-content').hover();
+  await row.getByRole('button', { name: 'Thích tin nhắn', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Bỏ thích tin nhắn', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await row.locator('.dm-text-content').hover();
+  await row.getByRole('button', { name: 'Trả lời', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Nội dung tin nhắn', exact: true }).fill('A group reply');
+  const reply = page.waitForResponse(r => new URL(r.url()).pathname === messages && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Gửi', exact: true }).click();
+  const response = await reply; expect(response.status()).toBe(200);
+  expect((await response.json()).reply.id).toBe(parent.id);
+  const history = await request.get(messages, { headers: headers(c) }); expect(history.status()).toBe(200);
+  const items = (await history.json()).items;
+  expect(items.find(m => m.id === parent.id).likes).toEqual({ count: 1, likedByMe: false });
+  expect(items.at(-1).reply.id).toBe(parent.id);
+});

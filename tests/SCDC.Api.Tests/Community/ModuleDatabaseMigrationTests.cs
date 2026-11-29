@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using SCDC.Modules.Identity.Infrastructure.Persistence;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Infrastructure.Persistence;
 using SCDC.DbMigrator;
 using SCDC.Api.Tests.Infrastructure;
 
@@ -182,8 +182,8 @@ public sealed class ModuleDatabasePermissionsTests
     public void ModuleDatabase_pool_default_respects_explicit_overrides(string suffix,int expected)
     {
         var configuration=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
-            ["ConnectionStrings:Identity"]="Host=localhost;Username=scdc_identity"+suffix }).Build();
-        var value=SCDC.BuildingBlocks.Infrastructure.ModuleDatabaseConnection.Get(configuration,"Identity");
+            ["ConnectionStrings:Messaging"]="Host=localhost;Username=scdc_messaging"+suffix }).Build();
+        var value=SCDC.Messaging.Infrastructure.ModuleDatabaseConnection.Get(configuration,"Messaging");
         Assert.Equal(expected,new NpgsqlConnectionStringBuilder(value).MaxPoolSize);
     }
 

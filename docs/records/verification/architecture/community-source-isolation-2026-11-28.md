@@ -67,7 +67,7 @@ Community target tắt.
   gateway 155 ms trong lượt này.
 - Dockerfile Community build/publish thành công từ các đường COPY được giới
   hạn vào Community, Core, Contracts và hợp đồng gRPC. Image chạy không có
-  `SCDC.Api.dll`, `SCDC.BuildingBlocks.dll`, `SCDC.Identity.Infrastructure.dll`
+  `SCDC.Messaging.Api.dll`, `SCDC.BuildingBlocks.dll`, `SCDC.Identity.Infrastructure.dll`
   hoặc `SCDC.Modules.Messaging.dll`. Endpoint health của Messaging chỉ công
   bố module Messaging; image hiện tại từ chối bật Community.
 - Stack runtime của main dùng các image đã build ở trên: đủ chín container

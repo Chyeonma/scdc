@@ -14,10 +14,10 @@ using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Infrastructure.Access;
 using SCDC.Modules.Identity.Infrastructure.Persistence;
 using SCDC.Modules.Identity.Infrastructure.Services;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Infrastructure.Access;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
-using SCDC.Modules.Messaging.Realtime;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Access;
+using SCDC.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Api.Realtime;
 
 namespace SCDC.Api.Tests.Messaging;
 

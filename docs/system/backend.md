@@ -2,7 +2,7 @@
 
 Trang này mô tả cấu trúc code backend (.NET 10), quy tắc phụ thuộc giữa các phần, và các quyết định v1 về worker, Hub, repository, chia project, thư viện dùng chung và mã sinh từ gRPC.
 
-**Trạng thái cập nhật 2026-11-29:** Identity và Community chạy bằng host/database riêng; `SCDC.Api` chỉ phục vụ Messaging. Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc dọn nguồn hiện tại không tự xác nhận nghiệm thu bốn service hay đóng các task Messaging/Media còn lại.
+**Trạng thái cập nhật 2026-11-29:** Identity, Community và Messaging đã chạy bằng host/database riêng trên dev. `SCDC.Messaging.Api` dùng `scdc_messaging` với runtime `scdc_messaging_service`; tài khoản nguồn `scdc_messaging` đã khóa `NOLOGIN`. Code S3-07/S3-08 chờ review/merge PR #64; xem [hồ sơ](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc tách ba service không tự xác nhận nghiệm thu bốn service hoặc đóng các task Media còn lại.
 
 **Host Community:** chương trình mặc định ở chế độ chuẩn bị; Compose dev đặt `CommunityHost:Integrated=true` để bật worker, nhận Identity fence và gọi Messaging qua gRPC/mTLS. [Preview](../../services/Community/README.md) riêng vẫn preparation/503. Giới hạn và cấu trúc Identity xem [S3-02/S3-03](../records/verification/architecture/s3-03-2026-11-25.md); bốn service nghiệp vụ chưa tách đầy đủ.
 
@@ -23,14 +23,14 @@ services/
 │   ├── SCDC.Community.Infrastructure/
 │   └── SCDC.Community.Grpc/
 ├── Messaging/
+│   ├── SCDC.Messaging.Api/ # HTTP, SignalR, worker và RPC
 │   ├── SCDC.Messaging.Application/
 │   ├── SCDC.Messaging.Domain/
-│   ├── SCDC.Messaging.Infrastructure/ # Assembly tạm giữ tên SCDC.Modules.Messaging
+│   ├── SCDC.Messaging.Infrastructure/
 │   └── SCDC.Messaging.Grpc/
 ├── Shared/SCDC.Shared.Core/ # Kiểu JWT trust, Result, văn bản thuần .NET
-├── SCDC.Api/               # Host Messaging: HTTP, ChatHub và fence/provision RPC
 ├── SCDC.Contracts/         # Interface và DTO thuần giữa owner
-├── SCDC.BuildingBlocks/    # Hạ tầng legacy Messaging; Identity/Community không tham chiếu
+├── SCDC.BuildingBlocks/    # Chỉ giữ README chỉ đường; project/source legacy đã bỏ
 
 tests/SCDC.Api.Tests/       # Test backend
 tools/SCDC.DbMigrator/      # Migration/chuyển dữ liệu; chỉ tham chiếu Core và Npgsql
@@ -53,8 +53,7 @@ quyền cho Application của chính owner, không mở sang service khác.
 Infrastructure cài các port PostgreSQL, khóa, cursor, outbox, password/token,
 Redis và gRPC. Những query chỉ đọc được đặt trong adapter query riêng; journal,
 lease và tiếp tục công việc sau restart vẫn trong worker/coordinator của owner.
-Messaging đã chia project; host còn là `SCDC.Api`, database còn ở nguồn tới
-S3-07/S3-08. Chưa tạo thư viện Hosting chung.
+Messaging đã chuyển Hub, registry, dispatcher và reconciler sang Api; kiểm quyền giao payload ở Application, SQL claim/ack ở Infrastructure. BuildingBlocks legacy đã bỏ. Chưa tạo thư viện Hosting chung.
 
 <a id="application-use-cases"></a>
 
@@ -62,7 +61,7 @@ S3-07/S3-08. Chưa tạo thư viện Hosting chung.
 
 - [Identity](../../services/Identity/SCDC.Identity.Application/Accounts): đăng ký, xác minh, email token, đăng nhập/refresh, hồ sơ và mật khẩu. Các port lưu trữ tách theo đăng ký, xác thực và hồ sơ; password/token/email/session có port riêng.
 - [Community](../../services/Community/SCDC.Community.Application): tạo server, tạo vai trò, cập nhật phòng và join/rejoin. Application quyết định replay, xung đột, no-op, giới hạn và command gửi cho coordinator.
-- [Messaging](../../services/Messaging/SCDC.Messaging.Application): mở DM, gửi/gửi lại, sửa/xóa, inbox và lịch sử. Phần chọn permit, frontier và cursor thuộc Application; mã bảo vệ cursor và truy vấn nằm trong Infrastructure.
+- [Messaging](../../services/Messaging/SCDC.Messaging.Application): mở DM, gửi/gửi lại, sửa/xóa, inbox và lịch sử. Tạo nhóm, likes và kiểm quyền giao payload cũng ở Application. Phần chọn permit, frontier và cursor thuộc Application; mã bảo vệ cursor và truy vấn nằm trong Infrastructure.
 
 Một transaction port luôn thuộc một owner và một request. Adapter giữ cùng
 connection/transaction cho dữ liệu, receipt và outbox, kiểm permit ngay trước
@@ -89,7 +88,7 @@ adapter thật. Unit test không thay cho kiểm chứng transaction hoặc thu 
 
 Mỗi trang tính năng ghi luồng API → Application → Domain và lưu trữ, dữ liệu sở hữu, hợp đồng với module khác, transaction, lỗi và tình huống đồng thời. Trang này chỉ giữ quy ước chung.
 
-Code: [Messaging host](../../services/SCDC.Api/Program.cs), [CommunityModule](../../services/Community/SCDC.Community.Infrastructure/CommunityModule.cs), [phân loại BuildingBlocks](../../services/SCDC.BuildingBlocks/README.md). Các bước chuẩn bị xem [quy trình](../project/workflow.md#process).
+Code: [Messaging host](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [CommunityModule](../../services/Community/SCDC.Community.Infrastructure/CommunityModule.cs), [phân loại BuildingBlocks](../../services/SCDC.BuildingBlocks/README.md). Các bước chuẩn bị xem [quy trình](../project/workflow.md#process).
 
 <a id="source-isolation"></a>
 
@@ -101,7 +100,7 @@ Code: [Messaging host](../../services/SCDC.Api/Program.cs), [CommunityModule](..
 - Host Messaging không tham chiếu Application/Infrastructure/API Community và không ghép controller Community. Factory component test ghép các implementation một cách tường minh; test ba host thật tiếp tục kiểm chứng đường mạng.
 - Theo D42/D45, adapter cần framework được đặt trong owner. Có một số mã giao thức lặp giữa các owner; khi đổi giao thức cần chạy test tích hợp với producer/consumer thật và giữ tương thích, không đưa SQL, fence hoặc chính sách quyền vào Core để giảm lặp.
 - [Dockerfile Community](../../services/Community/SCDC.Community.Api/Dockerfile) chỉ copy nguồn Community, Core, Contracts, các project gRPC và tài nguyên hợp đồng. Build không cần source `SCDC.Api`, BuildingBlocks hoặc implementation Identity/Messaging.
-- Rollback cutover về host cũ cần image đã phát hành trước khi bỏ khả năng ghép Community. Overlay rollback yêu cầu `SCDC_COMMUNITY_ROLLBACK_IMAGE` và tắt build; host Messaging mới từ chối `Hosting:CommunityEnabled=true`.
+- Rollback trước ghi dùng image Community standalone đã kiểm chứng qua `SCDC_COMMUNITY_ROLLBACK_IMAGE`, giữ Messaging độc lập. Host ghép cũ không dùng cho stack sau S3-07/S3-08; Messaging tiếp tục từ chối `Hosting:CommunityEnabled=true`.
 
 [Kiểm tra ranh giới nguồn](../../scripts/tests/test_service_boundaries.py) kiểm graph project và liên kết source trên CI. [CommunityHostTests](../../tests/SCDC.Api.Tests/Infrastructure/CommunityHostTests.cs) kiểm assembly reference; [CommunityNetworkTests](../../tests/SCDC.Api.Tests/Infrastructure/CommunityNetworkTests.cs) kiểm các host thật qua gRPC/mTLS. Build/test/deploy riêng là tiêu chí cần tiếp tục ghi bằng chứng, không suy ra chỉ từ cây thư mục.
 
@@ -123,7 +122,7 @@ Code: [Messaging host](../../services/SCDC.Api/Program.cs), [CommunityModule](..
 
 Timeout không chứng minh bên nhận đã rollback. Coordinator chỉ ACK khi receipt khớp owner, operation, batch, generation và scopes; khi chưa rõ kết quả, tiến trình đã lưu tiếp tục bằng cùng ID. ACK tương đương sau serialize/deserialize được chấp nhận, không phụ thuộc tham chiếu đối tượng trong process. GET trạng thái là đường đọc cục bộ của authority; `Get/Activate` và permit readiness đã có transport gRPC và test tích hợp, nhưng chưa có caller production cho tin phòng, caller mới phải dùng cùng deadline.
 
-Ở host Community tích hợp, Identity fence được nhận bởi [CommunityIdentityFenceEndpoint](../../services/Community/SCDC.Community.Api/InternalRpc/CommunityIdentityFenceEndpoint.cs); adapter [RemoteMessaging](../../services/Community/SCDC.Community.Infrastructure/Transport/RemoteMessaging.cs) gửi provision và policy fence sang Messaging. [Các receiver Messaging](../../services/SCDC.Api/InternalRpc/MessagingControlEndpoints.cs) nằm trong API cũ ở giai đoạn này. Identity chỉ delegation `ChannelRead` cho Community xin permit owner Messaging; từng receiver xác thực đúng danh tính service, không chỉ dựa vào allowlist TLS.
+Ở host Community tích hợp, Identity fence được nhận bởi [CommunityIdentityFenceEndpoint](../../services/Community/SCDC.Community.Api/InternalRpc/CommunityIdentityFenceEndpoint.cs); adapter [RemoteMessaging](../../services/Community/SCDC.Community.Infrastructure/Transport/RemoteMessaging.cs) gửi provision và policy fence sang Messaging. [Các receiver Messaging](../../services/Messaging/SCDC.Messaging.Api/InternalRpc/MessagingControlEndpoints.cs) nằm trong Messaging.Api độc lập. Identity chỉ delegation `ChannelRead` cho Community xin permit owner Messaging; từng receiver xác thực đúng danh tính service, không chỉ dựa vào allowlist TLS.
 
 Đã bỏ bốn guard/lifecycle transaction cũ, `ISharedDatabaseSession` và `ISharedDatabaseTransaction`, cùng hai placeholder `IChannelAccessChecker`, `IRealtimeAccessRevoker` theo [bảng ranh giới](database.md#s2-01-boundaries). Luật ACL trong `CommunityChannelGuard` vẫn dùng nội bộ. `AccountActor`, reader hồ sơ, tra cứu công khai, Redis và các hợp đồng permit/fence/provision hiện hành được giữ. Host gRPC và mTLS thuộc STEP-3; [S2-11](../records/verification/architecture/s2-11-2026-11-25.md) thu hẹp grant tạm, sửa timeout trước advisory lock và kiểm chứng lỗi dưới tải.
 
@@ -189,6 +188,7 @@ services/
 │   └── SCDC.Community.Infrastructure/
 ├── Messaging/
 │   ├── SCDC.Messaging.Api/
+│   ├── SCDC.Messaging.Api/ # HTTP, SignalR, worker và RPC
 │   ├── SCDC.Messaging.Application/
 │   ├── SCDC.Messaging.Domain/
 │   └── SCDC.Messaging.Infrastructure/

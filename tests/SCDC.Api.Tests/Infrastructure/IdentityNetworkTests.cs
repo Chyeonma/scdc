@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using SCDC.BuildingBlocks.Infrastructure.Transport;
+using SCDC.Messaging.Infrastructure.Transport;
 using SCDC.Contracts.Identity;
 using W = SCDC.Identity.Grpc.V1;
 using IdentityProgram = IdentityApi::IdentityProgram;

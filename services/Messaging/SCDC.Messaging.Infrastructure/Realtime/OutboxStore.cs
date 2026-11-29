@@ -1,10 +1,10 @@
 using Npgsql;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Persistence;
 
-namespace SCDC.Modules.Messaging.Realtime;
+namespace SCDC.Messaging.Infrastructure.Realtime;
 
-internal sealed record OutboxClaim(Guid Id, Guid SpaceId, Guid MessageId, Guid LeaseToken, int Attempt, DateTimeOffset LeaseExpiresAt);
-internal sealed class OutboxStore(MessagingSession session)
+internal sealed class OutboxStore(MessagingSession session) : IOutboxStore
 {
     public async Task<OutboxClaim?> ClaimAsync(int leaseSeconds, Guid? spaceId, CancellationToken token)
     {

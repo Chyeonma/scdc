@@ -2,9 +2,9 @@ using System.Globalization;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
 using SCDC.Contracts.Persistence;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class DirectConversationService(IDirectConversationData data, IMessagingAuthority access, IMessagingProfiles profiles, TimeProvider clock) : IDirectConversationService
 {

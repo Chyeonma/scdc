@@ -1,6 +1,6 @@
 # Database Community — S3-10
 
-Dev dùng database `scdc_community` trên cùng instance PostgreSQL với Messaging (`scdc_chat`). Runtime mới là `scdc_community_service`; runtime nguồn `scdc_community` giữ `NOLOGIN`. Tách login giúp khóa nguồn mà không khóa đích trên cùng cluster. Schema nguồn không bị xóa.
+Dev dùng database `scdc_community` trên cùng instance PostgreSQL với Messaging (cấu hình mới `scdc_messaging`; dev chưa cutover vẫn ở `scdc_chat`). Runtime mới là `scdc_community_service`; runtime nguồn `scdc_community` giữ `NOLOGIN`. Tách login giúp khóa nguồn mà không khóa đích trên cùng cluster. Schema nguồn không bị xóa.
 
 | File | Vai trò |
 |---|---|
@@ -38,13 +38,21 @@ Chỉ sau đối chiếu mới commit grant, record `ready` và mở login đíc
 
 Dừng và drain cả hai phía. Nếu đích còn đúng manifest đã chuyển, chạy lại CLI với `--rollback-before-writes` và artifact directory mới. Lệnh xác minh trước khi khóa runtime đích, ghi `rolled_back`, rồi mở runtime nguồn. Kiểm tra nguồn đọc được bằng role cũ. Không chạy rollback chỉ từ lỗi HTTP hoặc đổi connection string bằng tay.
 
-Sau khi CLI rollback thành công, cấu hình phục hồi gồm host cũ đăng ký Community, keyring/HMAC cũ, callback Identity về chat-service và gateway gửi Community về host đó. Đặt `SCDC_COMMUNITY_ROLLBACK_IMAGE` tới tag/digest của image host cũ đã build và kiểm chứng trước lần dọn nguồn ngày 2026-11-28. Overlay yêu cầu biến này và xóa cấu hình build; checkout hiện tại chỉ chứa host Messaging và từ chối bật lại Community:
+Sau khi CLI rollback thành công, dùng image Community standalone đã kiểm chứng,
+keyring/HMAC và danh tính mTLS Community hiện hữu. Gateway và callback Identity
+vẫn trỏ `community-service`; Messaging tiếp tục với host/database riêng. Đặt
+`SCDC_COMMUNITY_ROLLBACK_IMAGE` tới tag/digest chứa `SCDC.Community.Api.dll`:
 
 ```bash
-SCDC_COMMUNITY_ROLLBACK_IMAGE=<image-cu-da-kiem-chung> make up ROLLBACK=1
+SCDC_COMMUNITY_ROLLBACK_IMAGE=<verified-standalone-community-image> make up ROLLBACK=1
 ```
 
-Override cần Docker Compose 2.24.4+ cho `!override` và `!reset`; dùng cùng project/`.env` như dev. Target Community nằm ở profile tắt. Image rollback phải có sẵn trước triển khai; thiếu biến thì Compose dừng, không dùng ngầm image hiện hành. Hồ sơ S3-10 là bằng chứng của cấu hình trước lần dọn nguồn này; [hồ sơ dọn nguồn](../../../docs/records/verification/architecture/community-source-isolation-2026-11-28.md) ghi image compatibility và thử nghiệm sau đó. Gate rollback vẫn yêu cầu record đã xác minh, nguồn `LOGIN`, đích `NOLOGIN` và không còn connection runtime đích; đổi manifest đơn thuần không vượt qua được gate.
+Overlay dùng Docker Compose 2.24.4+ cho `!reset`, giữ cùng project/`.env` và không
+build lại image. Community nối về database nguồn bằng role `scdc_community`;
+role đích `scdc_community_service` giữ `NOLOGIN`. `SCDC_COMMUNITY_SOURCE_DATABASE`
+chọn tên nguồn khi khác `scdc_chat`. Gate vẫn yêu cầu record `rolled_back`,
+nguồn `LOGIN`, đích `NOLOGIN` và không còn client runtime đích. Host ghép trong
+hồ sơ S3-10 là cấu hình lịch sử; đường lui của stack S3-07/S3-08 dùng host theo owner.
 
 Nếu đích đã ghi hoặc sequence/generation thay đổi, CLI rollback từ chối và giữ nguồn đóng. Ưu tiên sửa tiến. Quay lại sau ghi cần mapping chênh lệch cho dữ liệu/fence/journal/khóa và diễn tập riêng. Tách Community không đổi quy trình generation Redis của Identity. Sau rollback, có thể chạy lại cutover nếu nguồn chưa đổi; nguồn đã ghi mới thì cần đích mới hoặc đối chiếu có review.
 

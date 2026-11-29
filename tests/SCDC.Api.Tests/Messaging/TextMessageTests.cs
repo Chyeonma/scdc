@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using SCDC.Api.Tests.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Infrastructure.Security;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Security;
 
 namespace SCDC.Api.Tests.Messaging;
 

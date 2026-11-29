@@ -1,10 +1,10 @@
-using SCDC.Modules.Messaging.Application;
+using SCDC.Messaging.Application;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Security;
+namespace SCDC.Messaging.Infrastructure.Security;
 
 public sealed class MessageFingerprint(IConfiguration configuration) : IMessageFingerprints
 {

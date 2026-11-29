@@ -32,7 +32,7 @@ Compose nạp biến container bằng `env_file` từ nơi sở hữu cấu hìn
 |---|---|
 | Identity | [`services/Identity/compose.env`](../services/Identity/compose.env) |
 | Community | [`services/Community/compose.env`](../services/Community/compose.env) |
-| Messaging trong `SCDC.Api` | [`services/Messaging/compose.env`](../services/Messaging/compose.env) |
+| Messaging | [`services/Messaging/compose.env`](../services/Messaging/compose.env) |
 | WebClient/Nginx | [`clients/WebClient/compose.env`](../clients/WebClient/compose.env) |
 | PostgreSQL nguồn | [`database/postgres/compose.env`](../database/postgres/compose.env) |
 | PostgreSQL Identity | [`database/postgres/identity/compose.env`](../database/postgres/identity/compose.env) |
@@ -41,7 +41,7 @@ Compose nạp biến container bằng `env_file` từ nơi sở hữu cấu hìn
 File `compose.dev.env`, `compose.email.env`, `compose.sample.env` và
 `compose.rollback.env` đặt cạnh file mặc định của owner, chỉ được nạp khi
 chọn chế độ tương ứng. File env của công cụ tạo khóa/migration/gate cũng ở
-owner; Community bootstrap và cutover dùng chung `compose.admin.env`.
+owner; mỗi database Community/Messaging có `compose.admin.env` cho bootstrap/gate.
 Preview độc lập dùng `compose.preview.env`, không lấy cấu hình runtime thật.
 Sample có [`services/Sample/compose.env`](../services/Sample/compose.env).
 
@@ -97,7 +97,7 @@ và checksum migration email đã áp; yêu cầu hạ tầng đang chạy, khô
 cấu hình container, chạy migration hoặc bật ứng dụng.
 
 Luồng setup: build image → dừng các writer → bật PostgreSQL/Redis và chờ sẵn
-sàng → tạo khóa nếu chưa có → chuẩn bị Community DB → kiểm gate Identity và
+sàng → tạo khóa nếu chưa có → chuẩn bị Community/Messaging DB → kiểm gate Identity và
 Community → áp migration email → preflight → bật runtime → kiểm health.
 
 Luồng up: dừng các writer → bật hạ tầng và chờ sẵn sàng → preflight → bật
@@ -151,14 +151,17 @@ Thực hiện [runbook dữ liệu](../database/postgres/community/README.md) kh
 đã dừng. Chỉ sau khi `community-transfer --rollback-before-writes` thành công:
 
 ```bash
-SCDC_COMMUNITY_ROLLBACK_IMAGE=<image-cu-da-kiem-chung> make up ROLLBACK=1
+SCDC_COMMUNITY_ROLLBACK_IMAGE=<verified-standalone-community-image> make up ROLLBACK=1
 ```
 
-Lệnh dùng gate Community với `--rollback`, giữ target Community tắt, đổi
-gateway/callback về host ghép cũ và không build lại image rollback. Giữ
-`ROLLBACK=1` cho các lệnh quản lý stack đó. Readiness Community qua gateway
-chuyển sang `/api/v1/health/access` của host ghép cũ; Swagger của host cũ ở
-`/swagger`, không có trang Swagger Community riêng. `SCDC_COMMUNITY_SOURCE_DATABASE`
-chọn database nguồn khi khác tên mặc định `scdc_chat`. `setup` và `migrate` từ chối chế độ
-rollback. Gate chặn rollback sau ghi vẫn giữ nguyên; cấu hình Compose không
-tự phục hồi hoặc chuyển dữ liệu.
+Lệnh dùng gate Community với `--rollback`, giữ database đích khóa và chạy host
+Community standalone trên nguồn. Gateway/callback và đường Swagger/readiness
+của Community giữ nguyên; Messaging tiếp tục độc lập. Image phải chứa
+`SCDC.Community.Api.dll`. Giữ `ROLLBACK=1` cho các lệnh quản lý stack đó.
+`SCDC_COMMUNITY_SOURCE_DATABASE` chọn tên nguồn khi khác `scdc_chat`.
+`setup`/`migrate` từ chối chế độ rollback. Gate tiếp tục chặn sau ghi; Compose
+không tự phục hồi hoặc chuyển dữ liệu.
+
+## Chuyển database Messaging
+
+Cấu hình mới trỏ Messaging tới database riêng. Volume dev cũ phải theo [runbook S3-08](../database/postgres/messaging/README.md), dừng writer và transfer có manifest; `make up` sẽ từ chối khi nguồn chưa khóa/đích chưa khớp. `MESSAGING_ROLLBACK=1` chỉ dùng sau rollback trước ghi đã kiểm chứng. `ROLLBACK=1` của Community dùng image Community standalone; image monolith cũ không còn là đường lui cho stack mới.

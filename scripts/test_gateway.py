@@ -56,6 +56,9 @@ def main():
     key_file.chmod(0o600)
     run([sys.executable, 'scripts/init_community_database_secrets.py', str(community_secrets), '--env-file', str(key_file), '--label-for-containers'], 'initialize Community database secrets')
     env['SCDC_COMMUNITY_DB_SECRET_DIR'] = str(community_secrets)
+    messaging_secrets = artifact / 'private' / 'messaging-database'
+    run([sys.executable, 'scripts/init_messaging_database_secrets.py', str(messaging_secrets), '--label-for-containers'], 'initialize Messaging database secrets')
+    env['SCDC_MESSAGING_DB_SECRET_DIR'] = str(messaging_secrets)
     passed = False
     try:
         run(compose + ['config', '--quiet'], 'compose config')

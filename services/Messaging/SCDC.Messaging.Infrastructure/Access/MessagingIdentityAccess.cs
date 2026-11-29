@@ -1,14 +1,14 @@
-using SCDC.Modules.Messaging.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.BuildingBlocks.Infrastructure;
+using SCDC.Messaging.Infrastructure;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Persistence;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Access;
+namespace SCDC.Messaging.Infrastructure.Access;
 
 internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Messaging)] IIdentityPermitIssuer issuer, TimeProvider clock) : IMessagingAuthority
 {
@@ -23,26 +23,28 @@ internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Mes
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Failure("AUTHORITY_UNAVAILABLE"); }
         catch (Exception failure) when (DatabaseAvailability.IsUnavailable(failure)) { throw Failure("AUTHORITY_UNAVAILABLE"); }
         // Two clocks each within 100 ms of UTC may differ by 200 ms.
-        if (permit.Request != request || permit.Owner != AccessOwner.Messaging || permit.Request.Context != IdentityAccessContext.HttpCaller
+        if (permit.Request != request
+            || permit.Owner != AccessOwner.Messaging || permit.Request.Context != IdentityAccessContext.HttpCaller
             || permit.IssuedAt > clock.GetUtcNow().AddMilliseconds(200) || permit.ExpiresAt > permit.IssuedAt.AddSeconds(5)
             || permit.ExpiresAt > actor.AccessExpiresAt) throw Failure("ACCESS_CHANGED");
         return permit;
     }
-    public async Task AdmitAsync(MessagingDbContext db, IdentityPermit permit, CancellationToken ct)
+    public Task AdmitAsync(MessagingDbContext db, IdentityPermit permit, CancellationToken ct) =>
+        AdmitAsync(db, [permit], ct);
+
+    public async Task AdmitAsync(MessagingDbContext db, IReadOnlyList<IdentityPermit> permits, CancellationToken ct)
     {
-        var actor = permit.Request.Actor;
-        var expected = new HashSet<(short Kind, Guid User, Guid Session)> { (1, actor.UserId, Guid.Empty), (2, actor.UserId, actor.SessionId) };
-        var needsPeer = permit.Request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew;
-        if (needsPeer && permit.Request.PeerId is Guid peer) expected.Add((1, peer, Guid.Empty));
-        if (permit.Owner != AccessOwner.Messaging || permit.Request.RoutingGeneration != 1
-            || permit.Request.Purpose is < IdentityPurpose.DmOpenNew or > IdentityPurpose.DmDeleteOwn
-            || needsPeer != (permit.Request.PeerId is not null) || permit.Scopes.Count != expected.Count
-            || !permit.Scopes.Select(s => (s.Kind, s.UserId, s.SessionId)).ToHashSet().SetEquals(expected)
-            || permit.Scopes.Any(s => s.Epoch <= 0) || permit.ExpiresAt - clock.GetUtcNow() < TimeSpan.FromMilliseconds(1500)) throw Failure("ACCESS_CHANGED");
+        if (permits.Count == 0) throw Failure("ACCESS_CHANGED");
+        foreach (var permit in permits) Validate(permit);
+
+        // Lock each fence once in the global order. The oldest stamp must still be valid.
+        var scopes = permits.SelectMany(permit => permit.Scopes)
+            .GroupBy(s => (s.Kind, s.UserId, s.SessionId))
+            .Select(group => group.MinBy(s => s.Epoch)!);
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='1s'; SET LOCAL transaction_timeout='1s'", ct);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         var transaction = (NpgsqlTransaction)(db.Database.CurrentTransaction?.GetDbTransaction() ?? throw new InvalidOperationException("A local Messaging transaction is required."));
-        foreach (var stamp in permit.Scopes.OrderBy(s => s.Kind).ThenBy(s => s.UserId.ToString("D"), StringComparer.Ordinal).ThenBy(s => s.SessionId.ToString("D"), StringComparer.Ordinal))
+        foreach (var stamp in scopes.OrderBy(s => s.Kind).ThenBy(s => s.UserId.ToString("D"), StringComparer.Ordinal).ThenBy(s => s.SessionId.ToString("D"), StringComparer.Ordinal))
         {
             await using (var create = new NpgsqlCommand("INSERT INTO messaging.access_fences(authority,scope_kind,user_id,session_id,min_epoch) VALUES(1,@kind,@user,@session,1) ON CONFLICT DO NOTHING", connection, transaction))
             { Bind(create, stamp); await create.ExecuteNonQueryAsync(ct); }
@@ -54,6 +56,20 @@ internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Mes
             Bind(read, stamp);
             if (await read.ExecuteScalarAsync(ct) is not long floor || stamp.Epoch < floor) throw Failure("ACCESS_CHANGED");
         }
+    }
+
+    private void Validate(IdentityPermit permit)
+    {
+        var actor = permit.Request.Actor;
+        var expected = new HashSet<(short Kind, Guid User, Guid Session)> { (1, actor.UserId, Guid.Empty), (2, actor.UserId, actor.SessionId) };
+        var needsPeer = permit.Request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew;
+        if (needsPeer && permit.Request.PeerId is Guid peer) expected.Add((1, peer, Guid.Empty));
+        if (permit.Owner != AccessOwner.Messaging || permit.Request.RoutingGeneration != 1
+            || permit.Request.Purpose is < IdentityPurpose.DmOpenNew or > IdentityPurpose.DmDeleteOwn
+            || needsPeer != (permit.Request.PeerId is not null) || permit.Scopes.Count != expected.Count
+            || !permit.Scopes.Select(s => (s.Kind, s.UserId, s.SessionId)).ToHashSet().SetEquals(expected)
+            || permit.Scopes.Any(s => s.Epoch <= 0) || permit.ExpiresAt - clock.GetUtcNow() < TimeSpan.FromMilliseconds(1500))
+            throw Failure("ACCESS_CHANGED");
     }
     public async Task EnsureAsync(MessagingDbContext db, IdentityPermit permit, CancellationToken ct)
     {

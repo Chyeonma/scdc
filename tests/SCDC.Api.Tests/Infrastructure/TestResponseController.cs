@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
-using SCDC.Api.Controllers;
+using SCDC.Messaging.Api.Controllers;
 using SCDC.BuildingBlocks.Application.Results;
 
 namespace SCDC.Api.Tests.Infrastructure;

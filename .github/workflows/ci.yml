@@ -111,14 +111,20 @@ jobs:
         run: python3 scripts/test_identity_email_upgrade.py --engine docker --container "${{ job.services.postgres.id }}"
       - name: Upgrade Identity email test schema
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261126_e4-01_email_upgrade.sql
+      - name: Build backend test runtime
+        run: docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
       - name: Test backend
-        run: dotnet test SCDC.slnx --configuration Release --no-build --logger "trx;LogFileName=backend.trx" --results-directory artifacts/ci/backend
+        run: python3 scripts/test_backend_container.py
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: backend-test-results
-          path: artifacts/ci/backend/*.trx
+          path: |
+            artifacts/ci/backend/**/*.trx
+            artifacts/ci/backend/**/Sequence*.xml
+            artifacts/ci/backend/**/vstest*.log
+            artifacts/ci/backend/summary.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -207,8 +213,15 @@ jobs:
           python3 scripts/test_community_transfer.py --engine docker
           --source-container "$SOURCE_CONTAINER" --source-port 5433
           --target-container "$SOURCE_CONTAINER" --target-port 5433
+      - name: Exercise Messaging transfer and recovery
+        env:
+          SOURCE_CONTAINER: ${{ job.services.source.id }}
+        run: >-
+          python3 scripts/test_messaging_transfer.py --engine docker
+          --source-container "$SOURCE_CONTAINER" --source-port 5433
+          --target-container "$SOURCE_CONTAINER" --target-port 5433
       - name: Upload transfer summary
-        # Both transfers keep private dumps/manifests out of CI artifacts.
+        # Transfer runners keep private dumps/manifests out of CI artifacts.
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -216,6 +229,7 @@ jobs:
           path: |
             artifacts/identity-transfer/*/result.json
             artifacts/community-transfer/*/result.json
+            artifacts/messaging-transfer/*/result.json
           if-no-files-found: warn
           retention-days: 7
 

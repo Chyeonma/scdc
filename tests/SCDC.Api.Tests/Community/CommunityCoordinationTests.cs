@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SCDC.Api.Tests.Identity;
 using SCDC.Api.Tests.Infrastructure;
-using SCDC.BuildingBlocks.Infrastructure.Authentication;
+using SCDC.Messaging.Infrastructure.Authentication;
 using SCDC.Contracts.Community;
 using SCDC.Contracts.Identity;
 
@@ -33,8 +33,8 @@ public sealed class CommunityCoordinationTests(RedisAccessDatabase database):ICl
             builder.ConfigureServices(services=>
             {
                 services.RemoveAll<ICommunityFenceOwner>();
-                services.AddSingleton<ICommunityFenceOwner>(p=>new PostgresCommunityFenceOwner(p.GetRequiredService<IConfiguration>(),AccessOwner.Community));
-                services.AddSingleton<ICommunityFenceOwner>(p=>messaging=new FaultOwner(new PostgresCommunityFenceOwner(p.GetRequiredService<IConfiguration>(),AccessOwner.Messaging)){Blocked=blocked});
+                services.AddSingleton<ICommunityFenceOwner>(p=>new SCDC.Modules.Community.Infrastructure.Authentication.PostgresCommunityFenceOwner(p.GetRequiredService<IConfiguration>()));
+                services.AddSingleton<ICommunityFenceOwner>(p=>messaging=new FaultOwner(new PostgresCommunityFenceOwner(p.GetRequiredService<IConfiguration>())){Blocked=blocked});
                 if(blockDirectory){services.RemoveAll<IUserDirectory>();directory=new BlockingDirectory();services.AddSingleton<IUserDirectory>(directory);}
             });
         });
@@ -203,7 +203,7 @@ public sealed class CommunityCoordinationTests(RedisAccessDatabase database):ICl
     public async Task Community_fence_batches_are_monotone_idempotent_and_reject_conflicting_or_misrouted_commands()
     {
         var settings=new ConfigurationBuilder().AddInMemoryCollection(database.Configuration).Build();
-        var handler=new PostgresCommunityFenceOwner(settings,AccessOwner.Messaging);
+        var handler=new PostgresCommunityFenceOwner(settings);
         var operation=Guid.NewGuid();var batchId=Guid.NewGuid();
         var scope=new CommunityScope(3,Guid.NewGuid(),server,Guid.Empty,Guid.NewGuid(),"",5);
         var batch=new CommunityFenceBatch(operation,batchId,1,new[]{scope});
@@ -226,7 +226,7 @@ public sealed class CommunityCoordinationTests(RedisAccessDatabase database):ICl
         var access=serviceScope.ServiceProvider.GetRequiredService<SCDC.Modules.Community.Infrastructure.Access.CommunityIdentityAccess>();
         var permit=await access.AcquireAsync(actor,IdentityPurpose.CommunityManage,server,Guid.NewGuid(),default);
         var config=new ConfigurationBuilder().AddInMemoryCollection(database.Configuration).Build();
-        var handler=new PostgresIdentityFenceOwner(config,AccessOwner.Community);
+        var handler=new SCDC.Modules.Community.Infrastructure.Authentication.PostgresIdentityFenceOwner(config);
         await handler.ApplyAsync(new(Guid.NewGuid(),Guid.NewGuid(),1,permit.Scopes.Select(s=>s with {Epoch=s.Epoch+1}).ToArray()),default);
         await using var local=await serviceScope.ServiceProvider.GetRequiredService<SCDC.Modules.Community.Infrastructure.Persistence.RelationalWorkScopeFactory>().OpenAsync(default);
         var denied=await Assert.ThrowsAsync<AccessCheckException>(()=>access.AdmitAsync(local,permit,default));

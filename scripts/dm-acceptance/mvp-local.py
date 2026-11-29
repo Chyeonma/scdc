@@ -35,6 +35,8 @@ def sql(query, readonly=True):
         if engine not in ('podman', 'docker') or not re.fullmatch(r'scdc-gateway-[a-z0-9-]+[-_]postgres[-_]1', container):
             raise RuntimeError('Expected the PostgreSQL container of a dedicated gateway stack.')
         user, database = 'scdc_gateway_test', 'scdc_gateway_test'
+        if re.search(r'\bmessaging\.', query):
+            database = 'scdc_messaging_gateway_test'
         if re.search(r'\bidentity\.', query):
             container = os.environ.get('DM_MVP_IDENTITY_PG_CONTAINER', '')
             if not re.fullmatch(r'scdc-gateway-[a-z0-9-]+[-_]identity-postgres[-_]1', container):

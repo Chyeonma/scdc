@@ -4,7 +4,7 @@ using System.Text.Json;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class ConversationInbox(IInboxData data, IMessagingAuthority access, IMessagingProfiles profiles, IMessagingCursorProtection cursors, TimeProvider clock) : IConversationInbox
 {

@@ -1,12 +1,15 @@
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Domain;
 
 namespace SCDC.Api.Tests.Messaging;
 
 internal abstract class MessagingDataStub : IMessageData, IDirectConversationData, IHistoryData, IInboxData
 {
     public virtual Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken cancellationToken) => throw new NotSupportedException("Unexpected persistence operation.");
+    public virtual Task<ChatSpace?> LockGroupAsync(Guid actor, Guid space, bool write, CancellationToken token) => throw new NotSupportedException("Unexpected group operation.");
+    public virtual Task<Dictionary<Guid, MessageReply>> ReadRepliesAsync(Guid space, Guid[] ids, CancellationToken token) => ids.Length == 0 ? Task.FromResult(new Dictionary<Guid, MessageReply>()) : throw new NotSupportedException("Unexpected reply read.");
+    public virtual Task<Dictionary<Guid, MessageLikes>> ReadLikesAsync(Guid[] messages, Guid actor, CancellationToken token) => throw new NotSupportedException("Unexpected like read.");
     public virtual Task SaveAsync(CancellationToken cancellationToken) => throw new NotSupportedException("Unexpected persistence operation.");
     public virtual void ClearChanges() => throw new NotSupportedException("Unexpected persistence operation.");
     public virtual Task LockSpaceAsync(Guid space, bool writer, CancellationToken cancellationToken) => throw new NotSupportedException("Unexpected persistence operation.");

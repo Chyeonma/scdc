@@ -66,7 +66,7 @@ docker compose -f ops/compose/compose.community-preview.yaml --profile community
 |---|---|
 | Community | `CommunityHost__Integrated=true`; `ConnectionStrings__Community`; `Modules__Community__KeyRingPath` và HMAC keyring bền; endpoint Identity/Messaging HTTPS; TLS peer `community-service`, nhận `identity-service` và `chat-service` |
 | Messaging trong `SCDC.Api` | Chỉ chứa Messaging; cấu hình cũ `Hosting__CommunityEnabled=false` còn được chấp nhận, `true` bị từ chối. Dùng `ConnectionStrings__Messaging`, endpoint Identity HTTPS; peer `chat-service`, nhận `identity-service` và `community-service` |
-| Identity | `ConnectionStrings__Identity`; TLS peer `identity-service`, nhận `chat-service` và `community-service`; callback fence Community trỏ host Community, callback Messaging trỏ API cũ |
+| Identity | `ConnectionStrings__Identity`; TLS peer `identity-service`, nhận `chat-service` và `community-service`; callback fence Community trỏ host Community, callback Messaging trỏ Messaging.Api |
 
 Mỗi host cấu hình `InternalRpc__CertificatePath`, `InternalRpc__PrivateKeyPath`, `InternalRpc__CaPath`, `InternalRpc__AllowedPeers__0`/`__1`. HTTP mặc định cổng 8080, RPC HTTP/2 với mTLS cổng 8443. Endpoint gọi ra đặt bằng `InternalRpc__Identity__Endpoint`, `InternalRpc__Messaging__Endpoint`, `InternalRpc__Community__Endpoint` trên host tương ứng.
 
@@ -93,7 +93,7 @@ Các RPC provision `Prepare/Confirm/Cancel/Get/Activate` và fence giữ operati
 
 Trong chế độ tích hợp, `/health/ready` chỉ trả 200 khi database Community, Redis phiên và hai dependency qua mTLS đều sẵn sàng. Messaging mất kết nối làm readiness 503; các luồng độc lập như đọc server vẫn hoạt động. Thao tác cần Messaging giữ kết quả pending/lỗi theo hợp đồng và tiếp tục bằng journal khi service trở lại. Profile preview phía trên vẫn mặc định `preparation`, không tự nối sang dev.
 
-Compose mặc định đã áp dụng đồng bộ các thiết lập này sau cutover dev. Stack thử dùng database/secret riêng. Chạy lại hoặc rollback theo [runbook Community](../../database/postgres/community/README.md) và [checklist](../../docs/guides/operations.md#service-extraction). Rollback cutover về host ghép cũ yêu cầu `SCDC_COMMUNITY_ROLLBACK_IMAGE` là image đã phát hành trước lần dọn nguồn này; overlay không build host mới để làm đích rollback.
+Compose mặc định đã áp dụng đồng bộ các thiết lập này sau cutover dev. Stack thử dùng database/secret riêng. Chạy lại hoặc rollback theo [runbook Community](../../database/postgres/community/README.md) và [checklist](../../docs/guides/operations.md#service-extraction). Rollback trước ghi dùng `SCDC_COMMUNITY_ROLLBACK_IMAGE` là image Community standalone đã kiểm chứng; overlay giữ Messaging độc lập và không build lại image rollback.
 
 ## Kiểm tra và phần tiếp theo
 

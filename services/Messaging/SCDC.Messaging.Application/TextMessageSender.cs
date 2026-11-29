@@ -3,22 +3,38 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, IMessageFingerprints fingerprints, TimeProvider clock) : ITextMessageSender
 {
     public async Task<Result<MessageResponse>> SendAsync(SendTextMessage command, CancellationToken cancellationToken)
     {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await SendOnceAsync(command, cancellationToken); }
+            catch (MessagingLockContentionException) when (attempt < 2)
+            {
+                // PostgreSQL confirmed a lock timeout and rolled the transaction back.
+                // Re-read hints and acquire a fresh permit; never retry ambiguous connection/commit failures.
+                data.ClearChanges();
+            }
+            catch (MessagingLockContentionException) { return Unavailable(); }
+        }
+    }
+
+    private async Task<Result<MessageResponse>> SendOnceAsync(SendTextMessage command, CancellationToken cancellationToken)
+    {
         try
         {
             var actor = new AuthenticatedSession(command.ActorId, command.SessionId, command.SecurityStamp, command.AccessExpiresAt);
-            var hint = await data.ReadPairAsync(command.ConversationId, cancellationToken);
+            var group = command.Kind == ConversationKind.Group;
+            var hint = group ? null : await data.ReadPairAsync(command.ConversationId, cancellationToken);
             var belongsHint = hint is not null && (hint.UserLowId == command.ActorId || hint.UserHighId == command.ActorId);
             var peerHint = belongsHint ? (hint!.UserLowId == command.ActorId ? hint.UserHighId : hint.UserLowId) : (Guid?)null;
             var replayHint = await data.HasSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
-            var purpose = !belongsHint ? IdentityPurpose.DmRead : replayHint ? IdentityPurpose.DmReplay : IdentityPurpose.DmSendNew;
+            var purpose = group ? IdentityPurpose.DmRead : !belongsHint ? IdentityPurpose.DmRead : replayHint ? IdentityPurpose.DmReplay : IdentityPurpose.DmSendNew;
             IdentityPermit permit;
             try
             {
@@ -33,6 +49,14 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             }
             var people = await profiles.ReadAsync(new[] { command.ActorId }, cancellationToken);
             await using var owner = await data.BeginAsync(permit, cancellationToken);
+            ChatSpace? space;
+            if (group)
+            {
+                space = await data.LockGroupAsync(command.ActorId, command.ConversationId, true, cancellationToken);
+                if (space is null) return NotFound();
+            }
+            else
+            {
             // Revalidate the local hint under the owner transaction before taking the space lock.
             var pair = await data.ReadPairAsync(command.ConversationId, cancellationToken);
             var belongs = pair is not null && (pair.UserLowId == command.ActorId || pair.UserHighId == command.ActorId);
@@ -40,9 +64,10 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             if (!belongs) return NotFound();
             if (peerHint != peer) return Fail(Error.Conflict("ACCESS_CHANGED", "The conversation changed. Reload before sending."));
             await data.LockSpaceAsync(command.ConversationId, true, cancellationToken);
-            var space = await data.TrackActiveSpaceAsync(command.ConversationId, cancellationToken);
+            space = await data.TrackActiveSpaceAsync(command.ConversationId, cancellationToken);
             var members = await data.ReadMembersAsync(command.ConversationId, cancellationToken);
             if (space is null || members.Count != 2 || !members.Contains(command.ActorId) || !members.Contains(peer)) return NotFound();
+            }
             if (command.ClientMessageId == Guid.Empty || command.ClientMessageId.Version != 4)
                 return Fail(Error.Validation("Common.ValidationFailed", "clientMessageId must be a UUID v4."));
             var validated = TextContent.Validate(command.Content);
@@ -50,6 +75,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             var content = validated.Content!;
             var operation = await data.ReadSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
             TextMessage message;
+            MessageReply? reply = null;
             if (operation is not null)
             {
                 if (operation.FingerprintVersion != 1 || operation.KeyId is null || operation.Fingerprint is null)
@@ -59,13 +85,20 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
                 if (!CryptographicOperations.FixedTimeEquals(hash, operation.Fingerprint))
                     return Fail(Error.Conflict("OPERATION_CONFLICT", "This clientMessageId was used for different content."));
                 message = await data.ReadReplayedMessageAsync(operation.MessageId, command.ConversationId, cancellationToken);
+                if (message.ReplyToMessageId != command.ReplyToMessageId)
+                    return Fail(Error.Conflict("OPERATION_CONFLICT", "This clientMessageId was used for a different reply target."));
             }
             else
             {
-                if (permit.Request.Purpose != IdentityPurpose.DmSendNew) return Fail(Error.Conflict("ACCESS_CHANGED", "The original operation changed. Reconcile before sending."));
+                if (permit.Request.Purpose != (group ? IdentityPurpose.DmRead : IdentityPurpose.DmSendNew)) return Fail(Error.Conflict("ACCESS_CHANGED", "The original operation changed. Reconcile before sending."));
                 var keyId = fingerprints.ActiveKeyId;
                 var hash = fingerprints.Compute(keyId, command.ConversationId, command.ActorId, command.ClientMessageId, content);
                 if (hash is null) return KeyUnavailable();
+                if (command.ReplyToMessageId is Guid parent)
+                {
+                    reply = (await data.ReadRepliesAsync(space.Id, [parent], cancellationToken)).GetValueOrDefault(parent);
+                    if (reply is null || reply.IsDeleted) return Fail(Error.NotFound("REPLY_TARGET_NOT_FOUND", "The message being replied to is not available."));
+                }
                 if (space.LastMessageSequence == long.MaxValue) return Unavailable();
                 var now = clock.GetUtcNow();
                 message = new TextMessage
@@ -75,6 +108,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
                     AuthorUserId = command.ActorId,
                     ClientMessageId = command.ClientMessageId,
                     Content = content,
+                    ReplyToMessageId = command.ReplyToMessageId,
                     CreatedAt = now,
                     ConversationSequence = (space.LastMessageSequence ?? 0) + 1
                 };
@@ -105,15 +139,17 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
                 space.LastActivityAt = now;
                 await data.SaveAsync(cancellationToken);
             }
+            if (message.ReplyToMessageId is Guid replyId && reply is null)
+                reply = (await data.ReadRepliesAsync(message.SpaceId, [replyId], cancellationToken)).GetValueOrDefault(replyId);
             var response = new MessageResponse(message.Id, message.SpaceId, people[command.ActorId], message.ClientMessageId,
                 message.ConversationSequence.ToString(CultureInfo.InvariantCulture), message.Version.ToString(CultureInfo.InvariantCulture),
-                message.Content, message.CreatedAt, message.EditedAt, message.DeletedAt);
+                message.Content, message.CreatedAt, message.EditedAt, message.DeletedAt, Reply: message.DeletedAt is null ? reply : null);
             await owner.CommitAsync(cancellationToken);
             return Result.Success(response);
 
         }
         catch (MessagingAccessFailure e) { return Fail(e.Error); }
-        catch (MessagingUnavailableException) { return Unavailable(); }
+        catch (MessagingUnavailableException e) when (e is not MessagingLockContentionException) { return Unavailable(); }
     }
     private static Result<MessageResponse> Fail(Error error) => Result.Failure<MessageResponse>(error);
     private static Result<MessageResponse> NotFound() => Fail(Error.NotFound("RESOURCE_NOT_FOUND", "The requested conversation is not available."));

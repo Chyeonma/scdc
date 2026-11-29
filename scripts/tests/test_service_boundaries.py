@@ -10,8 +10,13 @@ COMMUNITY = ROOT / "services/Community"
 
 
 class ServiceSourceBoundaryTests(unittest.TestCase):
-    def test_community_build_graph_uses_only_owner_source_and_public_dependencies(self):
-        pending = list(COMMUNITY.glob("*/*.csproj"))
+    def test_owner_build_graphs_use_only_owner_source_and_public_dependencies(self):
+        for owner in ("Community", "Messaging"):
+            with self.subTest(owner=owner):
+                self.check_owner_build_graph(ROOT / "services" / owner)
+
+    def check_owner_build_graph(self, owner_root):
+        pending = list(owner_root.glob("*/*.csproj"))
         seen = set()
         shared = {
             ROOT / "services/Shared/SCDC.Shared.Core/SCDC.Shared.Core.csproj",
@@ -24,10 +29,10 @@ class ServiceSourceBoundaryTests(unittest.TestCase):
             seen.add(project)
             self.assertTrue(project.is_file(), project)
             self.assertTrue(
-                project.is_relative_to(COMMUNITY)
+                project.is_relative_to(owner_root)
                 or project in shared
                 or (project.parent.name.endswith(".Grpc") and project.suffix == ".csproj"),
-                f"Community builds implementation outside its owner: {project}",
+                f"Service builds implementation outside its owner: {project}",
             )
             tree = ET.parse(project).getroot()
             for reference in tree.iter("ProjectReference"):
@@ -41,7 +46,7 @@ class ServiceSourceBoundaryTests(unittest.TestCase):
                     )
 
     def test_messaging_host_has_no_community_implementation_or_linked_source(self):
-        project = ROOT / "services/SCDC.Api/SCDC.Api.csproj"
+        project = ROOT / "services/Messaging/SCDC.Messaging.Api/SCDC.Messaging.Api.csproj"
         tree = ET.parse(project).getroot()
         for reference in tree.iter("ProjectReference"):
             target = (project.parent / reference.attrib["Include"]).resolve()

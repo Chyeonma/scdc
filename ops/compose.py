@@ -17,6 +17,7 @@ class Stack:
     def __init__(self, arguments=(), environment=None):
         self.environment = dict(os.environ if environment is None else environment)
         self.rollback = self.environment.get("SCDC_ROLLBACK", "0") == "1"
+        self.messaging_rollback = self.environment.get("SCDC_MESSAGING_ROLLBACK", "0") == "1"
         self.development = self.environment.get("SCDC_DEV", "1") == "1"
         self.sample = self.environment.get("SCDC_SAMPLE", "0") == "1"
         env_file = Path(self.environment.get("SCDC_ENV_FILE", ".env")).expanduser()
@@ -32,6 +33,9 @@ class Stack:
         self.overrides = shlex.split(self.environment.get("COMPOSE_ARGS", "")) + list(arguments)
         if self.rollback:
             self.overrides += ["-f", str(ROOT / "ops/compose/compose.community-rollback.yaml")]
+
+        if self.messaging_rollback:
+            self.overrides += ["-f", str(ROOT / "ops/compose/compose.messaging-rollback.yaml")]
 
     def run(self, *arguments, tools=False, quiet=False):
         command = list(self.command)
@@ -79,6 +83,7 @@ class Stack:
 
     def gates(self):
         self.tool("identity-cutover-gate")
+        self.tool("messaging-cutover-gate", *(["--rollback"] if self.messaging_rollback else []))
         self.tool("community-cutover-gate", *(["--rollback"] if self.rollback else []))
 
     def preflight(self):
@@ -90,10 +95,11 @@ class Stack:
         self.tool("messaging-keygen")
         self.tool("messaging-cursor-keygen")
         self.tool("community-database-init")
+        self.tool("messaging-database-init")
 
     def execute(self, action):
-        if action in ("setup", "migrate") and self.rollback:
-            raise ValueError("Rollback uses the verified old image: run up with ROLLBACK=1; do not prepare or migrate it")
+        if action in ("setup", "migrate") and (self.rollback or self.messaging_rollback):
+            raise ValueError("Rollback uses verified owner images: run up with ROLLBACK=1; do not prepare or migrate it")
         if action in ("setup", "up", "migrate", "preflight"):
             self.validate()
             if action == "setup":

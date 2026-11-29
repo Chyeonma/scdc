@@ -1,10 +1,10 @@
-using SCDC.Modules.Messaging.Application;
+using SCDC.Messaging.Application;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.BuildingBlocks.Infrastructure;
+using SCDC.Messaging.Infrastructure;
 using SCDC.Contracts.Identity;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Access;
+namespace SCDC.Messaging.Infrastructure.Access;
 
 // Labels only. A fresh Identity scope cannot enlist in a caller's Messaging transaction.
 internal sealed class MessagingProfiles(IServiceScopeFactory scopes) : IMessagingProfiles

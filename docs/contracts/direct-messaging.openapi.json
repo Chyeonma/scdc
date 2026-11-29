@@ -862,6 +862,990 @@
           ]
         }
       }
+    },
+    "/group-conversations": {
+      "post": {
+        "operationId": "createGroupConversation",
+        "tags": [
+          "Group conversations"
+        ],
+        "summary": "Create a fixed-membership group; same id/name/member set replays.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupConversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation or access conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listGroupConversations",
+        "tags": [
+          "Group conversations"
+        ],
+        "summary": "List only active memberships, ordered by group UUID.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation or access conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group-conversations/{id}/messages": {
+      "get": {
+        "operationId": "groupGetdirectmessages",
+        "summary": "Group messages: Tải lịch sử hoặc bù tin tới mốc throughSequence",
+        "tags": [
+          "Group conversations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công; mutation trả sau commit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-scdc-implementation": "implemented-user-accepted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "Người gọi phải là một trong hai người của hội thoại."
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Con trỏ lịch sử; không kết hợp after/through."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "resumeCursor/nextCursor được bảo vệ, hoặc sentinel 0; không là sequence tùy ý."
+            },
+            "description": "Con trỏ bù tin; through chốt ở lần đầu, giữ cho các trang sau."
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "description": "Nếu có phải bằng H của protected after cursor; không dùng độc lập/before; đầu request bù mới để server chốt H."
+            },
+            "description": "Chỉ dùng với after; mốc sequence đã commit."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": ""
+          }
+        ],
+        "description": "Same lifecycle as direct messages, with group membership and a separate protected cursor scope.",
+        "x-scdc-target-error-codes": {
+          "400": [
+            "Common.ValidationFailed",
+            "CURSOR_INVALID"
+          ],
+          "401": [
+            "Common.Unauthorized"
+          ],
+          "503": [
+            "AUTHORITY_UNAVAILABLE"
+          ],
+          "404": [
+            "RESOURCE_NOT_FOUND"
+          ]
+        }
+      },
+      "post": {
+        "operationId": "groupSenddirectmessage",
+        "summary": "Group messages: Lưu tin, khóa chống trùng và outbox cùng transaction",
+        "tags": [
+          "Group conversations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công; mutation trả sau commit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-scdc-implementation": "implemented-user-accepted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "Người gọi phải là một trong hai người của hội thoại."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            }
+          }
+        },
+        "x-scdc-target-error-codes": {
+          "400": [
+            "Common.ValidationFailed",
+            "CONTENT_INVALID",
+            "CONTENT_EMPTY",
+            "CONTENT_TOO_LONG"
+          ],
+          "401": [
+            "Common.Unauthorized"
+          ],
+          "503": [
+            "AUTHORITY_UNAVAILABLE",
+            "FINGERPRINT_KEY_UNAVAILABLE"
+          ],
+          "404": [
+            "RESOURCE_NOT_FOUND"
+          ],
+          "409": [
+            "OPERATION_CONFLICT",
+            "OPERATION_UNVERIFIABLE"
+          ]
+        },
+        "description": "Same lifecycle as direct messages, with group membership and a separate protected cursor scope."
+      }
+    },
+    "/group-conversations/{id}/messages/{messageId}": {
+      "patch": {
+        "operationId": "groupEditdirectmessage",
+        "summary": "Group messages: Tác giả sửa tin hiện hành; kiểm tra expectedVersion",
+        "tags": [
+          "Group conversations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công; mutation trả sau commit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-scdc-implementation": "implemented-awaiting-user-test-DM-MVP",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "Người gọi phải là một trong hai người của hội thoại."
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "ID tin thuộc đúng hội thoại."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditMessageRequest"
+              }
+            }
+          }
+        },
+        "x-scdc-target-error-codes": {
+          "400": [
+            "Common.ValidationFailed",
+            "CONTENT_INVALID",
+            "CONTENT_EMPTY",
+            "CONTENT_TOO_LONG"
+          ],
+          "401": [
+            "Common.Unauthorized"
+          ],
+          "503": [
+            "AUTHORITY_UNAVAILABLE"
+          ],
+          "404": [
+            "RESOURCE_NOT_FOUND"
+          ],
+          "403": [
+            "AUTHOR_REQUIRED"
+          ],
+          "409": [
+            "VERSION_CONFLICT",
+            "MESSAGE_DELETED"
+          ]
+        },
+        "description": "Same lifecycle as direct messages, with group membership and a separate protected cursor scope."
+      },
+      "delete": {
+        "operationId": "groupDeletedirectmessage",
+        "summary": "Group messages: Tác giả xóa tin; trả tombstone, xóa lặp không hồi sinh nội dung",
+        "tags": [
+          "Group conversations"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công; mutation trả sau commit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ProblemDetails theo DEC-061; mã lỗi chi tiết là đề xuất trong đặc tả DM.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-scdc-implementation": "implemented-awaiting-user-test-DM-MVP",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "Người gọi phải là một trong hai người của hội thoại."
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "ID ổn định; server tạo mới dùng UUIDv7 theo DEC-081. ID đã có trong seed/Identity vẫn được nhận nếu là UUID hợp lệ."
+            },
+            "description": "ID tin thuộc đúng hội thoại."
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "description": ""
+          }
+        ],
+        "x-scdc-target-error-codes": {
+          "400": [
+            "Common.ValidationFailed"
+          ],
+          "401": [
+            "Common.Unauthorized"
+          ],
+          "503": [
+            "AUTHORITY_UNAVAILABLE"
+          ],
+          "404": [
+            "RESOURCE_NOT_FOUND"
+          ],
+          "403": [
+            "AUTHOR_REQUIRED"
+          ],
+          "409": [
+            "VERSION_CONFLICT"
+          ]
+        },
+        "description": "Same lifecycle as direct messages, with group membership and a separate protected cursor scope."
+      }
+    },
+    "/group-conversations/{id}/messages/{messageId}/like": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "messageId",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "readGroupMessageLikes",
+        "tags": [
+          "Group conversations"
+        ],
+        "summary": "Read group message likes",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageLikes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation or access conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "likeGroupMessage",
+        "tags": [
+          "Group conversations"
+        ],
+        "summary": "Idempotently set own like",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageLikes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation or access conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unlikeGroupMessage",
+        "tags": [
+          "Group conversations"
+        ],
+        "summary": "Idempotently remove own like",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageLikes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operation or access conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1008,6 +1992,9 @@
             ],
             "format": "date-time"
           },
+          "reply": {
+            "$ref": "#/components/schemas/MessageReply"
+          },
           "contentState": {
             "type": "string",
             "enum": [
@@ -1016,6 +2003,9 @@
               "unavailable_after_restore"
             ],
             "description": "Optional for ordinary/legacy messages; mandatory when restored latest edit body is missing (DEC-108). No old content is returned."
+          },
+          "likes": {
+            "$ref": "#/components/schemas/MessageLikes"
           }
         },
         "required": [
@@ -1103,6 +2093,14 @@
       "SendMessageRequest": {
         "type": "object",
         "properties": {
+          "replyToMessageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Optional ID of a visible message in the same conversation. Keep it when retrying the same send."
+          },
           "clientMessageId": {
             "type": "string",
             "format": "uuid",
@@ -1282,6 +2280,156 @@
           }
         },
         "additionalProperties": true
+      },
+      "GroupConversation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 10
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSequence": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "ownerUserId",
+          "memberCount",
+          "createdAt",
+          "lastSequence",
+          "lastActivityAt"
+        ],
+        "additionalProperties": false
+      },
+      "CreateGroupRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+            "description": "UUIDv4, tạo một lần khi người dùng gửi; giữ nguyên khi thử lại (DEC-081)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Trimmed, non-control Unicode; 1–100 UTF-16 units."
+          },
+          "memberIds": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 9,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Other accounts, excluding the creator."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "memberIds"
+        ],
+        "additionalProperties": false
+      },
+      "GroupPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupConversation"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "MessageLikes": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "likedByMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "likedByMe"
+        ],
+        "additionalProperties": false
+      },
+      "MessageReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 160 UTF-16 units; null for a deleted target."
+          },
+          "isDeleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "authorUserId",
+          "content",
+          "isDeleted"
+        ],
+        "additionalProperties": false
       }
     }
   },

@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
-using SCDC.Modules.Messaging.Application;
+using SCDC.Messaging.Application;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Security;
+namespace SCDC.Messaging.Infrastructure.Security;
 
 internal sealed class MessagingCursorProtection([FromKeyedServices("Messaging.Cursors")] IDataProtectionProvider provider) : IMessagingCursorProtection
 {

@@ -64,7 +64,7 @@ Lý do: ít thành phần và ít cấu hình tích hợp hơn so với bộ Gra
 
 | Thành phần | Cấu hình |
 |---|---|
-| API monolith | `service.name=scdc-monolith` |
+| Messaging API | `service.name=scdc-messaging` |
 | Service mẫu | `service.name=scdc-sample` |
 | Dashboard | `http://localhost:5080`; chỉ bind loopback |
 | Tài khoản local mặc định | `root@scdc.local`, mật khẩu `ScdcObserve!2026Local`; đổi bằng `OPENOBSERVE_ROOT_EMAIL` và `OPENOBSERVE_ROOT_PASSWORD` trong `.env` trước lần dựng đầu |

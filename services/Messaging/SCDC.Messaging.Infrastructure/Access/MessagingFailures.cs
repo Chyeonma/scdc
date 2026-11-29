@@ -1,6 +1,6 @@
 using Npgsql;
-using SCDC.BuildingBlocks.Infrastructure;
-namespace SCDC.Modules.Messaging.Infrastructure.Access;
+using SCDC.Messaging.Infrastructure;
+namespace SCDC.Messaging.Infrastructure.Access;
 
 internal static class MessagingFailures
 {

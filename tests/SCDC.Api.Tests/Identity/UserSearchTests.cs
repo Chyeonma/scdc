@@ -231,12 +231,12 @@ public sealed class UserSearchFixture : IAsyncLifetime
             services.RemoveAllKeyed<IIdentityPermitIssuer>(AccessOwner.Messaging);
             services.AddKeyedScoped<IIdentityPermitIssuer>(AccessOwner.Messaging, (provider, _) =>
                 new SCDC.Modules.Identity.Infrastructure.Services.IdentityPermitIssuer(provider.GetRequiredService<IConfiguration>(), AccessOwner.Messaging, TimeProvider.System));
-            services.Replace(ServiceDescriptor.Scoped<SCDC.Modules.Messaging.Infrastructure.Access.MessagingIdentityAccess>(provider =>
+            services.Replace(ServiceDescriptor.Scoped<SCDC.Messaging.Infrastructure.Access.MessagingIdentityAccess>(provider =>
                 new(provider.GetRequiredKeyedService<IIdentityPermitIssuer>(AccessOwner.Messaging), TimeProvider.System)));
             // Cursor expiry moves independently of the JWT transport clock in this fixture.
             services.Replace(ServiceDescriptor.Singleton<IAuthenticatedSessionReader>(provider =>
-                new SCDC.BuildingBlocks.Infrastructure.Authentication.RedisSessionReader(
-                    provider.GetRequiredService<SCDC.BuildingBlocks.Infrastructure.Authentication.RedisSessionConnection>(), TimeProvider.System)));
+                new SCDC.Messaging.Infrastructure.Authentication.RedisSessionReader(
+                    provider.GetRequiredService<SCDC.Messaging.Infrastructure.Authentication.RedisSessionConnection>(), TimeProvider.System)));
         });
     });
     public async Task InitializeAsync()

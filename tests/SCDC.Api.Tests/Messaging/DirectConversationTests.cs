@@ -11,8 +11,8 @@ using Npgsql;
 using SCDC.Api.Tests.Identity;
 using SCDC.Contracts.Persistence;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Persistence;
 
 namespace SCDC.Api.Tests.Messaging;
 
@@ -234,10 +234,10 @@ public sealed class DirectConversationTests(DirectFixture f) : IClassFixture<Dir
     public async Task Messaging_keeps_a_local_connection_and_never_enlists_the_identity_context()
     {
         await using var scope = f.Inner.Factory.Services.CreateAsyncScope(); var services = scope.ServiceProvider;
-        var local = services.GetRequiredService<SCDC.Modules.Messaging.Infrastructure.Persistence.MessagingSession>();
-        var access = services.GetRequiredService<SCDC.Modules.Messaging.Infrastructure.Access.MessagingIdentityAccess>();
+        var local = services.GetRequiredService<SCDC.Messaging.Infrastructure.Persistence.MessagingSession>();
+        var access = services.GetRequiredService<SCDC.Messaging.Infrastructure.Access.MessagingIdentityAccess>();
         var identity = services.GetRequiredService<SCDC.Modules.Identity.Infrastructure.Persistence.IdentityDbContext>();
-        var messaging = services.GetRequiredService<SCDC.Modules.Messaging.Infrastructure.Persistence.MessagingDbContext>();
+        var messaging = services.GetRequiredService<SCDC.Messaging.Infrastructure.Persistence.MessagingDbContext>();
         var actor = f.Inner.Actor;
         var permit = await access.AcquireAsync(new(actor.Id, actor.SessionId, actor.SecurityStamp, actor.AccessExpiresAt), IdentityPurpose.DmRead, actor.Id, default);
         await using var owner = await local.BeginAsync(default);

@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
 internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> options) : DbContext(options)
 {
     public DbSet<ChatSpace> Spaces => Set<ChatSpace>();
     public DbSet<DirectConversation> DirectConversations => Set<DirectConversation>();
+    public DbSet<GroupConversation> GroupConversations => Set<GroupConversation>();
     public DbSet<SpaceMember> SpaceMembers => Set<SpaceMember>();
     public DbSet<TextMessage> Messages => Set<TextMessage>();
     public DbSet<SendOperation> SendOperations => Set<SendOperation>();
@@ -40,6 +41,16 @@ internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> op
         pair.HasOne<ChatSpace>().WithMany().HasForeignKey(d => new { d.SpaceId, d.SpaceType })
             .HasPrincipalKey(s => new { s.Id, s.SpaceType });
 
+        var group = builder.Entity<GroupConversation>();
+        group.ToTable("group_conversations", "messaging");
+        group.HasKey(g => g.SpaceId);
+        group.Property(g => g.SpaceId).HasColumnName("space_id").ValueGeneratedNever();
+        group.Property(g => g.Name).HasColumnName("name");
+        group.Property(g => g.OwnerUserId).HasColumnName("owner_user_id");
+        group.Property(g => g.MaxMemberCount).HasColumnName("max_members");
+        group.Property(g => g.CreatedAt).HasColumnName("created_at");
+        group.HasOne<ChatSpace>().WithOne().HasForeignKey<GroupConversation>(g => g.SpaceId);
+
         var member = builder.Entity<SpaceMember>();
         member.ToTable("space_members", "messaging");
         member.HasKey(m => new { m.SpaceId, m.UserId });
@@ -61,6 +72,7 @@ internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> op
         message.Property(m => m.ConversationSequence).HasColumnName("conversation_sequence");
         message.Property(m => m.Version).HasColumnName("version");
         message.Property(m => m.Content).HasColumnName("content");
+        message.Property(m => m.ReplyToMessageId).HasColumnName("reply_to_message_id");
         message.Property(m => m.CreatedAt).HasColumnName("created_at");
         message.Property(m => m.EditedAt).HasColumnName("edited_at");
         message.Property(m => m.DeletedAt).HasColumnName("deleted_at");
