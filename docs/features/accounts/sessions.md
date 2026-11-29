@@ -2,7 +2,7 @@
 
 Người dùng đăng nhập bằng email hoặc tên tài khoản. Mỗi lần đăng nhập tạo một phiên; người dùng xem được các phiên của mình, thu hồi từng phiên, hoặc đăng xuất mọi thiết bị.
 
-**Trạng thái:** đăng nhập, refresh, quản lý phiên và thu hồi bền đã có trong Identity hiện tại; Community/Messaging dùng Redis và fence qua gRPC/mTLS theo [thu hồi truy cập](../../system/access-revocation.md). [ACC-W04](../../project/tasks/step-4.md#acc-w04--hoàn-thiện-giao-diện-đổi-mật-khẩu-và-quản-lý-phiên) hoàn thiện giao diện và pending/đa tab. [ACC-W09](../../project/tasks/step-4.md#acc-w09--hồi-quy-và-nghiệm-thu-identity-trên-hệ-thống-tích-hợp) tổng hợp nghiệm thu, gồm tin phòng/Media khi đã triển khai. Bảng MVP bên dưới không mô tả toàn bộ hiện trạng v1.
+**Trạng thái:** đăng nhập, refresh, quản lý phiên và thu hồi bền đã có trong Identity hiện tại; Community/Messaging dùng Redis và fence qua gRPC/mTLS theo [thu hồi truy cập](../../system/access-revocation.md). [ACC-W04](../../records/verification/authentication/acc-w04-2026-11-29.md) đã triển khai giao diện và kiểm chứng pending/đa tab, response cũ và thu hồi phiên hiện tại; code chờ review/merge. [ACC-W09](../../project/tasks/step-4.md#acc-w09--hồi-quy-và-nghiệm-thu-identity-trên-hệ-thống-tích-hợp) tổng hợp nghiệm thu, gồm tin phòng/Media khi đã triển khai. Bảng MVP bên dưới không mô tả toàn bộ hiện trạng v1.
 
 Identity sở hữu đăng nhập, làm mới token, phiên, thu hồi và security stamp. Trình duyệt phối hợp token giữa các request và các tab.
 

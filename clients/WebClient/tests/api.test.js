@@ -493,3 +493,54 @@ test('profile response from the prior actor is discarded and a failed edit is no
   await assert.rejects(denied.updateMe({ displayName: 'Draft' }, { actorId: 'user-1' }), error => error.status === 401);
   assert.equal(calls, 2);
 });
+
+for (const method of ['password', 'logout-all']) {
+  for (const status of [400, 202, 503]) {
+    test(`${method} ${status} preserves the client session and does not replay`, async () => {
+      let calls = 0;
+      const tab = await browser(rotatedSession).openTab(async () => { calls++; return response(status, { phase: status === 202 ? 'fencing' : undefined }); });
+      const action = method === 'password' ? tab.changePassword('current', 'new-password') : tab.logoutAll();
+      await assert.rejects(action, error => error.status === status);
+      assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+    });
+  }
+  test(`${method} completion preserves a newer login of the same actor`, async () => {
+    const pending = deferred(), started = deferred();
+    const tab = await browser(rotatedSession).openTab(async () => { started.resolve(); return pending.promise; });
+    const action = method === 'password' ? tab.changePassword('current', 'new-password') : tab.logoutAll();
+    await started.promise;
+    tab.emitSession({ ...rotatedSession, accessToken: 'fresh-login', refreshToken: 'fresh-login' });
+    pending.resolve(response(204)); await action;
+    assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'fresh-login');
+  });
+}
+
+test('revoking only the actual JWT session clears the client, never a different displayed session', async () => {
+  const auth = sid => ({ ...rotatedSession, accessToken: 'e30.' + Buffer.from(JSON.stringify({ sub: 'user-1', sid })).toString('base64url') + '.signature' });
+  const tab = await browser(auth('current-session')).openTab(async () => response(204));
+  await tab.revokeSession('previous-session');
+  assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+  await tab.revokeSession('current-session');
+  assert.equal(tab.sessionStore.getSnapshot(), null);
+});
+
+test('logout clears only its initial session even when the network fails or another tab logs in', async () => {
+  const pending = deferred(), started = deferred();
+  const tab = await browser(rotatedSession).openTab(async () => { started.resolve(); return pending.promise; });
+  const action = tab.logout(); await started.promise;
+  tab.emitSession({ ...rotatedSession, accessToken: 'fresh-login', refreshToken: 'fresh-login' });
+  pending.resolve(response(503, {})); await assert.rejects(action);
+  assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'fresh-login');
+  const failed = await browser(rotatedSession).openTab(async () => { throw new Error('offline'); });
+  await assert.rejects(failed.logout());
+  assert.equal(failed.sessionStore.getSnapshot(), null);
+});
+
+test('revocation status is restricted to operation UUIDs and does not refresh/replay a denied read', async () => {
+  let calls = 0;
+  const tab = await browser(rotatedSession).openTab(async () => { calls++; return response(401, {}); });
+  await assert.rejects(tab.getRevocationStatus('https://other.example/path'), error => error.status === 400);
+  assert.equal(calls, 0);
+  await assert.rejects(tab.getRevocationStatus('11111111-1111-4111-8111-111111111111'), error => error.status === 401);
+  assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+});

@@ -60,10 +60,12 @@ export default function App() {
   }} />;
   if (authEntry) return <AuthScreen entry={authEntry} onAuthenticated={() => setAuthEntry(null)} />;
   // Actor changes unmount private state and cancel pending requests.
-  return <Application key={session?.user?.id || 'anonymous'} session={session} />;
+  return <Application key={session?.user?.id || 'anonymous'} session={session} onAuthRequired={entry => {
+    if (!sessionStore.getSnapshot()) setAuthEntry(entry);
+  }} />;
 }
 
-function Application({ session }) {
+function Application({ session, onAuthRequired }) {
   const actorId = session?.user?.id;
   const list = useCommunityList(actorId);
   const inbox = useConversationInbox(actorId);
@@ -291,6 +293,7 @@ function Application({ session }) {
           onClose={() => setShowUserSettings(false)}
           onUserUpdated={(updated) => setCurrentUser(updated)}
           notify={notify}
+          onAuthRequired={onAuthRequired}
         />
       )}
 
