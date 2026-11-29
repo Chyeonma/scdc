@@ -63,7 +63,9 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("identity-keygen"), tool("messaging-keygen"), tool("messaging-cursor-keygen"),
             tool("community-database-init"), tool("messaging-database-init"), tool("identity-cutover-gate"), tool("messaging-cutover-gate"),
             tool("community-cutover-gate"), tool("identity-email-migration"),
+            tool("identity-account-migration"),
             tool("identity-email-migration", "--check"),
+            tool("identity-account-migration", "--check"),
             ("up", "-d", "--no-build", "--remove-orphans"),
         ]]
         self.assertEqual(positions, sorted(positions))
@@ -75,6 +77,8 @@ class ComposeOperationsTests(unittest.TestCase):
         calls = [args for args, _ in stack.calls]
         self.assertIn(tool("identity-email-migration", "--check"), calls)
         self.assertNotIn(tool("identity-email-migration"), calls)
+        self.assertIn(tool("identity-account-migration", "--check"), calls)
+        self.assertNotIn(tool("identity-account-migration"), calls)
         self.assertNotIn(tool("community-database-init"), calls)
         self.assertNotIn(tool("identity-keygen"), calls)
         self.assertLess(calls.index(("stop", *operations.WRITERS)), calls.index(tool("identity-cutover-gate")))
@@ -82,7 +86,7 @@ class ComposeOperationsTests(unittest.TestCase):
 
     def test_failed_gate_or_schema_check_leaves_all_writers_stopped(self):
         for failure in [tool("messaging-cutover-gate"), tool("identity-cutover-gate"), tool("community-cutover-gate"),
-                        tool("identity-email-migration", "--check")]:
+                        tool("identity-email-migration", "--check"), tool("identity-account-migration", "--check")]:
             with self.subTest(failure=failure):
                 stack = RecordingStack(fail=failure)
                 with self.assertRaises(subprocess.CalledProcessError):
@@ -111,6 +115,7 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertEqual([args for args, tools in stack.calls if tools and args[0] == "run"], [
             tool("identity-cutover-gate"), tool("messaging-cutover-gate"), tool("community-cutover-gate"),
             tool("identity-email-migration", "--check"),
+            tool("identity-account-migration", "--check"),
         ])
 
     def test_rollback_uses_rollback_gate_and_never_prepares_or_migrates(self):

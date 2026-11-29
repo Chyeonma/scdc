@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using SCDC.Api.Tests.Infrastructure;
+using SCDC.Modules.Identity.Application;
 using SCDC.Messaging.Infrastructure.Authentication;
 using SCDC.Contracts.Identity;
 using SCDC.DbMigrator;
@@ -374,6 +375,51 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
         await InitializeAsync(); // Same DB/Redis, a fresh coordinator and healthy owner adapters.
         await Wait(async () => (await Me(auth)).StatusCode == HttpStatusCode.Unauthorized);
         Assert.Equal(HttpStatusCode.OK, (await Me(other)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Operator_lock_resumes_after_caller_timeout_and_Identity_restart_without_partial_state_or_duplicate_audit()
+    {
+        var auth = await Login(); var actor = Actor(auth); owner.Blocked = true;
+        var credential = new OperatorCredential(new string('A', 64));
+        var root = "Modules:Identity:Operator";
+        var grant = root + ":Grants:" + credential.CertificateSha256;
+        var policy = new Dictionary<string, string?>
+        {
+            [root + ":Enabled"] = "true", [root + ":Environment"] = "restart-test",
+            [grant + ":OperatorId"] = "restart-test-operator", [grant + ":Actions:0"] = "inspect",
+            [grant + ":Actions:1"] = "lock", [grant + ":UserIds:0"] = actor.UserId.ToString("D")
+        };
+        foreach (var (key, value) in policy) { settings[key] = value; database.Configuration[key] = value; }
+        try
+        {
+            AccountOperation command;
+            using (var scope = app.Services.CreateScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<IAccountOperator>();
+                var state = (await service.InspectAsync(credential, "restart-test", actor.UserId, default)).Value;
+                command = new(Guid.NewGuid(), "restart-test", actor.UserId, "lock", state.Version, state.Status, "TEST-RESTART", "Test caller timeout after acceptance");
+                using var cancelled = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ExecuteAsync(credential, command, cancelled.Token));
+            }
+            // Accepted work and account state are separate until all owner fences are durable.
+            Assert.Equal((short)1, await database.Sql("SELECT status FROM identity.users WHERE id=@id", actor.UserId));
+            Assert.Equal(1L, await database.Sql("SELECT count(*) FROM identity.operator_requests WHERE operation_id=@id", command.OperationId));
+            Assert.Equal((short)0, await database.Sql("SELECT phase FROM identity.access_changes WHERE operation_id=@id", command.OperationId));
+            client.Dispose(); await app.DisposeAsync();
+            await InitializeAsync(); // Same DB/Redis; fresh coordinator and healthy fence owners.
+            await Wait(async () => (await database.Sql("SELECT status FROM identity.users WHERE id=@id", actor.UserId)) is short value && value == 2);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Me(auth)).StatusCode);
+            using var restarted = app.Services.CreateScope();
+            var serviceAfterRestart = restarted.ServiceProvider.GetRequiredService<IAccountOperator>();
+            var replay = await serviceAfterRestart.ExecuteAsync(credential, command, default);
+            Assert.True(replay.IsSuccess); Assert.Equal("committed", replay.Value.Phase);
+            Assert.Equal(1L, await database.Sql("SELECT count(*) FROM identity.security_events WHERE user_id=@id AND event_type='account_locked'", actor.UserId));
+        }
+        finally
+        {
+            foreach (var key in policy.Keys) { database.Configuration.Remove(key); settings[key] = null; }
+        }
     }
 
     [Fact]

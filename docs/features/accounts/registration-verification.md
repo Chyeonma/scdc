@@ -2,7 +2,7 @@
 
 Người dùng tạo tài khoản bằng email, tên tài khoản (username), tên hiển thị và mật khẩu. Tài khoản mới ở trạng thái chờ xác minh; người dùng bấm link trong email để xác minh rồi mới đăng nhập được.
 
-**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng nhận thư Gmail thật, dùng token một lần và đăng nhập sau xác minh qua API. Giao diện dev vẫn tự xác minh bằng token Development; chưa có trang mở link xác minh ([hiện trạng email](email-links.md#status)). Công việc còn lại ở [ACC-W01](../../project/tasks/step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient) và [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database).
+**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại; [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) kiểm chứng Gmail thật. [ACC-W01](../../records/verification/authentication/acc-w01-2026-11-29.md) đã triển khai giao diện chờ/gửi lại và mở link có xác nhận, bỏ tự xác minh bằng token Development; 11 ca browser qua gateway/API/database thử đạt, code chờ review/merge. [ACC-W05](../../records/verification/authentication/acc-w05-2026-11-29.md) thống nhất chuẩn hóa trước validation và giới hạn UTF-16 qua HTTP/Application/database; nghiệm thu đầy đủ ở ACC-W09. Bảng MVP bên dưới là lịch sử.
 
 <a id="rules"></a>
 
@@ -209,8 +209,8 @@ Kết quả phải ghi kèm commit và build.
 
 | Mã | Yêu cầu | Code hiện tại | Cần làm |
 |---|---|---|---|
-| ACC-GAP-04 | Chuẩn hóa định danh nhất quán (ACC-008, 009) | Service cắt khoảng trắng, nhưng MVC kiểm tra regex và độ dài trước service | Chốt thứ tự chuẩn hóa và kiểm tra ở HTTP, service, DB; fixture khoảng trắng và hoa thường |
-| ACC-GAP-07 | Tên hiển thị đếm UTF-16 (ACC-008, DEC-068) | Service dùng `.Length`; MVC và DB có giới hạn riêng | Fixture tiếng Việt tổ hợp, emoji, biên 64; kiểm tra từ HTTP tới DB |
+| ACC-GAP-04 | Chuẩn hóa định danh nhất quán (ACC-008, 009) | Đã chuẩn hóa trước MVC và Application bằng `IdentityInput`; email mới lưu thường, unique không đổi | [ACC-W05](../../records/verification/authentication/acc-w05-2026-11-29.md), chờ review/merge; dữ liệu cũ không tự sửa |
+| ACC-GAP-07 | Tên hiển thị đếm UTF-16 (ACC-008, DEC-068) | Cùng fixture UTF-16 ở HTTP/Application; owner migration bổ sung constraint UTF-16 | [ACC-W05](../../records/verification/authentication/acc-w05-2026-11-29.md), chờ review/merge |
 
 ACC-GAP-02, 03, 05 và việc chọn nhà cung cấp email, domain, kho khóa xem [liên kết email](email-links.md#status).
 

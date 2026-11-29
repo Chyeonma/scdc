@@ -58,6 +58,30 @@ export const sessionStore = {
   clear: () => emitSession(null),
 };
 
+// Compare session identity, not just actor: a late security response must not
+// erase a newer login, including a newer login for the same account.
+function sessionClaims(value) {
+  try { return JSON.parse(window.atob(value.accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))); }
+  catch { return null; }
+}
+
+export function clearSessionIfCurrent(previous) {
+  syncStoredSession();
+  let matches = session === previous || Boolean(session && previous && session.refreshToken === previous.refreshToken);
+  if (!matches && session?.user?.id === previous?.user?.id && session && previous) {
+    try {
+      const before = sessionClaims(previous), current = sessionClaims(session);
+      matches = Boolean(before.sid && before.sid === current.sid && before.sub === current.sub);
+    } catch { /* Opaque test/legacy tokens require an exact refresh token match. */ }
+  }
+  if (matches) emitSession(null);
+  return matches;
+}
+
+export function clearRevokedSessionIfCurrent(sessionId, previous) {
+  return sessionClaims(previous)?.sid === sessionId && clearSessionIfCurrent(previous);
+}
+
 export class ApiError extends Error {
   constructor(message, status, problem = null) {
     super(message);
@@ -170,6 +194,7 @@ export async function api(path, options = {}) {
     retry = true,
     signal,
     expectedActorId,
+    expectedStatus,
     actorMembershipId,
     actorId = expectedActorId,
   } = options;
@@ -218,6 +243,14 @@ export async function api(path, options = {}) {
     throw error;
   }
 
+  if (expectedStatus !== undefined && response.status !== expectedStatus) {
+    let problem = null;
+    try { problem = await response.json(); } catch { /* No usable status body. */ }
+    checkActor();
+    throw new ApiError(response.status === 202 ? 'Yêu cầu đang xử lý. Chưa xác nhận hoàn tất.'
+      : 'Chưa xác định được kết quả yêu cầu.', response.status, problem);
+  }
+
   if (response.status === 204) {
     return null;
   }
@@ -254,6 +287,7 @@ export async function verifyEmail(token) {
     method: 'POST',
     body: { token },
     auth: false,
+    expectedStatus: 204,
   });
 }
 
@@ -265,64 +299,97 @@ export async function forgotPassword(email) {
   });
 }
 
+export async function resendVerification(email) {
+  return api('/auth/resend-verification', { method: 'POST', body: { email }, auth: false, retry: false });
+}
+
 export async function resetPassword(token, newPassword) {
-  return api('/auth/reset-password', {
+  syncStoredSession();
+  const previous = session;
+  const result = await api('/auth/reset-password', {
     method: 'POST',
     body: { token, newPassword },
     auth: false,
+    retry: false,
+    expectedStatus: 204,
   });
+  clearSessionIfCurrent(previous);
+  return result;
 }
 
-export async function changePassword(currentPassword, newPassword) {
-  return api('/auth/change-password', {
+export async function changePassword(currentPassword, newPassword, { actorId = session?.user?.id } = {}) {
+  syncStoredSession();
+  const previous = session;
+  const result = await api('/auth/change-password', {
     method: 'POST',
     retry: false,
     body: { currentPassword, newPassword },
+    actorId,
+    expectedStatus: 204,
   });
+  clearSessionIfCurrent(previous);
+  return result;
 }
 
-export async function getSessions() {
-  return api('/auth/sessions');
+export async function getSessions({ actorId = session?.user?.id } = {}) {
+  return api('/auth/sessions', { actorId, retry: false, expectedStatus: 200 });
 }
 
-export async function revokeSession(sessionId) {
-  return api(`/auth/sessions/${sessionId}`, {
+export async function revokeSession(sessionId, { actorId = session?.user?.id } = {}) {
+  syncStoredSession();
+  const previous = session;
+  const result = await api(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
     retry: false,
+    actorId,
+    expectedStatus: 204,
   });
+  clearRevokedSessionIfCurrent(sessionId, previous);
+  return result;
+}
+
+export async function getRevocationStatus(operationId, { actorId = session?.user?.id } = {}) {
+  if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(operationId)) throw new ApiError('Không có mã đối chiếu hợp lệ.', 400);
+  return api(`/auth/revocations/${operationId}`, { actorId, retry: false, expectedStatus: 200 });
 }
 
 export async function logout() {
-  const refreshToken = session?.refreshToken;
+  syncStoredSession();
+  const previous = session, refreshToken = previous?.refreshToken;
   try {
     if (refreshToken) {
       await api('/auth/logout', {
         method: 'POST',
         body: { refreshToken },
         auth: false,
+        retry: false,
+        expectedStatus: 204,
       });
     }
   } finally {
-    emitSession(null);
+    clearSessionIfCurrent(previous);
   }
 }
 
-export async function logoutAll() {
-  try {
-    await api('/auth/logout-all', { method: 'POST', retry: false });
-  } finally {
-    emitSession(null);
-  }
+export async function logoutAll({ actorId = session?.user?.id } = {}) {
+  syncStoredSession();
+  const previous = session;
+  await api('/auth/logout-all', { method: 'POST', retry: false, actorId, expectedStatus: 204 });
+  clearSessionIfCurrent(previous);
 }
 
 export async function getMe() {
   return api('/users/me');
 }
 
-export async function updateMe(profile) {
+export async function updateMe(profile, { actorId = session?.user?.id } = {}) {
+  if (!actorId) throw new ApiError('Cần đăng nhập để cập nhật hồ sơ.', 401);
   return api('/users/me', {
     method: 'PATCH',
     body: profile,
+    actorId,
+    retry: false,
+    expectedStatus: 200,
   });
 }
 

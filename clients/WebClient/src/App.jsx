@@ -9,6 +9,9 @@ import { UserSettingsModal } from './components/UserSettingsModal.jsx';
 import { CreateServerModal } from './components/CreateServerModal.jsx';
 import { CreateDmModal } from './components/CreateDmModal.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
+import { EmailVerificationScreen } from './components/EmailVerificationScreen.jsx';
+import { PasswordResetScreen } from './components/PasswordResetScreen.jsx';
+import { readEmailLink, leaveEmailLink } from './auth/emailLink.js';
 import { DmChat } from './components/DmChat.jsx';
 import { useConversationInbox } from './useConversationInbox.js';
 import { useCommunityList } from './community/useCommunityList.js';
@@ -22,13 +25,49 @@ const MediaCall = lazy(() => import('./media/MediaCall.jsx').then(module => ({ d
 import './chat.css';
 import './community/community.css';
 
+const initialEmailLink = readEmailLink(window);
+
 export default function App() {
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
+  const [emailLink, setEmailLink] = useState(initialEmailLink);
+  const [authEntry, setAuthEntry] = useState(null);
+  const [linkRevision, setLinkRevision] = useState(0);
+  const activeEmailLink = useRef(initialEmailLink);
+  useEffect(() => {
+    const navigate = (event) => {
+      // Fragment navigation can emit popstate followed by hashchange. The first
+      // event already erased the fragment; never replace that token with an empty read.
+      if (event.newURL && event.newURL !== window.location.href) return;
+      const next = readEmailLink(window);
+      if (!next) return;
+      if (activeEmailLink.current) activeEmailLink.current.token = null;
+      activeEmailLink.current = next;
+      setEmailLink(next);
+      setLinkRevision(value => value + 1);
+    };
+    window.addEventListener('hashchange', navigate);
+    window.addEventListener('popstate', navigate);
+    return () => {
+      window.removeEventListener('hashchange', navigate);
+      window.removeEventListener('popstate', navigate);
+    };
+  }, []);
+  const LinkScreen = emailLink?.kind === 'reset' ? PasswordResetScreen : EmailVerificationScreen;
+  if (emailLink) return <LinkScreen key={linkRevision} link={emailLink} onLeave={(entry) => {
+    if (activeEmailLink.current !== emailLink) return;
+    leaveEmailLink(window, emailLink);
+    activeEmailLink.current = null;
+    setAuthEntry(entry);
+    setEmailLink(null);
+  }} />;
+  if (authEntry) return <AuthScreen entry={authEntry} onAuthenticated={() => setAuthEntry(null)} />;
   // Actor changes unmount private state and cancel pending requests.
-  return <Application key={session?.user?.id || 'anonymous'} session={session} />;
+  return <Application key={session?.user?.id || 'anonymous'} session={session} onAuthRequired={entry => {
+    if (!sessionStore.getSnapshot()) setAuthEntry(entry);
+  }} />;
 }
 
-function Application({ session }) {
+function Application({ session, onAuthRequired }) {
   const actorId = session?.user?.id;
   const media = useMediaCall(actorId);
   const list = useCommunityList(actorId);
@@ -255,10 +294,11 @@ function Application({ session }) {
       {/* USER SETTINGS MODAL */}
       {showUserSettings && (
         <UserSettingsModal
-          currentUser={currentUser}
+          currentUser={currentUser || session.user}
           onClose={() => setShowUserSettings(false)}
           onUserUpdated={(updated) => setCurrentUser(updated)}
           notify={notify}
+          onAuthRequired={onAuthRequired}
         />
       )}
 

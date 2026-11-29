@@ -297,7 +297,7 @@ test('late detail cannot overwrite a new selection and a denied refresh removes 
   await expect(page.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
 });
 
-test('real UI registration verifies development account, then login and create work', async ({ page }) => {
+test('UI registration waits for explicit link verification, then login and create work', async ({ page }) => {
   const username = `u${randomUUID().replaceAll('-', '').slice(0, 18)}`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Đăng ký', exact: true }).click();
@@ -305,7 +305,12 @@ test('real UI registration verifies development account, then login and create w
   await page.locator('input[name="displayName"]').fill('Thành viên mới');
   await page.locator('input[name="email"]').fill(`${username}@example.test`);
   await page.locator('input[name="password"]').fill(password);
+  const registered = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/register'));
   await page.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
+  const { developmentVerificationToken } = await (await registered).json();
+  await expect(page.getByRole('heading', { name: 'Kiểm tra email xác minh' })).toBeVisible();
+  await page.goto('/auth/verify#token=' + developmentVerificationToken);
+  await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
   await expect(page.locator('input[name="login"]')).toBeVisible();
   await page.locator('input[name="login"]').fill(username);
   await page.locator('input[name="password"]').fill(password);

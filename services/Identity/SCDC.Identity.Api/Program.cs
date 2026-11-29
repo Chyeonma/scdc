@@ -101,6 +101,7 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 app.MapGrpcService<IdentityAccessEndpoint>();
 app.MapGrpcService<IdentityDirectoryEndpoint>();
+app.MapGrpcService<IdentityOperatorEndpoint>();
 
 await app.RunAsync();
 

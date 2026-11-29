@@ -2,7 +2,7 @@
 
 Trang này mô tả các trạng thái của một tài khoản (chờ xác minh, đang hoạt động, bị khóa) và quy trình khóa, mở khóa tài khoản. Các điều kiện này áp dụng cho mọi chức năng.
 
-**Trạng thái:** chưa có công cụ khóa/mở khóa có phân quyền theo UC-ACC-12. Coordinator đã có đầu vào trạng thái tài khoản, nhưng enum/nhánh kỹ thuật chưa thay cho ca sử dụng và công cụ vận hành. [ACC-W06](../../project/tasks/step-4.md#acc-w06--công-cụ-khóa-và-mở-khóa-tài-khoản-theo-quy-trình-kỹ-thuật) xử lý phần còn thiếu; quyền và quy tắc chuyển trạng thái chi tiết còn cần xác nhận theo OQ-011. v1 không xây trang quản trị hay tự xóa tài khoản.
+**Trạng thái:** [ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md) bổ sung ca sử dụng Application và CLI mTLS riêng, ghim chứng thư và giới hạn môi trường/tài khoản/action; kiểm tra quyết định/lý do/trạng thái/version, audit và thu hồi bằng coordinator bền. Quy trình đã được người dùng duyệt ngày 2026-11-29; quyền mặc định tắt, chưa cấp cho người thật. Code chờ review/merge; chưa nghiệm thu thu hồi tin phòng/Media đầy đủ (ACC-W09). v1 không xây trang quản trị hay tự xóa tài khoản; OQ-011 còn phần nhân sự và thẩm quyền phát hành.
 
 Cần phân biệt hai loại khóa:
 
@@ -45,6 +45,9 @@ Quyền vận hành không cho phép đọc DM hay sửa, xóa tin thay người
 | Hoạt động | Đăng nhập đúng, không bị khóa | Cấp một phiên gồm access token và refresh token |
 | Hoạt động | Đổi hoặc đặt lại mật khẩu thành công | Mật khẩu mới có hiệu lực; mọi phiên cũ bị thu hồi; trạng thái xác minh email giữ nguyên |
 | Hoạt động | Sai mật khẩu 5 lần | Khóa đăng nhập 15 phút; tài khoản vẫn hoạt động |
+| Hoạt động hoặc chờ xác minh | Operator được cấp quyền, quyết định hợp lệ, đúng version | Suspended; stamp mới; mọi phiên và link email bị thu hồi |
+| Suspended | Operator mở khóa, email đã xác minh | Active; phải đăng nhập lại, phiên/token cũ vẫn bị thu hồi |
+| Suspended | Operator mở khóa, email chưa xác minh | PendingVerification; vẫn cần xác minh và đăng nhập |
 
 Identity sở hữu trạng thái tài khoản, trạng thái xác minh email và security stamp. Mỗi request HTTP kiểm tra token Bearer.
 
@@ -60,12 +63,12 @@ Identity sở hữu trạng thái tài khoản, trạng thái xác minh email v�
 
 **Ai làm:** người quyết định và người thực hiện được phân quyền theo [RB-ACCOUNT](../../guides/operations.md#account-support). Chưa chỉ định người cụ thể (OQ-011).
 
-**Điều kiện trước:** có yêu cầu và hồ sơ xử lý, user ID, môi trường và phạm vi đích, quyết định khóa hoặc mở khóa. Người thực hiện có quyền tương ứng. Công cụ phải được làm và kiểm thử trước khi dùng.
+**Điều kiện trước:** có yêu cầu và hồ sơ xử lý, user ID, môi trường và phạm vi đích, quyết định khóa hoặc mở khóa. Người thực hiện có chứng thư/grant tương ứng theo [CLI operator](../../../services/Identity/SCDC.Identity.Operator/README.md). Không dùng công cụ này mở Disabled/Deleted hoặc bỏ khóa đăng nhập tạm thời.
 
 **Các bước:**
 
 1. Mở hồ sơ, đối chiếu quyết định, user ID, trạng thái và phiên bản hiện tại, phạm vi được cấp quyền. Không ghi mật khẩu, token hay nội dung DM vào hồ sơ.
-2. **Khi khóa:** trong cùng một transaction, ghi trạng thái khóa và audit, đổi security stamp, thu hồi mọi phiên và token. Kiểm tra HTTP bị từ chối và kết nối chat, media bị cắt theo [quy tắc khóa](../../system/data-lifecycle.md#account-state).
+2. **Khi khóa:** nhận lệnh và biên nhận chống trùng trong một transaction, chặn admission bằng pending scope và ghi fence bền tại owner. Sau ACK, transaction cuối ghi trạng thái khóa và audit, đổi security stamp, thu hồi mọi phiên và token. `fencing` chưa phải hoàn tất. Kiểm tra HTTP bị từ chối và kết nối chat, media bị cắt theo [quy tắc khóa](../../system/data-lifecycle.md#account-state); bằng chứng Media đầy đủ vẫn thuộc ACC-W09.
 3. **Khi mở khóa:** ghi trạng thái và audit. Người dùng phải đăng nhập lại, hoàn tất xác minh nếu còn thiếu, và được kiểm tra quyền hiện tại. Phiên cũ không được khôi phục.
 4. Ghi kết quả đối chiếu vào hồ sơ: đúng tài khoản và phạm vi, thu hồi có hiệu lực, lịch sử được giữ, người khác không được thêm quyền.
 
@@ -73,7 +76,7 @@ Identity sở hữu trạng thái tài khoản, trạng thái xác minh email v�
 
 - Thiếu quyền hoặc quyết định, sai user ID, trạng thái hoặc phiên bản đã đổi: từ chối và đối chiếu lại; tài khoản không đổi.
 - Lỗi transaction không để lại thay đổi dở dang.
-- Mất phản hồi sau khi commit: đối chiếu trạng thái và audit trước khi thử lại.
+- Mất phản hồi: dùng `status` cùng operation ID đối chiếu trước; không tạo lệnh thay thế. Gửi lại nguyên nội dung/ID trả biên nhận cũ; cùng ID khác nội dung hoặc người thực hiện bị từ chối. `Operator.NotFound` chỉ là ảnh chụp tại thời điểm đọc, không chứng minh request cũ đã rollback.
 - Chưa kiểm tra việc cắt kết nối thì chưa ghi là đạt.
 - Không dùng đặt lại mật khẩu hay xác minh email để mở khóa. Mất email không tạo kênh khôi phục thủ công.
 
@@ -106,17 +109,17 @@ Kết quả phải ghi kèm commit và build. Danh sách ca hay assertion trong 
 
 ## Hiện trạng
 
-Đối chiếu với [nền MVP `900e226`](../../releases/mvp.md) ngày 2026-10-13. Bảng test của Identity giữ phần rà soát ngày 2026-10-04 và 05. Lần cập nhật này không chạy lại test.
+UC-ACC-12 được cập nhật theo [ACC-W06 ngày 2026-11-29](../../records/verification/authentication/acc-w06-2026-11-29.md). [Nền MVP `900e226`](../../releases/mvp.md) và các ca DM bên dưới chỉ là tham chiếu lịch sử, không thay cho kiểm chứng công cụ hiện tại.
 
 | UC | Liên quan | Code hiện có | Test tự động | Còn thiếu |
 |---|---|---|---|---|
-| UC-ACC-12 | ACC-015, ACL-02; [AC-DATA-02, 03, TC-DATA-01](../../system/data-lifecycle.md#acceptance) | RB-ACCOUNT, enum trạng thái trong Identity; chưa có API hay CLI khóa | Chưa có; kiểm tra Bearer chỉ là một phần | Công cụ, phân quyền, audit và quy tắc trạng thái (OQ-011); bằng chứng thu hồi, giữ lịch sử, mở khóa không khôi phục phiên |
+| UC-ACC-12 | ACC-015, ACL-02; [AC-DATA-02, 03, TC-DATA-01](../../system/data-lifecycle.md#acceptance) | Application, RPC nội bộ và CLI operator ở ACC-W06 | [Hồ sơ ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md), có ca mTLS/CLI, lỗi, thu hồi DM và restart | Chờ review/merge, cấp quyền người thật; thu hồi tin phòng/Media đầy đủ ở ACC-W09 |
 
 Nền `900e226` đã kiểm tra phiên và tài khoản cho DM. [Hồ sơ DM](../../records/verification/messaging/DM-MVP.md) có các ca người kia bị vô hiệu hóa, lịch sử, sửa tin của tác giả, và cắt kết nối cũ; một số trạng thái được dựng thẳng trong DB thử. Đó không phải công cụ khóa được phép dùng, cũng không chứng minh hoàn tất UC-ACC-12, thu hồi quyền phòng hay Media.
 
 ## Còn mở
 
-- Công cụ, người và vai trò thực hiện, audit, quy tắc trạng thái cụ thể (OQ-011).
+- Chỉ định người thực hiện và phạm vi thực tế; người trực/người duyệt phát hành (OQ-011). Quy trình CLI và chuyển trạng thái đã duyệt trong ACC-W06, không tự đóng toàn bộ OQ-011.
 - Giá trị `Deleted` trong enum không có nghĩa v1 có chức năng xóa hay ẩn danh tài khoản.
 
 ---

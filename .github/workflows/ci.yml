@@ -111,6 +111,10 @@ jobs:
         run: python3 scripts/test_identity_email_upgrade.py --engine docker --container "${{ job.services.postgres.id }}"
       - name: Upgrade Identity email test schema
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261126_e4-01_email_upgrade.sql
+      - name: Upgrade Identity account test schema
+        run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261129_acc-w05_validation.sql
+      - name: Upgrade Identity operator test schema
+        run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261129_acc-w06_operator.sql
       - name: Build backend test runtime
         run: docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
       - name: Test backend

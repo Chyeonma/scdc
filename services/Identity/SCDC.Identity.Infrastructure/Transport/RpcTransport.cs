@@ -104,6 +104,10 @@ public sealed class RpcPeerGuard(IConfiguration configuration, ILogger<RpcPeerGu
         if (!http.Request.IsHttps || http.Request.Protocol != "HTTP/2" || peer is null
             || !allowed.Contains(peer.GetNameInfo(X509NameType.DnsName, false), StringComparer.Ordinal))
             throw new RpcException(new Status(StatusCode.PermissionDenied, "Service peer is not authorized."));
+        var operatorPeer = peer.GetNameInfo(X509NameType.DnsName, false).StartsWith("identity-operator-", StringComparison.Ordinal);
+        var operatorMethod = context.Method.StartsWith("/scdc.identity.v1.IdentityOperator/", StringComparison.Ordinal);
+        if (operatorPeer != operatorMethod)
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "Peer is not authorized for this RPC service."));
         try { return await continuation(request, context); }
         catch (RpcException) { throw; }
         catch (AccessCheckException error)

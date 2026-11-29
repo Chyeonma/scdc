@@ -10,6 +10,7 @@ Các endpoint HTTP vẫn là `/api/v1/auth` và `/api/v1/users` qua gateway.
 | SCDC.Identity.Domain | Kiểu dữ liệu tài khoản và phiên, thuần .NET |
 | SCDC.Identity.Infrastructure | PostgreSQL, Redis, JWT, worker và gRPC client |
 | SCDC.Identity.Grpc | Mã sinh từ hợp đồng Identity, không có nghiệp vụ |
+| SCDC.Identity.Operator | CLI cho người vận hành được cấp quyền khóa/mở khóa, chỉ gọi hợp đồng gRPC |
 
 Namespace `SCDC.Modules.Identity` được giữ để tránh đổi hàng loạt tên kiểu;
 assembly và project đã thuộc service Identity. Domain/Application không kéo
@@ -78,9 +79,25 @@ Overlay tắt token Development. Host ngoài Compose dùng
 `Modules:Identity:Email:AppPasswordFile`. Không đưa App Password vào repo,
 CLI argv hoặc log. [S3-04](../../docs/records/verification/authentication/s3-04-2026-11-29.md)
 đã kiểm chứng hai email Gmail thật, token dùng một lần và thu hồi phiên sau reset
-qua API trong môi trường phát triển cô lập. Giao diện mở link xác minh/đặt lại
-chưa được nối. [Hồ sơ tích hợp E4-01](../../docs/records/verification/authentication/e4-01-2026-11-26.md)
+qua API trong môi trường phát triển cô lập. Giao diện xác minh đã có [ACC-W01](../../docs/records/verification/authentication/acc-w01-2026-11-29.md);
+trang reset đã có [ACC-W02](../../docs/records/verification/authentication/acc-w02-2026-11-29.md). [Hồ sơ tích hợp E4-01](../../docs/records/verification/authentication/e4-01-2026-11-26.md)
 ghi các ca đồng thời, retry và restart với sender giả.
+
+## Khóa và mở khóa tài khoản — ACC-W06
+
+[CLI operator](SCDC.Identity.Operator/README.md) gọi RPC nội bộ bằng chứng thư
+riêng, ghim SHA-256, giới hạn môi trường/tài khoản/action. Application kiểm tra
+trạng thái/version, quyết định và lý do; coordinator ghi fence ở Community/DM
+trước khi commit trạng thái, stamp, thu hồi phiên/token và audit. Có đọc trạng
+thái và biên nhận chống gửi trùng, tiếp tục được sau timeout/restart. Không cấp
+database credential cho CLI hoặc thêm controller quản trị công khai.
+
+Quyền tắt mặc định, chưa chỉ định người thực hiện. Có mẫu env tại
+[compose.operator.env.example](compose.operator.env.example) và overlay opt-in
+`ops/compose/compose.identity-operator.yaml`; không đưa operator private key vào
+host. Áp migration owner `2026112902` qua `make migrate` trước khi khởi động.
+Xem [RB-ACCOUNT](../../docs/guides/operations.md#account-support) và
+[hồ sơ ACC-W06](../../docs/records/verification/authentication/acc-w06-2026-11-29.md).
 
 ## Cấu hình container
 

@@ -278,13 +278,13 @@ Worker dọn dữ liệu chưa được làm.
 
 ## 9. RB-ACCOUNT — Hỗ trợ, khóa và mở khóa tài khoản
 
-v1 không có trang quản trị; khóa và mở khóa qua quy trình kỹ thuật có phân quyền và audit; không được đọc DM hay sửa, xóa tin thay tác giả (DEC-112). Chưa có API hay CLI khóa tài khoản; chưa chọn người thực hiện. **Không dùng runbook này làm căn cứ để tự UPDATE trạng thái trong DB.**
+v1 không có trang quản trị; khóa và mở khóa qua quy trình kỹ thuật có phân quyền và audit; không được đọc DM hay sửa, xóa tin thay tác giả (DEC-112). [ACC-W06](../records/verification/authentication/acc-w06-2026-11-29.md) bổ sung [CLI operator](../../services/Identity/SCDC.Identity.Operator/README.md) gọi Identity qua mTLS, giới hạn chứng thư/môi trường/tài khoản/action, mặc định tắt quyền. Người dùng đã duyệt quy trình này cho bản đồ án ngày 2026-11-29; chưa chỉ định người thực hiện. **Không dùng runbook này làm căn cứ để tự UPDATE trạng thái trong DB.**
 
 1. Nhận yêu cầu; phân loại (lỗi sử dụng, khôi phục, vi phạm); tạo mã hồ sơ, user ID, mã lý do. Không yêu cầu gửi mật khẩu, token, nội dung DM, âm thanh hay hình.
 2. Khôi phục mật khẩu chỉ qua email đã đăng ký (DEC-067). Mất email thì không có khôi phục thủ công; không thay email, không phát token, không tự xác minh thay người dùng.
-3. Chỉ khóa khi có người quyết định và người thực hiện đã được phân quyền. Công cụ (tương lai) phải kiểm tra trạng thái và version, ghi audit, thu hồi phiên và đổi stamp cùng transaction; ngắt chat và media đúng hạn.
+3. Chỉ khóa khi có người quyết định và người thực hiện đã được phân quyền. Cấp chứng thư riêng và grant tường minh theo hướng dẫn CLI; chạy `inspect`, đối chiếu quyết định, ghi UUID operation mới, lý do và trạng thái/version kỳ vọng rồi `execute`. Coordinator fencing trước khi commit trạng thái, stamp, thu hồi phiên/token và audit trong transaction cuối. Không rõ kết quả thì `status` cùng operation ID; không tự tạo lệnh thay thế hoặc coi timeout là rollback. `fencing` chưa phải hoàn tất. Đối chiếu ngắt chat/media theo đúng phạm vi đã kiểm chứng; tin phòng/Media đầy đủ tiếp tục ACC-W09.
 4. Kiểm tra: tài khoản bị khóa không vào, không gửi, không gọi được; người khác vẫn đọc lịch sử và sửa, xóa tin của mình. Không xóa nội dung, không tự chuyển chủ server, không thu hồi lời mời chỉ vì người tạo bị khóa.
-5. Mở khóa theo quyết định, có audit; không khôi phục phiên cũ; người dùng đăng nhập lại và được kiểm tra quyền hiện tại.
+5. Mở khóa theo quyết định, có audit; inspect lại version và dùng operation mới. Chỉ Suspended được mở: Active nếu email đã xác minh, PendingVerification nếu chưa. Không khôi phục phiên/token cũ; người dùng đăng nhập lại và được kiểm tra quyền hiện tại. Disabled/Deleted cần quy trình khác; CLI không tự mở chúng. Khóa đăng nhập tạm 15 phút vẫn độc lập.
 
 **Xong khi:** đúng người, đúng phạm vi, có người quyết định và người thực hiện, audit đã lọc, thu hồi đã kiểm tra. Khóa tài khoản khác với khóa đăng nhập tạm 15 phút.
 

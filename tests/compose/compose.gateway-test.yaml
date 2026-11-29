@@ -165,7 +165,7 @@ services:
       Modules__Identity__PrivateKeyPath: /app/auth-private/identity-local-v1.pem
       Modules__Identity__Email__Enabled: 'false'
       Modules__Identity__Email__KeyRingPath: /app/email-keys
-      Modules__Identity__ExposeDevelopmentTokens: 'true'
+      Modules__Identity__ExposeDevelopmentTokens: ${GATEWAY_IDENTITY_DEVELOPMENT_TOKENS:-true}
       Modules__Identity__UserSearch__ApplicationName: SCDC.GatewayTest
       InternalRpc__CaPath: /run/secrets/rpc_ca
       InternalRpc__CertificatePath: /run/secrets/rpc_identity_certificate
@@ -189,6 +189,8 @@ services:
       identity-cutover-gate:
         condition: service_completed_successfully
       identity-email-migration:
+        condition: service_completed_successfully
+      identity-account-migration:
         condition: service_completed_successfully
       community-cutover-gate:
         condition: service_completed_successfully
@@ -346,6 +348,20 @@ services:
     - ../../database/postgres/identity:/opt/scdc/identity:ro,z
     depends_on:
       identity-cutover-gate:
+        condition: service_completed_successfully
+  identity-account-migration:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: [/bin/sh, /opt/scdc/identity/migrate-account.sh]
+    environment:
+      PGHOST: identity-postgres
+      PGUSER: scdc_identity_admin
+      PGDATABASE: scdc_identity_gateway_test
+    secrets:
+    - identity_database_admin_password
+    volumes:
+    - ../../database/postgres/identity:/opt/scdc/identity:ro,z
+    depends_on:
+      identity-email-migration:
         condition: service_completed_successfully
   messaging-database-init:
     image: docker.io/library/postgres:18-alpine

@@ -21,9 +21,11 @@ def main():
     parser.add_argument('--engine', choices=['docker', 'podman'], default='docker')
     parser.add_argument('--port', type=int, default=15310)
     parser.add_argument('--keep', action='store_true', help='keep the dedicated test stack for inspection')
-    parser.add_argument('--projects', nargs='+', choices=['gateway', 'community', 'dm-mvp'], default=['gateway'])
+    parser.add_argument('--projects', nargs='+', choices=['gateway', 'community', 'dm-mvp', 'identity'], default=['gateway'])
     parser.add_argument('--gateway-grep', help='Run only matching gateway checks; other projects remain unchanged')
     args = parser.parse_args()
+    if 'identity' in args.projects and len(args.projects) != 1:
+        parser.error('Run identity separately: its API never exposes Development tokens.')
     if not 1024 <= args.port <= 65535:
         parser.error('--port must be between 1024 and 65535')
     project = 'scdc-gateway-' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S') + f'-{os.getpid()}'
@@ -33,6 +35,8 @@ def main():
     env = dict(os.environ, GATEWAY_WEB_PORT=str(args.port), SCDC_GATEWAY_URL=origin,
                SCDC_GATEWAY_DATABASE='scdc_gateway_test', SCDC_GATEWAY_PROJECT=project,
                SCDC_GATEWAY_ENGINE=args.engine, SCDC_GATEWAY_ARTIFACTS=str(artifact))
+    if args.projects == ['identity']:
+        env['GATEWAY_IDENTITY_DEVELOPMENT_TOKENS'] = 'false'
     compose = [args.engine, 'compose', '-p', project, '-f', str(ROOT / 'tests/compose/compose.gateway-test.yaml')]
 
     def run(command, name, timeout=600):
@@ -94,6 +98,10 @@ def main():
         run(compose + ['ps', '--format', 'json'], 'containers')
         env.update(SCDC_E2E_URL=origin, SCDC_E2E_DATABASE='scdc_community_gateway_test', DM_WEB_URL=origin)
         for browser_project in args.projects:
+            if browser_project == 'identity':
+                container_id = run(compose + ['ps', '-q', 'identity-postgres'], 'locate identity test database').strip()
+                env['SCDC_IDENTITY_TEST_CONTAINER'] = run(
+                    [args.engine, 'inspect', container_id, '--format', '{{.Name}}'], 'name identity test database').strip().lstrip('/')
             if browser_project == 'dm-mvp':
                 env.update(DM_MVP_RUN='cm'+uuid.uuid4().hex[:8], DM_MVP_ENGINE=args.engine,
                            PGHOST='127.0.0.1', PGDATABASE='scdc_gateway_test')

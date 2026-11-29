@@ -89,6 +89,9 @@ public static class IdentityModule
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IUserAccountService, UserAccountService>();
+        services.AddScoped<IAccountOperator, AccountOperator>();
+        services.AddScoped<IAccountOperatorData, AccountOperatorData>();
+        services.AddSingleton<IOperatorAuthorization, OperatorAuthorization>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IUserSearchDirectory, UserSearchDirectory>();
         services.AddSingleton(provider => new RedisSessionConnection(provider.GetRequiredService<IConfiguration>(), "Reader"));

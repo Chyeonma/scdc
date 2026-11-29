@@ -48,6 +48,13 @@ try
     // This is an administrator/migrator connection, never a runtime module login.
     var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Migration")
         ?? throw new InvalidOperationException("ConnectionStrings__Migration must be configured.");
+    if (IdentityOwnerMigration.Supports(Path.GetFileName(args[0])))
+    {
+        if (args.Length != 1) throw new MigrationPreflightException("Identity account upgrades do not accept a data map.");
+        var changed = await IdentityOwnerMigration.ApplyAsync(connection, Path.GetFileName(args[0]), await File.ReadAllTextAsync(args[0]));
+        Console.WriteLine(changed ? "Identity account upgrade applied." : "Identity account upgrade already applied with matching checksum.");
+        return 0;
+    }
     if (Path.GetFileName(args[0]) is IdentityEmailMigration.FileName or IdentityEmailMigration.LegacyFileName)
     {
         if (args.Length != 1) throw new MigrationPreflightException("E4-01 does not accept a data map.");
