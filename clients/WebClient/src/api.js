@@ -265,6 +265,10 @@ export async function forgotPassword(email) {
   });
 }
 
+export async function resendVerification(email) {
+  return api('/auth/resend-verification', { method: 'POST', body: { email }, auth: false, retry: false });
+}
+
 export async function resetPassword(token, newPassword) {
   return api('/auth/reset-password', {
     method: 'POST',

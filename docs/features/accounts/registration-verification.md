@@ -2,7 +2,7 @@
 
 Người dùng tạo tài khoản bằng email, tên tài khoản (username), tên hiển thị và mật khẩu. Tài khoản mới ở trạng thái chờ xác minh; người dùng bấm link trong email để xác minh rồi mới đăng nhập được.
 
-**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng nhận thư Gmail thật, dùng token một lần và đăng nhập sau xác minh qua API. Giao diện dev vẫn tự xác minh bằng token Development; chưa có trang mở link xác minh ([hiện trạng email](email-links.md#status)). Công việc còn lại ở [ACC-W01](../../project/tasks/step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient) và [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database).
+**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại; [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) kiểm chứng Gmail thật. [ACC-W01](../../records/verification/authentication/acc-w01-2026-11-29.md) đã triển khai giao diện chờ/gửi lại và mở link có xác nhận, bỏ tự xác minh bằng token Development; 11 ca browser qua gateway/API/database thử đạt, code chờ review/merge. Validation còn theo [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database); nghiệm thu đầy đủ ở ACC-W09. Bảng MVP bên dưới là lịch sử.
 
 <a id="rules"></a>
 

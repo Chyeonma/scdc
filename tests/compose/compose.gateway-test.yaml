@@ -165,7 +165,7 @@ services:
       Modules__Identity__PrivateKeyPath: /app/auth-private/identity-local-v1.pem
       Modules__Identity__Email__Enabled: 'false'
       Modules__Identity__Email__KeyRingPath: /app/email-keys
-      Modules__Identity__ExposeDevelopmentTokens: 'true'
+      Modules__Identity__ExposeDevelopmentTokens: ${GATEWAY_IDENTITY_DEVELOPMENT_TOKENS:-true}
       Modules__Identity__UserSearch__ApplicationName: SCDC.GatewayTest
       InternalRpc__CaPath: /run/secrets/rpc_ca
       InternalRpc__CertificatePath: /run/secrets/rpc_identity_certificate

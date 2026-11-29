@@ -4,7 +4,7 @@ Cơ chế dùng chung cho link xác minh email và link đặt lại mật khẩ
 
 Luồng người dùng xem [đăng ký và xác minh](registration-verification.md) và [mật khẩu](password-recovery.md).
 
-**Trạng thái:** E4-01 đã tích hợp hàng đợi, worker và adapter Gmail SMTP vào các project Identity hiện tại. Đã có gửi lại xác minh, thời gian chờ 60 giây, policy token và envelope mã hóa. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng hai email Gmail thật và luồng API trong môi trường phát triển cô lập; token Development tắt, token email dùng một lần và phiên cũ bị thu hồi sau reset. Giao diện mở link xác minh/đặt lại từ email chưa được nối. [Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md).
+**Trạng thái:** E4-01 đã tích hợp hàng đợi, worker và adapter Gmail SMTP vào các project Identity hiện tại. Đã có gửi lại xác minh, thời gian chờ 60 giây, policy token và envelope mã hóa. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng hai email Gmail thật và luồng API trong môi trường phát triển cô lập; token Development tắt, token email dùng một lần và phiên cũ bị thu hồi sau reset. Luồng xác minh trên trình duyệt đã có [ACC-W01](../../records/verification/authentication/acc-w01-2026-11-29.md); trang reset tiếp tục ở ACC-W02. [Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md).
 
 **Người phụ trách:** Vg phụ trách nghiệp vụ tài khoản, cấp và dùng token; Thái phụ trách gửi email, mẫu thư, worker, thử lại và kiểm thử phần gửi thư. Dữ liệu và worker vẫn nằm trong Identity; không có service email riêng.
 
@@ -147,7 +147,7 @@ Lưu ý:
 - Link sai, hết hạn, đã dùng: cùng thông báo "Liên kết không còn sử dụng được" kèm nút yêu cầu lại; không hiện token.
 - Thành công: chuyển tới đăng nhập. Tài khoản chưa xác minh đặt lại mật khẩu xong vẫn phải xác minh.
 
-Chi tiết này cần review cùng prototype.
+Luồng xác minh đã triển khai và kiểm chứng ở [ACC-W01](../../records/verification/authentication/acc-w01-2026-11-29.md); reset tiếp tục ở ACC-W02.
 
 <a id="acceptance"></a>
 
