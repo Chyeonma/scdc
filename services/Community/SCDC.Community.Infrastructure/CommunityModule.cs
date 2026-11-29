@@ -20,6 +20,7 @@ using SCDC.Modules.Community.Infrastructure.Paging;
 using SCDC.Modules.Community.Infrastructure.Authentication;
 using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Infrastructure.Access;
+using SCDC.Modules.Community.Infrastructure.Servers;
 
 namespace SCDC.Modules.Community;
 
@@ -63,6 +64,11 @@ public static class CommunityModule
         services.AddScoped<IChannelReadyPermitIssuer, ChannelReadyPermitIssuer>();
         if (runWorkers) services.AddHostedService<ChannelProvisionWorker>();
         services.AddScoped<IRoleService, RoleService>();
+        services.AddScoped<IServerCreationAccess, ServerCreationAccess>();
+        services.AddScoped<IServerCreationTransactions, ServerCreationTransactions>();
+        services.AddSingleton<IServerCreationFingerprints, ServerCreationFingerprints>();
+        services.AddScoped<CreateServerUseCase>();
+        services.AddScoped<IServerQueries, ServerQueries>();
         services.AddScoped<IServerService, ServerService>();
         services.AddScoped<IMembershipService, MembershipService>();
         services.AddSingleton<IModuleDescriptor, CommunityModuleDescriptor>();
