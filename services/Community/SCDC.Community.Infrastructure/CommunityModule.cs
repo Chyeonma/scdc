@@ -21,6 +21,9 @@ using SCDC.Modules.Community.Infrastructure.Authentication;
 using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Infrastructure.Access;
 using SCDC.Modules.Community.Infrastructure.Servers;
+using SCDC.Modules.Community.Infrastructure.Channels;
+using SCDC.Modules.Community.Infrastructure.Permissions;
+using SCDC.Modules.Community.Infrastructure.Memberships;
 
 namespace SCDC.Modules.Community;
 
@@ -57,6 +60,12 @@ public static class CommunityModule
         services.AddScoped<CommunityManagementGuard>();
         services.AddScoped<CommunityIdentityAccess>();
         services.AddSingleton<ICommunityFenceOwner>(new PostgresCommunityFenceOwner(configuration));
+        services.AddSingleton<RolePersistence>();
+        services.AddSingleton<ChannelPersistence>();
+        services.AddScoped<RolePolicyWriter>();
+        services.AddScoped<ChannelPolicyWriter>();
+        services.AddScoped<CommunityPolicyMutations>();
+        services.AddSingleton<CommunityPolicyExecutionScopes>();
         services.AddSingleton<CommunityPolicyCoordinator>();
         services.AddSingleton<ICommunityChangeStatusReader>(p=>p.GetRequiredService<CommunityPolicyCoordinator>());
         if (runWorkers) services.AddHostedService<CommunityAccessWorker>();

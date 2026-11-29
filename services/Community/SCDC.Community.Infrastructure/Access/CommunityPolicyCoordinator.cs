@@ -14,15 +14,15 @@ using SCDC.Modules.Community.Features.Permissions.Application;
 
 namespace SCDC.Modules.Community.Infrastructure.Access;
 
-internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scopes,IServiceScopeFactory services,
+internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scopes,CommunityPolicyExecutionScopes services,
     IEnumerable<ICommunityFenceOwner> owners) : ICommunityChangeStatusReader
 {
     private readonly ICommunityFenceOwner[] fenceOwners=owners.OrderBy(o=>o.Owner).ToArray();
     public async Task<T> ExecuteAsync<T>(AccountActor actor,Guid server,CommunityPolicyCommand command,CancellationToken ct)
     {
         if(fenceOwners.Length!=2||!fenceOwners.Select(o=>o.Owner).SequenceEqual(new[]{AccessOwner.Community,AccessOwner.Messaging}))throw new AccessCheckException();
-        await using var serviceScope=services.CreateAsyncScope();
-        var access=serviceScope.ServiceProvider.GetRequiredService<CommunityIdentityAccess>();
+        await using var serviceScope=services.Open();
+        var access=serviceScope.Identity;
         var permit=await access.AcquireAsync(actor,IdentityPurpose.CommunityManage,server,Guid.NewGuid(),ct);
         var fingerprint=Fingerprint(actor.UserId,actor.ExpectedMembershipId,server,command);
         Guid operation;
@@ -51,7 +51,7 @@ internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scop
             {
                 var before=await CommunityPolicySnapshot.ReadAsync(local,server,ct);
                 await local.Transaction.SaveAsync("policy_preview",ct);
-                var result=await ApplyAsync(serviceScope.ServiceProvider,local,actor,server,command,permit,null,ct);
+                var result=await serviceScope.Mutations.ApplyAsync(local,actor,server,command,permit,null,ct);
                 var after=await CommunityPolicySnapshot.ReadAsync(local,server,ct);
                 var revoked=before.Allowed.Where(p=>!after.Allowed.ContainsKey(p.Key)).Select(p=>p.Value).OrderBy(CommunityScopeStore.Key,StringComparer.Ordinal).ToArray();
                 if(revoked.Length==0)
@@ -107,19 +107,6 @@ internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scop
         await using var read=local.CreateCommand("SELECT id FROM community.servers WHERE id=@server FOR UPDATE");
         read.Parameters.AddWithValue("server",server);if(await read.ExecuteScalarAsync(ct) is null)throw PermissionFailure.Missing();
     }
-    private static Task<object?> ApplyAsync(IServiceProvider provider,RelationalWorkScope local,AccountActor actor,Guid server,
-        CommunityPolicyCommand command,IdentityPermit permit,Guid? operation,CancellationToken ct)
-    {
-        if(command.Kind=="channel_access")return ((ChannelService)provider.GetRequiredService<IChannelService>()).ReplacePolicyAsync(local,actor,server,command.ResourceId,command.Read<ReplaceChannelAccessCommand>(),permit,operation,ct);
-        var roles=(RoleService)provider.GetRequiredService<IRoleService>();
-        return command.Kind switch
-        {
-            "role_update"=>roles.UpdatePolicyAsync(local,actor,server,command.ResourceId,command.Read<UpdateRoleCommand>(),permit,operation,ct),
-            "role_delete"=>roles.DeletePolicyAsync(local,actor,server,command.ResourceId,command.Read<string>(),permit,operation,ct),
-            "member_roles"=>roles.ReplacePolicyAsync(local,actor,server,command.ResourceId,command.Read<ReplaceMemberRolesCommand>(),permit,operation,ct),
-            _=>throw new AccessCheckException("INVALID_POLICY_COMMAND")
-        };
-    }
     public async Task<bool> ProcessAsync(Guid operation,CancellationToken ct)
     {
         var leaseId=Guid.NewGuid();CommunityPolicyWork work;
@@ -160,7 +147,7 @@ internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scop
                 }
                 await ackScope.CommitAsync(ct);
             }
-            await using var serviceScope=services.CreateAsyncScope();var access=serviceScope.ServiceProvider.GetRequiredService<CommunityIdentityAccess>();
+            await using var serviceScope=services.Open();var access=serviceScope.Identity;
             var actor=new AccountActor(work.ActorId,work.SessionId,Guid.Empty,DateTimeOffset.MaxValue,work.MembershipId);
             IdentityPermit? permit=null;string? failure=null;
             try{permit=await access.AcquireAsync(actor,IdentityPurpose.CommunityManage,work.ServerId,operation,ct,resuming:true);}
@@ -184,7 +171,7 @@ internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scop
                 await local.Transaction.SaveAsync("policy_apply",ct);
                 try
                 {
-                    result=await ApplyAsync(serviceScope.ServiceProvider,local,actor,work.ServerId,work.Command,permit!,operation,ct);
+                    result=await serviceScope.Mutations.ApplyAsync(local,actor,work.ServerId,work.Command,permit!,operation,ct);
                     await access.EnsureAsync(local,account!,ct);
                 }
                 catch(PermissionFailure error){await local.Transaction.RollbackAsync("policy_apply",ct);failure=error.Error.Code;}
@@ -233,7 +220,7 @@ internal sealed class CommunityPolicyCoordinator(RelationalWorkScopeFactory scop
     {
         try
         {
-            await using var serviceScope=services.CreateAsyncScope();var access=serviceScope.ServiceProvider.GetRequiredService<CommunityIdentityAccess>();
+            await using var serviceScope=services.Open();var access=serviceScope.Identity;
             var permit=await access.AcquireAsync(actor,IdentityPurpose.AccountRead,serverId,operationId,ct);
             await using var local=await scopes.OpenAsync(ct);var lease=await access.AdmitAsync(local,permit,ct);
             CommunityChangeStatus? status=null;

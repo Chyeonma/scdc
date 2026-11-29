@@ -8,7 +8,9 @@ using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Infrastructure.Access;
 using SCDC.Modules.Community.Features.Servers.Application;
 
-namespace SCDC.Modules.Community.Features.Memberships.Application;
+namespace SCDC.Modules.Community.Infrastructure.Memberships;
+
+using SCDC.Modules.Community.Features.Memberships.Application;
 
 internal sealed class MembershipService(RelationalWorkScopeFactory scopes, CommunityIdentityAccess access,
     ServerReader reader, TransactionalOutbox outbox, TimeProvider clock, ILogger<MembershipService> logger) : IMembershipService
