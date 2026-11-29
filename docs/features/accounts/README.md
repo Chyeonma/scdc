@@ -2,7 +2,7 @@
 
 Người dùng đăng ký bằng email, xác minh, đăng nhập, quản lý hồ sơ, mật khẩu và các phiên đăng nhập. Module Identity sở hữu toàn bộ dữ liệu này.
 
-**Trạng thái:** Identity đã chạy host/database riêng, quản lý tài khoản, phiên, permit và thu hồi qua Redis/fence. E4-01 đã tích hợp worker email, gửi lại xác minh và thời gian chờ vào Identity hiện tại ([hồ sơ](../../records/verification/authentication/e4-01-2026-11-26.md)). [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API với token Development tắt trong môi trường phát triển cô lập. Dev mặc định vẫn tắt SMTP và dùng token Development. Giao diện mở link email còn cần nối. v1 tiếp tục hoàn thiện vòng đời tài khoản.
+**Trạng thái:** Identity đã chạy host/database riêng, quản lý tài khoản, phiên, permit và thu hồi qua Redis/fence. E4-01 đã tích hợp worker email, gửi lại xác minh và thời gian chờ vào Identity hiện tại ([hồ sơ](../../records/verification/authentication/e4-01-2026-11-26.md)). [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API với token Development tắt trong môi trường phát triển cô lập. Dev mặc định vẫn tắt SMTP và dùng token Development. Giao diện và phần vòng đời tài khoản còn thiếu được theo dõi bằng [9 thẻ ACC-W trong STEP-4](../../project/tasks/step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient), theo [rà soát ngày 2026-11-29](../../records/planning/identity-step-4-audit-2026-11-29.md). Chưa nghiệm thu toàn bộ Identity/v1.
 
 **Người phụ trách:** Vg; Thái phụ trách phần gửi email (xem [phân công](../../project/planning.md#team)).
 
@@ -21,6 +21,7 @@ Mỗi trang gồm quy tắc, luồng, giao diện, API, dữ liệu, tiêu chí 
 
 ## Hiện trạng và bằng chứng
 
+- Phần việc còn lại: ACC-W01/02 (xác minh và khôi phục qua email), W03 (hồ sơ), W04 (giao diện phiên/bảo mật), W05 (validation), W06 (khóa/mở khóa có phân quyền), W07 (dọn dữ liệu), W08 (khóa/cấu hình email), W09 (hồi quy và nghiệm thu tích hợp). Mỗi thẻ có đầu ra, tiêu chí và phụ thuộc; thêm thẻ chưa có nghĩa đã triển khai.
 - Các bảng ghi nền MVP là snapshot lịch sử. Hiện trạng host/database và email cập nhật theo S3-02/S3-03, E4-01 và S3-04; xem hồ sơ tương ứng.
 - Kết quả kiểm thử được ghi trong hồ sơ của từng gói, kèm commit và môi trường. Danh sách ca kiểm thử hay fixture không tự có nghĩa là đã đạt.
 - [Hồ sơ tích hợp](../../records/verification/messaging/merge-2026-10-13.md) không thay cho nghiệm thu toàn bộ tài khoản hoặc gửi email thật.

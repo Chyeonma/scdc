@@ -7,23 +7,29 @@ Các file trong thư mục này chứa task theo [lộ trình](../planning.md#ro
 | [step-1.md](step-1.md) | STEP-1 — Phạm vi chung hoàn tất; S1-07 giữ riêng cho Media |
 | [step-2.md](step-2.md) | STEP-2 — Hoàn tất theo xác nhận của người dùng ngày 2026-11-25 |
 | [step-3.md](step-3.md) | STEP-3 — Tách từng service (12 thẻ đã công bố) |
-| [step-4.md](step-4.md) | STEP-4 — Tính năng trên kiến trúc mới (15 thẻ đã công bố) |
+| [step-4.md](step-4.md) | STEP-4 — Tính năng trên kiến trúc mới (24 thẻ, gồm 9 thẻ Identity bổ sung) |
 | [step-4-early.md](step-4-early.md) | Việc của STEP-4 làm được ngay, ai rảnh nhận (đồng bộ) |
 | [issues.md](issues.md) | Vấn đề phát sinh; mã `ISSUE-…`, thẻ mới vào cột Issue |
 
 ## Task có thể bắt đầu
 
-Rà ngày **2026-11-29**: [STEP-2 đã hoàn tất](../../records/verification/environment/s2-12-2026-11-25.md); [S3-01/S3-02/S3-03 đã có kết quả, Identity và PostgreSQL riêng đang chạy dev](../../records/verification/architecture/s3-03-2026-11-25.md). Phần S3-03 được đưa vào main bằng nhánh đồng bộ sau khi PR #46 merge vào nhánh S3-02. E4-01 đã tích hợp worker email vào Identity; [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API, hồ sơ chờ review/merge. S3-07/S3-08 đã triển khai, chuyển dev và vào main qua PR #64. Danh sách đã rà bên dưới còn **5 việc làm sớm đủ phụ thuộc để bắt đầu**. Ước lượng các task tiếp theo chưa chốt; người nhận rà đầu ra, công sức và minh chứng theo [điều kiện bắt đầu](../workflow.md#readiness).
+Rà ngày **2026-11-29**: [STEP-2 đã hoàn tất](../../records/verification/environment/s2-12-2026-11-25.md); [S3-01/S3-02/S3-03 đã có kết quả, Identity và PostgreSQL riêng đã kiểm chứng trên dev](../../records/verification/architecture/s3-03-2026-11-25.md). Phần S3-03 được đưa vào main bằng nhánh đồng bộ sau khi PR #46 merge vào nhánh S3-02. E4-01 đã tích hợp worker email vào Identity; [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API, đã vào main qua [PR #66](https://github.com/Chyeonma/scdc/pull/66). S3-07/S3-08 đã triển khai, chuyển dev và vào main qua PR #64. Theo [rà soát Identity](../../records/planning/identity-step-4-audit-2026-11-29.md), danh sách bên dưới có **11 việc đủ đầu vào để bắt đầu**: 6 thẻ Identity và 5 việc làm sớm. ACC-W02 chờ phần mở link của ACC-W01; ACC-W06 cần xác nhận đầu vào quyền/trạng thái trước khi triển khai phần ghi; ACC-W09 chờ hệ thống tích hợp. Ước lượng các task tiếp theo chưa chốt; người nhận rà đầu ra, công sức và minh chứng theo [điều kiện bắt đầu](../workflow.md#readiness).
 
 | Task | Người làm đề xuất | Phần có thể làm ngay |
 |---|---|---|
+| ACC-W01 | Vg; Thái kiểm tra | Đăng ký, chờ xác minh, mở link và gửi lại email |
+| ACC-W03 | Vg; Sáng kiểm tra | Hoàn thiện hồ sơ riêng và kiểm chứng riêng tư |
+| ACC-W04 | Vg; Sáng kiểm tra | Giao diện đổi mật khẩu, thu hồi và quản lý phiên |
+| ACC-W05 | Vg; Sáng kiểm tra | Chuẩn hóa/validation nhất quán từ HTTP tới database |
+| ACC-W07 | Vg; Thái kiểm tra | Dọn dữ liệu kỹ thuật và audit thuộc Identity |
+| ACC-W08 | Thái; Vg kiểm tra | Cấu hình và vòng đời khóa email ngoài Development |
 | E4-02 | Người còn công suất; Sáng kiểm tra | Giao diện tin phòng với dữ liệu giả |
 | E4-03 | Người còn công suất; Thái kiểm tra | Prototype gọi riêng, phòng thoại và thiết bị với dữ liệu giả |
 | E4-04 | Người còn công suất; Vg kiểm tra | Giao diện lời mời và duyệt tham gia với dữ liệu giả |
 | E4-05 | Người còn công suất; Thái kiểm tra | Đối chiếu hợp đồng và giao diện Media, ghi các chỗ thiếu |
 | E4-06 | Vg | Rà quy tắc Community theo các quyết định đã chốt; tách phần triển khai còn thiếu |
 
-E4-01 đã tích hợp và kiểm thử; S3-04 đã kiểm chứng worker/Gmail thật và API, giao diện mở link email còn riêng. Theo yêu cầu ngày 2026-11-25, cả 12 thẻ STEP-3 và 15 thẻ STEP-4 được công bố để đồng bộ lên Trello. S3-01/S3-02/S3-03/S3-09/S3-10 có kết quả hoàn tất trong nguồn; S3-07/S3-08 đã kiểm chứng, chuyển dev và vào main qua PR #64. Các task khác giữ nguyên phụ thuộc và chưa tự chuyển sang đang làm. Backend STEP-4 vẫn chờ các phần STEP-3 liên quan. [PR #39](https://github.com/Chyeonma/scdc/pull/39) đã đóng; lần công bố này dùng nguyên hai file hiện tại, không áp dụng cách tách file trong PR cũ.
+E4-01 đã tích hợp và kiểm thử; S3-04 đã kiểm chứng worker/Gmail thật và API, giao diện mở link email còn riêng. Theo yêu cầu ngày 2026-11-25, 12 thẻ STEP-3 và 15 thẻ STEP-4 ban đầu đã được công bố. Lần bổ sung ngày 2026-11-29 đưa STEP-4 lên 24 thẻ; 9 thẻ ACC-W được đồng bộ sau khi PR bổ sung merge vào main. S3-01/S3-02/S3-03/S3-09/S3-10 có kết quả hoàn tất trong nguồn; S3-07/S3-08 đã kiểm chứng, chuyển dev và vào main qua PR #64. Các task khác giữ nguyên phụ thuộc và chưa tự chuyển sang đang làm. Các thẻ Community/Media giữ phụ thuộc STEP-3 hiện có; các thẻ Identity áp dụng phụ thuộc riêng ghi trên từng thẻ. [PR #39](https://github.com/Chyeonma/scdc/pull/39) đã đóng; lần công bố này dùng nguyên hai file hiện tại, không áp dụng cách tách file trong PR cũ.
 
 ## Nhánh tính năng chưa tích hợp
 

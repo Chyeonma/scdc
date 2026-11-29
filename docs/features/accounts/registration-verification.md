@@ -2,7 +2,7 @@
 
 Người dùng tạo tài khoản bằng email, tên tài khoản (username), tên hiển thị và mật khẩu. Tài khoản mới ở trạng thái chờ xác minh; người dùng bấm link trong email để xác minh rồi mới đăng nhập được.
 
-**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng nhận thư Gmail thật, dùng token một lần và đăng nhập sau xác minh qua API. Giao diện dev vẫn tự xác minh bằng token Development; chưa có trang mở link xác minh ([hiện trạng email](email-links.md#status)).
+**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng nhận thư Gmail thật, dùng token một lần và đăng nhập sau xác minh qua API. Giao diện dev vẫn tự xác minh bằng token Development; chưa có trang mở link xác minh ([hiện trạng email](email-links.md#status)). Công việc còn lại ở [ACC-W01](../../project/tasks/step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient) và [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database).
 
 <a id="rules"></a>
 
@@ -131,9 +131,9 @@ Tiền tố `/api/v1`. Swagger: `/swagger/v1/swagger.json` khi chạy Developmen
 
 <a id="api-hợp-đồng-gửi-lại-cần-triển-khai"></a>
 
-### API gửi lại (chưa có trong nền)
+### API gửi lại
 
-`POST /api/v1/auth/resend-verification` chưa có trong `900e226`; đã làm ở nhánh Identity nhưng chưa ghép ([hiện trạng email](email-links.md#status)).
+`POST /api/v1/auth/resend-verification` đã tích hợp trong Identity từ E4-01 ([hiện trạng email](email-links.md#status)); nền MVP `900e226` chưa có endpoint này. ACC-W01 nối giao diện vào endpoint hiện có, không tạo lại API/worker.
 
 - **Đầu vào:** `{email}` hợp lệ.
 - **Thành công:** `202 {accepted: true}`, giống nhau cho mọi trường hợp (có tài khoản, không có, đã xác minh, không đủ điều kiện).

@@ -2,7 +2,7 @@
 
 Trang này mô tả các trạng thái của một tài khoản (chờ xác minh, đang hoạt động, bị khóa) và quy trình khóa, mở khóa tài khoản. Các điều kiện này áp dụng cho mọi chức năng.
 
-**Trạng thái:** quy tắc đã chốt. Chưa có công cụ khóa hay mở khóa: chưa có API, CLI hay trang quản trị. Các giá trị `Suspended`, `Disabled`, `Deleted` có trong enum và SQL nhưng chưa có luồng nào dùng.
+**Trạng thái:** chưa có công cụ khóa/mở khóa có phân quyền theo UC-ACC-12. Coordinator đã có đầu vào trạng thái tài khoản, nhưng enum/nhánh kỹ thuật chưa thay cho ca sử dụng và công cụ vận hành. [ACC-W06](../../project/tasks/step-4.md#acc-w06--công-cụ-khóa-và-mở-khóa-tài-khoản-theo-quy-trình-kỹ-thuật) xử lý phần còn thiếu; quyền và quy tắc chuyển trạng thái chi tiết còn cần xác nhận theo OQ-011. v1 không xây trang quản trị hay tự xóa tài khoản.
 
 Cần phân biệt hai loại khóa:
 
@@ -41,7 +41,7 @@ Quyền vận hành không cho phép đọc DM hay sửa, xóa tin thay người
 | Chưa có tài khoản | Đăng ký hợp lệ, email và username chưa ai dùng | Tạo tài khoản chờ xác minh, gửi email; chưa cấp phiên |
 | Chờ xác minh | Bấm link xác minh còn hạn, đúng mục đích, chưa dùng | Email được xác minh, tài khoản hoạt động; đăng nhập để nhận phiên |
 | Chờ xác minh | Đăng nhập đúng mật khẩu | `403 Identity.EmailNotVerified`, không cấp phiên |
-| Chờ xác minh | Đặt lại mật khẩu qua email | Mật khẩu đổi, vẫn chờ xác minh. Code hiện chưa gửi link cho trường hợp này |
+| Chờ xác minh | Đặt lại mật khẩu qua email | Mật khẩu đổi, vẫn chờ xác minh. E4-01 đã hỗ trợ cấp link và kiểm thử trường hợp này |
 | Hoạt động | Đăng nhập đúng, không bị khóa | Cấp một phiên gồm access token và refresh token |
 | Hoạt động | Đổi hoặc đặt lại mật khẩu thành công | Mật khẩu mới có hiệu lực; mọi phiên cũ bị thu hồi; trạng thái xác minh email giữ nguyên |
 | Hoạt động | Sai mật khẩu 5 lần | Khóa đăng nhập 15 phút; tài khoản vẫn hoạt động |
