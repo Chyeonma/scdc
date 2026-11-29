@@ -76,6 +76,7 @@ function browser(initialSession = expiredSession) {
       }
     };
     const window = {
+      atob: value => Buffer.from(value, 'base64').toString('binary'),
       navigator: supportLocks ? {
         locks: {
           request(name, callback) {
@@ -419,4 +420,127 @@ test('accepted Community policy exposes its status reference and never returns s
     method: 'PUT', retry: false, actorMembershipId: 'actor-membership', body: {},
   }), error => error.status === 202 && error.problem.statusUrl === '/api/v1/servers/server/access-operations/policy');
   assert.equal(count, 1);
+});
+
+test('confirmed anonymous password reset clears the current session without sending its bearer or replaying', async () => {
+  let calls = 0;
+  const tab = await browser(rotatedSession).openTab(async (url, options) => {
+    calls++; assert.equal(url, '/api/v1/auth/reset-password');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.deepEqual(JSON.parse(options.body), { token: 'reset-test-token', newPassword: 'new-password' });
+    return response(204);
+  });
+  await tab.resetPassword('reset-test-token', 'new-password');
+  assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot(), null);
+});
+
+for (const status of [202, 503, 200]) {
+  test(`reset response ${status} cannot confirm completion or clear the session`, async () => {
+    let calls = 0;
+    const tab = await browser(rotatedSession).openTab(async () => { calls++; return response(status, { phase: status === 202 ? 'fencing' : undefined }); });
+    await assert.rejects(tab.resetPassword('test-token', 'new-password'), error => error.status === status);
+    assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+  });
+}
+
+test('late reset completion preserves a new login, including a login of the same account', async () => {
+  for (const id of ['user-1', 'user-2']) {
+    const pending = deferred(), started = deferred();
+    const tab = await browser(rotatedSession).openTab(async () => { started.resolve(); return pending.promise; });
+    const reset = tab.resetPassword('test-token', 'new-password');
+    await started.promise;
+    tab.emitSession({ ...rotatedSession, accessToken: 'new-login', refreshToken: 'new-login', user: { id } });
+    pending.resolve(response(204)); await reset;
+    assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'new-login');
+  }
+});
+
+test('reset completion also clears a refresh rotation of the same JWT session', async () => {
+  const access = 'e30.' + Buffer.from(JSON.stringify({ sub: 'user-1', sid: 'same-session' })).toString('base64url') + '.signature';
+  const initial = { ...rotatedSession, accessToken: access };
+  const pending = deferred(), started = deferred();
+  const tab = await browser(initial).openTab(async () => { started.resolve(); return pending.promise; });
+  const reset = tab.resetPassword('test-token', 'new-password'); await started.promise;
+  tab.emitSession({ ...initial, refreshToken: 'rotated-again' });
+  pending.resolve(response(204)); await reset;
+  assert.equal(tab.sessionStore.getSnapshot(), null);
+});
+
+test('profile edit keeps its displayed actor through preflight and never sends as a newer account', async () => {
+  const pending = deferred(), started = deferred(); let posts = 0;
+  const tab = await browser().openTab(async url => {
+    if (url.endsWith('/auth/refresh')) { started.resolve(); return pending.promise; }
+    posts++; return response(200, {});
+  });
+  const request = tab.updateMe({ displayName: 'Old actor draft' }, { actorId: 'user-1' });
+  const rejected = assert.rejects(request, error => error.problem?.errorCode === 'CLIENT_SESSION_CHANGED');
+  await started.promise;
+  tab.emitSession({ ...rotatedSession, refreshToken: 'other-login', user: { id: 'user-2' } });
+  pending.resolve(response(200, rotatedSession)); await rejected;
+  assert.equal(posts, 0);
+});
+
+test('profile response from the prior actor is discarded and a failed edit is not replayed', async () => {
+  const pending = deferred(), started = deferred(); let calls = 0;
+  const tab = await browser(rotatedSession).openTab(async () => { calls++; started.resolve(); return pending.promise; });
+  const request = tab.updateMe({ displayName: 'Draft' }, { actorId: 'user-1' });
+  const rejected = assert.rejects(request, error => error.problem?.errorCode === 'CLIENT_SESSION_CHANGED');
+  await started.promise;
+  tab.emitSession({ ...rotatedSession, refreshToken: 'another-login', user: { id: 'user-2' } });
+  pending.resolve(response(200, { id: 'user-1', displayName: 'Draft' })); await rejected;
+  assert.equal(calls, 1);
+  const denied = await browser(rotatedSession).openTab(async () => { calls++; return response(401, {}); });
+  await assert.rejects(denied.updateMe({ displayName: 'Draft' }, { actorId: 'user-1' }), error => error.status === 401);
+  assert.equal(calls, 2);
+});
+
+for (const method of ['password', 'logout-all']) {
+  for (const status of [400, 202, 503]) {
+    test(`${method} ${status} preserves the client session and does not replay`, async () => {
+      let calls = 0;
+      const tab = await browser(rotatedSession).openTab(async () => { calls++; return response(status, { phase: status === 202 ? 'fencing' : undefined }); });
+      const action = method === 'password' ? tab.changePassword('current', 'new-password') : tab.logoutAll();
+      await assert.rejects(action, error => error.status === status);
+      assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+    });
+  }
+  test(`${method} completion preserves a newer login of the same actor`, async () => {
+    const pending = deferred(), started = deferred();
+    const tab = await browser(rotatedSession).openTab(async () => { started.resolve(); return pending.promise; });
+    const action = method === 'password' ? tab.changePassword('current', 'new-password') : tab.logoutAll();
+    await started.promise;
+    tab.emitSession({ ...rotatedSession, accessToken: 'fresh-login', refreshToken: 'fresh-login' });
+    pending.resolve(response(204)); await action;
+    assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'fresh-login');
+  });
+}
+
+test('revoking only the actual JWT session clears the client, never a different displayed session', async () => {
+  const auth = sid => ({ ...rotatedSession, accessToken: 'e30.' + Buffer.from(JSON.stringify({ sub: 'user-1', sid })).toString('base64url') + '.signature' });
+  const tab = await browser(auth('current-session')).openTab(async () => response(204));
+  await tab.revokeSession('previous-session');
+  assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
+  await tab.revokeSession('current-session');
+  assert.equal(tab.sessionStore.getSnapshot(), null);
+});
+
+test('logout clears only its initial session even when the network fails or another tab logs in', async () => {
+  const pending = deferred(), started = deferred();
+  const tab = await browser(rotatedSession).openTab(async () => { started.resolve(); return pending.promise; });
+  const action = tab.logout(); await started.promise;
+  tab.emitSession({ ...rotatedSession, accessToken: 'fresh-login', refreshToken: 'fresh-login' });
+  pending.resolve(response(503, {})); await assert.rejects(action);
+  assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'fresh-login');
+  const failed = await browser(rotatedSession).openTab(async () => { throw new Error('offline'); });
+  await assert.rejects(failed.logout());
+  assert.equal(failed.sessionStore.getSnapshot(), null);
+});
+
+test('revocation status is restricted to operation UUIDs and does not refresh/replay a denied read', async () => {
+  let calls = 0;
+  const tab = await browser(rotatedSession).openTab(async () => { calls++; return response(401, {}); });
+  await assert.rejects(tab.getRevocationStatus('https://other.example/path'), error => error.status === 400);
+  assert.equal(calls, 0);
+  await assert.rejects(tab.getRevocationStatus('11111111-1111-4111-8111-111111111111'), error => error.status === 401);
+  assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
 });

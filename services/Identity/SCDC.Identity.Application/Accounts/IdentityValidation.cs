@@ -1,4 +1,3 @@
-using System.Net.Mail;
 using System.Text.RegularExpressions;
 using SCDC.BuildingBlocks.Application.Results;
 
@@ -9,15 +8,15 @@ internal static partial class IdentityValidation
     public static ValidationError? ValidateRegistration(RegisterUserCommand command)
     {
         var errors = new Dictionary<string, string[]>();
-        var username = command.Username.Trim();
-        var displayName = command.DisplayName.Trim();
+        var username = IdentityInput.Text(command.Username);
+        var displayName = IdentityInput.Text(command.DisplayName);
 
         if (!UsernamePattern().IsMatch(username))
         {
             errors["username"] = ["Username must contain 3-32 letters, numbers, underscores or dots."];
         }
 
-        if (displayName.Length is < 1 or > 64)
+        if (displayName.Length is < 1 or > 64 || !IdentityInput.IsText(displayName))
         {
             errors["displayName"] = ["Display name must contain 1-64 characters."];
         }
@@ -41,24 +40,24 @@ internal static partial class IdentityValidation
     public static ValidationError? ValidateProfile(UpdateProfileCommand command)
     {
         var errors = new Dictionary<string, string[]>();
-        var displayName = command.DisplayName.Trim();
+        var displayName = IdentityInput.Text(command.DisplayName);
 
-        if (displayName.Length is < 1 or > 64)
+        if (displayName.Length is < 1 or > 64 || !IdentityInput.IsText(displayName))
         {
             errors["displayName"] = ["Display name must contain 1-64 characters."];
         }
 
-        if (command.Bio?.Length > 500)
+        if (IdentityInput.OptionalText(command.Bio)?.Length > 500 || !IdentityInput.IsText(command.Bio))
         {
             errors["bio"] = ["Bio cannot exceed 500 characters."];
         }
 
-        if (string.IsNullOrWhiteSpace(command.Locale) || command.Locale.Length > 16)
+        if (IdentityInput.Text(command.Locale).Length is < 1 or > 16 || !IdentityInput.IsText(command.Locale))
         {
             errors["locale"] = ["Locale must contain 1-16 characters."];
         }
 
-        if (string.IsNullOrWhiteSpace(command.Timezone) || command.Timezone.Length > 64)
+        if (IdentityInput.Text(command.Timezone).Length is < 1 or > 64 || !IdentityInput.IsText(command.Timezone))
         {
             errors["timezone"] = ["Timezone must contain 1-64 characters."];
         }
@@ -66,22 +65,7 @@ internal static partial class IdentityValidation
         return CreateValidationError(errors, "Identity.ProfileInvalid", "Profile data is invalid.");
     }
 
-    public static bool IsValidEmail(string email)
-    {
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 254)
-        {
-            return false;
-        }
-
-        try
-        {
-            return new MailAddress(email.Trim()).Address.Equals(email.Trim(), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
+    public static bool IsValidEmail(string email) => IdentityInput.IsEmail(email);
 
     private static void AddPasswordErrors(
         IDictionary<string, string[]> errors,
@@ -90,12 +74,12 @@ internal static partial class IdentityValidation
     {
         var messages = new List<string>();
 
-        if (password.Length is < 8 or > 128)
+        if (password is null || password.Length is < 8 or > 128 || !IdentityInput.IsText(password))
         {
             messages.Add("Password must contain 8-128 characters.");
         }
 
-        if (!password.Any(char.IsLetter) || !password.Any(char.IsDigit))
+        if (password is null || !password.Any(char.IsLetter) || !password.Any(char.IsDigit))
         {
             messages.Add("Password must contain at least one letter and one number.");
         }

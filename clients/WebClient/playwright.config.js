@@ -55,7 +55,15 @@ const gateway = {
   use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
-const PROJECTS = [community, ...dm, gateway];
+const identity = {
+  name: 'identity',
+  testMatch: ['identity*.spec.js'],
+  timeout: 60_000,
+  outputDir: path.join(process.env.SCDC_GATEWAY_ARTIFACTS || path.join(root, 'artifacts/identity'), 'browser'),
+  use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
+};
+
+const PROJECTS = [community, ...dm, gateway, identity];
 
 // Đọc project được chọn từ dòng lệnh để kiểm tra môi trường và đặt file kết quả JSON.
 function selectedProjects(argv) {
@@ -84,13 +92,17 @@ if (selected[0] === 'community') {
   }
 }
 
-if (selected[0] === 'gateway' && !isListing) {
+if (['gateway', 'identity'].includes(selected[0]) && !isListing) {
   const url = process.env.SCDC_GATEWAY_URL;
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)
       || process.env.SCDC_GATEWAY_DATABASE !== 'scdc_gateway_test'
       || !/^scdc-gateway-[a-z0-9-]+$/.test(process.env.SCDC_GATEWAY_PROJECT || '')
       || !['docker', 'podman'].includes(process.env.SCDC_GATEWAY_ENGINE)) {
     throw new Error('Use scripts/test_gateway.py to run gateway checks on their dedicated local stack.');
+  }
+  if (selected[0] === 'identity' && (process.env.GATEWAY_IDENTITY_DEVELOPMENT_TOKENS !== 'false'
+      || !process.env.SCDC_IDENTITY_TEST_CONTAINER?.startsWith(process.env.SCDC_GATEWAY_PROJECT))) {
+    throw new Error('Identity checks require the isolated Identity database container and Development tokens disabled.');
   }
 }
 

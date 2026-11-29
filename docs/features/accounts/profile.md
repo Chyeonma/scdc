@@ -2,7 +2,7 @@
 
 Người dùng xem và sửa hồ sơ của mình: tên hiển thị, giới thiệu, ngôn ngữ, múi giờ. Người khác chỉ thấy ID, username và tên hiển thị.
 
-**Trạng thái:** API đọc/sửa hồ sơ đã có trong Identity hiện tại. Giao diện chưa cho sửa ngôn ngữ và chưa hiện email chỉ đọc; test lifecycle chưa đối chiếu đầy đủ giá trị sau lưu. [ACC-W03](../../project/tasks/step-4.md#acc-w03--hoàn-thiện-hồ-sơ-riêng-và-kiểm-chứng-thông-tin-công-khai) xử lý form, lưu/đọc lại và riêng tư; [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database) xử lý validation/UTF-16. Bảng MVP bên dưới giữ vai trò lịch sử.
+**Trạng thái:** API đọc/sửa hồ sơ đã có trong Identity hiện tại. [ACC-W03](../../records/verification/authentication/acc-w03-2026-11-29.md) đã hoàn thiện locale, username/email chỉ đọc, giữ draft lỗi và kiểm chứng lưu/đọc lại cùng riêng tư qua API thật; code chờ review/merge. [ACC-W03](../../project/tasks/step-4.md#acc-w03--hoàn-thiện-hồ-sơ-riêng-và-kiểm-chứng-thông-tin-công-khai) xử lý form, lưu/đọc lại và riêng tư; [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database) xử lý validation/UTF-16. Bảng MVP bên dưới giữ vai trò lịch sử.
 
 Identity sở hữu hồ sơ. Module khác chỉ nhận ID, username và tên hiển thị qua hợp đồng (Contracts). Tên hiển thị không dùng để đăng nhập hay làm khóa cuộc trò chuyện.
 
@@ -127,7 +127,7 @@ Kết quả phải ghi kèm commit và build.
 |---|---|---|---|---|
 | UC-ACC-07 | AC-ACC-03, 08, 11, 17; TC-ACC-05, 09, 15 | `GetAsync`, `UpdateProfileAsync`; `GET` và `PATCH /users/me`; `UserDirectory`; form hồ sơ | Đọc username, `emailVerified`; PATCH trả 200 | Chưa kiểm tra giá trị sau khi lưu, quyền riêng tư và giới hạn UTF-16. Giao diện chưa cho sửa ngôn ngữ, chưa hiện email chỉ đọc. Tìm người và thông tin lịch sử DM có [bằng chứng riêng](../../records/verification/messaging/README.md) |
 
-ACC-GAP-07 định nghĩa tại [đăng ký](registration-verification.md#status): cần dùng chung fixture UTF-16 cho đăng ký và hồ sơ.
+ACC-GAP-07 định nghĩa tại [đăng ký](registration-verification.md#status). [ACC-W05](../../records/verification/authentication/acc-w05-2026-11-29.md) bổ sung fixture dùng chung và migration UTF-16; chờ review/merge.
 
 ## Còn mở
 

@@ -14,6 +14,7 @@ internal sealed class RegistrationService(IRegistrationData data, IIdentityPassw
         RegisterUserCommand command,
         CancellationToken cancellationToken)
     {
+        command = command with { Username = IdentityInput.Text(command.Username), DisplayName = IdentityInput.Text(command.DisplayName), Email = IdentityInput.Email(command.Email) };
         var validationError = IdentityValidation.ValidateRegistration(command);
         if (validationError is not null)
         {

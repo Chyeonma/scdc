@@ -78,8 +78,8 @@ Overlay tắt token Development. Host ngoài Compose dùng
 `Modules:Identity:Email:AppPasswordFile`. Không đưa App Password vào repo,
 CLI argv hoặc log. [S3-04](../../docs/records/verification/authentication/s3-04-2026-11-29.md)
 đã kiểm chứng hai email Gmail thật, token dùng một lần và thu hồi phiên sau reset
-qua API trong môi trường phát triển cô lập. Giao diện mở link xác minh/đặt lại
-chưa được nối. [Hồ sơ tích hợp E4-01](../../docs/records/verification/authentication/e4-01-2026-11-26.md)
+qua API trong môi trường phát triển cô lập. Giao diện xác minh đã có [ACC-W01](../../docs/records/verification/authentication/acc-w01-2026-11-29.md);
+trang reset đã có [ACC-W02](../../docs/records/verification/authentication/acc-w02-2026-11-29.md). [Hồ sơ tích hợp E4-01](../../docs/records/verification/authentication/e4-01-2026-11-26.md)
 ghi các ca đồng thời, retry và restart với sender giả.
 
 ## Cấu hình container
