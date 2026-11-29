@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Text.Json;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
 using SCDC.Modules.Messaging.Domain;
 
 namespace SCDC.Modules.Messaging.Application;

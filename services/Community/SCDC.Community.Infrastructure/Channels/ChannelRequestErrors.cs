@@ -1,22 +1,11 @@
-using static SCDC.Modules.Community.Infrastructure.Channels.ChannelPersistence;
-using static SCDC.Modules.Community.Features.Channels.Application.ChannelRules;
-using System.Globalization;
-using SCDC.Modules.Community.Infrastructure.Access;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.BuildingBlocks.Application.Text;
-using SCDC.Modules.Community.Infrastructure.Outbox;
-using SCDC.Modules.Community.Infrastructure.Persistence;
-using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Features.Permissions.Application;
-using SCDC.Modules.Community.Features.Permissions.Infrastructure;
-using SCDC.Modules.Community.Infrastructure;
 using SCDC.Modules.Community.Infrastructure.Paging;
 
 namespace SCDC.Modules.Community.Infrastructure.Channels;
 
-using SCDC.Modules.Community.Features.Channels.Application;
 
 internal static class ChannelRequestErrors
 {

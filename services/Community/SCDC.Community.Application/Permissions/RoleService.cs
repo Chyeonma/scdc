@@ -37,9 +37,17 @@ internal sealed class RoleService(IRoleQueries queries, IRoleCreationTransaction
             throw PermissionFailure.Conflict("ROLE_LIMIT_REACHED", "A community may have at most 20 custom roles.");
         EnsureCapacity(transaction.ServerVersion, transaction.AccessVersion);
         var now = clock.GetUtcNow();
-        var role = new Role { Id = Guid.CreateVersion7(), ServerId = server, Name = normalized.Name!,
-            NameKey = UnicodeTextPolicy.NormalizeNameKey(normalized.Name!), IsDefault = false, IsSystem = false,
-            CreatedAt = now, UpdatedAt = now };
+        var role = new Role
+        {
+            Id = Guid.CreateVersion7(),
+            ServerId = server,
+            Name = normalized.Name!,
+            NameKey = UnicodeTextPolicy.NormalizeNameKey(normalized.Name!),
+            IsDefault = false,
+            IsSystem = false,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
         var fingerprint = fingerprints.Create(actor.UserId, server, normalized);
         await transaction.InsertAsync(role, normalized.Permissions!, command.ClientOperationId, fingerprint, ct);
         await transaction.AppendCreatedAsync(role.Id, ct);
@@ -51,8 +59,11 @@ internal sealed class RoleService(IRoleQueries queries, IRoleCreationTransaction
     public Task<Result<RoleView>> UpdateAsync(AccountActor actor, Guid server, Guid role, UpdateRoleCommand command, CancellationToken ct) => ExecuteAsync(async () =>
     {
         Version(command.ExpectedVersion);
-        var normalized = command with { Name = command.HasName ? Name(command.Name) : null,
-            Permissions = command.HasPermissions ? NormalizePermissions(command.Permissions) : null };
+        var normalized = command with
+        {
+            Name = command.HasName ? Name(command.Name) : null,
+            Permissions = command.HasPermissions ? NormalizePermissions(command.Permissions) : null
+        };
         return await changes.ExecuteAsync<RoleView>(actor, server, CommunityPolicyCommand.Create("role_update", role, normalized), ct);
     });
     public async Task<Result> DeleteAsync(AccountActor actor, Guid server, Guid role, string? expectedVersion, CancellationToken ct)

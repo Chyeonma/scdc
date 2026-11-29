@@ -48,8 +48,16 @@ public sealed class IdentityApplicationTests
     public async Task Verification_token_expired_is_rejected_without_consuming_it()
     {
         var h = new Harness(); var user = h.User();
-        h.Token = new() { Id = Guid.NewGuid(), User = user, UserId = user.Id, Purpose = AccountTokenPurpose.VerifyEmail,
-            TokenHash = "hash", TargetValue = user.Emails.Single().Email, ExpiresAt = h.Now.AddSeconds(-1) };
+        h.Token = new()
+        {
+            Id = Guid.NewGuid(),
+            User = user,
+            UserId = user.Id,
+            Purpose = AccountTokenPurpose.VerifyEmail,
+            TokenHash = "hash",
+            TargetValue = user.Emails.Single().Email,
+            ExpiresAt = h.Now.AddSeconds(-1)
+        };
         var result = await h.Registration.VerifyEmailAsync(new("opaque", Context), default);
         Assert.True(result.IsFailure); Assert.Null(h.Token.ConsumedAt);
         Assert.Equal(0, h.Commits); Assert.Equal(1, h.Disposals); Assert.Empty(h.Audit);
@@ -69,8 +77,16 @@ public sealed class IdentityApplicationTests
     {
         var h = new Harness(); var user = h.User(); var session = new AuthSession { Id = Guid.NewGuid(), User = user, UserId = user.Id };
         user.Sessions.Add(session);
-        h.Token = new() { Id = Guid.NewGuid(), User = user, UserId = user.Id, Purpose = AccountTokenPurpose.ResetPassword,
-            TokenHash = "hash", TargetValue = user.Emails.Single().Email, ExpiresAt = h.Now.AddMinutes(5) };
+        h.Token = new()
+        {
+            Id = Guid.NewGuid(),
+            User = user,
+            UserId = user.Id,
+            Purpose = AccountTokenPurpose.ResetPassword,
+            TokenHash = "hash",
+            TargetValue = user.Emails.Single().Email,
+            ExpiresAt = h.Now.AddMinutes(5)
+        };
         h.Policy = new() { UserId = user.Id, Purpose = AccountTokenPurpose.ResetPassword, ActiveTokenId = h.Token.Id };
         var result = await h.Registration.ResetPasswordAsync(new("opaque", "NewPassword123", Context), default);
         Assert.True(result.IsSuccess);
@@ -119,8 +135,15 @@ public sealed class IdentityApplicationTests
         public IdentitySecurityChange? Change;
         public List<SecurityEvent> Audit { get; } = [];
         public Result SaveResult { get; init; } = Result.Success();
-        private IdentityApplicationPolicy Options => new() { SessionDays = 30, EmailVerificationTokenMinutes = 30,
-            PasswordResetTokenMinutes = 30, MaxFailedLoginAttempts = 5, LockoutMinutes = 15, AccountTokenCooldownSeconds = 60 };
+        private IdentityApplicationPolicy Options => new()
+        {
+            SessionDays = 30,
+            EmailVerificationTokenMinutes = 30,
+            PasswordResetTokenMinutes = 30,
+            MaxFailedLoginAttempts = 5,
+            LockoutMinutes = 15,
+            AccountTokenCooldownSeconds = 60
+        };
         public RegistrationService Registration => new(this, this, this, Options, new FixedTime(Now), this, this);
         public AuthenticationService Authentication => new(this, this, this, Options, new FixedTime(Now), this, this, this);
         public User User()

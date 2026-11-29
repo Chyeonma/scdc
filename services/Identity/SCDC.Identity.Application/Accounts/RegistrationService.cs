@@ -1,5 +1,4 @@
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
 
 namespace SCDC.Modules.Identity.Application;
@@ -238,9 +237,14 @@ internal sealed class RegistrationService(IRegistrationData data, IIdentityPassw
         var rawToken = tokenService.CreateOpaqueToken();
         var token = new AccountToken
         {
-            Id = Guid.CreateVersion7(), UserId = email.UserId, User = email.User,
-            Purpose = purpose, TokenHash = rawToken.Hash, TargetValue = email.Email,
-            CreatedByIp = IdentityData.ParseIp(context.IpAddress), CreatedAt = now,
+            Id = Guid.CreateVersion7(),
+            UserId = email.UserId,
+            User = email.User,
+            Purpose = purpose,
+            TokenHash = rawToken.Hash,
+            TargetValue = email.Email,
+            CreatedByIp = IdentityData.ParseIp(context.IpAddress),
+            CreatedAt = now,
             ExpiresAt = now.AddMinutes(purpose == AccountTokenPurpose.VerifyEmail
                 ? _options.EmailVerificationTokenMinutes : _options.PasswordResetTokenMinutes)
         };
@@ -302,7 +306,7 @@ internal sealed class RegistrationService(IRegistrationData data, IIdentityPassw
         var policy = await data.RequireResetPolicyAsync(accountToken.UserId, cancellationToken);
         policy.ActiveTokenId = null;
         var hash = passwordHasher.HashPassword(accountToken.User, command.NewPassword);
-        await revocations.AcceptAndCompleteAsync( accountToken.UserId,
+        await revocations.AcceptAndCompleteAsync(accountToken.UserId,
             new("password_reset", "password_reset_succeeded", accountToken.User.Sessions.Where(s => s.RevokedAt == null).Select(s => s.Id).ToArray(),
                 command.Context, PasswordHash: hash, ResetTokenId: accountToken.Id), transaction, cancellationToken);
         return Result.Success();

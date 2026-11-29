@@ -12,8 +12,14 @@ internal sealed class ChannelPersistence(TransactionalOutbox outbox)
     {
         await Write(scope, "UPDATE community.servers SET access_version=access_version+1 WHERE id=@server", ct, ("server", server));
         await outbox.AppendAsync(scope, "Community.AccessChanged.v1", "community.server", server, lease.ServerVersion + 1,
-            new { serverId = server, channelId = channel, accessVersion = (lease.AccessVersion + 1).ToString(CultureInfo.InvariantCulture),
-                channelAccessVersion = channelAccess.ToString(CultureInfo.InvariantCulture), cause }, ct);
+            new
+            {
+                serverId = server,
+                channelId = channel,
+                accessVersion = (lease.AccessVersion + 1).ToString(CultureInfo.InvariantCulture),
+                channelAccessVersion = channelAccess.ToString(CultureInfo.InvariantCulture),
+                cause
+            }, ct);
     }
     internal static void Capacity(ManagementLease lease, int version = 1, int access = 1)
     {

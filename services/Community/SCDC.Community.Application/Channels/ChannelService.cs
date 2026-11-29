@@ -50,8 +50,11 @@ internal sealed class ChannelService(IChannelQueries queries, IChannelUpdateTran
     public Task<Result<ChannelAccess>> ReplaceAccessAsync(AccountActor actor, Guid server, Guid channel, ReplaceChannelAccessCommand command, CancellationToken ct) => ExecuteAsync(async () =>
     {
         Version(command.ExpectedAccessVersion, "expectedAccessVersion");
-        var normalized = command with { RoleOverrides = command.RoleOverrides?.OrderBy(r => r?.RoleId).ToArray(),
-            MemberOverrides = command.MemberOverrides?.OrderBy(m => m?.UserId).ToArray() };
+        var normalized = command with
+        {
+            RoleOverrides = command.RoleOverrides?.OrderBy(r => r?.RoleId).ToArray(),
+            MemberOverrides = command.MemberOverrides?.OrderBy(m => m?.UserId).ToArray()
+        };
         return await changes.ExecuteAsync<ChannelAccess>(actor, server, CommunityPolicyCommand.Create("channel_access", channel, normalized), ct);
     });
     private static async Task<Result<T>> ExecuteAsync<T>(Func<Task<T>> action)

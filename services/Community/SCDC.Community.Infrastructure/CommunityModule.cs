@@ -72,7 +72,7 @@ public static class CommunityModule
         services.AddSingleton<CommunityPolicyExecutionScopes>();
         services.AddSingleton<CommunityPolicyCoordinator>();
         services.AddSingleton<ICommunityPolicyChanges, CommunityPolicyChanges>();
-        services.AddSingleton<ICommunityChangeStatusReader>(p=>p.GetRequiredService<CommunityPolicyCoordinator>());
+        services.AddSingleton<ICommunityChangeStatusReader>(p => p.GetRequiredService<CommunityPolicyCoordinator>());
         if (runWorkers) services.AddHostedService<CommunityAccessWorker>();
         services.AddSingleton<ChannelProvisionCoordinator>();
         services.AddScoped<IChannelReadyPermitIssuer, ChannelReadyPermitIssuer>();

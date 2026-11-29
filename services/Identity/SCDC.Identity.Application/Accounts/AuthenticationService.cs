@@ -1,5 +1,4 @@
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
 using SCDC.Contracts.Identity;
 
@@ -157,7 +156,7 @@ internal sealed class AuthenticationService(IAuthenticationData data, IIdentityP
 
         if (currentToken.UsedAt is not null || currentToken.ReplacedByTokenId is not null)
         {
-            await revocations.AcceptAndCompleteAsync( session.UserId,
+            await revocations.AcceptAndCompleteAsync(session.UserId,
                 new("refresh_token_reuse", "refresh_token_reuse_detected", [session.Id], command.Context), transaction, cancellationToken);
             return Result.Failure<AuthResponse>(IdentityErrors.RefreshTokenReuse);
         }
@@ -225,7 +224,7 @@ internal sealed class AuthenticationService(IAuthenticationData data, IIdentityP
             return Result.Success();
         }
 
-        await revocations.AcceptAndCompleteAsync( token.Session.UserId,
+        await revocations.AcceptAndCompleteAsync(token.Session.UserId,
             new("user_logout", "logout", [token.SessionId], command.Context), transaction, cancellationToken);
         return Result.Success();
     }
@@ -237,7 +236,7 @@ internal sealed class AuthenticationService(IAuthenticationData data, IIdentityP
     {
         await using var transaction = await data.BeginAsync(userId, cancellationToken);
         var sessions = await data.LoadActiveSessionsAsync(userId, cancellationToken);
-        await revocations.AcceptAndCompleteAsync( userId,
+        await revocations.AcceptAndCompleteAsync(userId,
             new("user_logout_all", "logout_all", sessions.Select(s => s.Id).ToArray(), context), transaction, cancellationToken);
         return Result.Success();
     }
@@ -268,7 +267,7 @@ internal sealed class AuthenticationService(IAuthenticationData data, IIdentityP
 
         if (session.RevokedAt is null)
         {
-            await revocations.AcceptAndCompleteAsync( userId,
+            await revocations.AcceptAndCompleteAsync(userId,
                 new("user_revoked_session", "session_revoked", [session.Id], context), transaction, cancellationToken);
             return Result.Success();
         }

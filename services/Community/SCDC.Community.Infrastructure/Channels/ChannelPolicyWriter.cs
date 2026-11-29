@@ -1,26 +1,16 @@
 using static SCDC.Modules.Community.Infrastructure.Channels.ChannelPersistence;
 using static SCDC.Modules.Community.Features.Channels.Application.ChannelRules;
-using System.Globalization;
-using SCDC.Modules.Community.Infrastructure.Access;
-using Microsoft.Extensions.Logging;
-using Npgsql;
-using SCDC.BuildingBlocks.Application.Results;
-using SCDC.BuildingBlocks.Application.Text;
-using SCDC.Modules.Community.Infrastructure.Outbox;
-using SCDC.Modules.Community.Infrastructure.Persistence;
 using SCDC.Contracts.Identity;
+using SCDC.Modules.Community.Features.Channels.Application;
 using SCDC.Modules.Community.Features.Permissions.Application;
 using SCDC.Modules.Community.Features.Permissions.Infrastructure;
-using SCDC.Modules.Community.Infrastructure;
-using SCDC.Modules.Community.Infrastructure.Paging;
-
-using SCDC.Modules.Community.Features.Channels.Application;
+using SCDC.Modules.Community.Infrastructure.Persistence;
 
 namespace SCDC.Modules.Community.Infrastructure.Channels;
 
 internal sealed class ChannelPolicyWriter(CommunityChannelGuard guard, ChannelReader reader, ChannelPersistence writes)
 {
-    internal async Task<object?> ReplacePolicyAsync(RelationalWorkScope scope,AccountActor actor,Guid server,Guid channel,ReplaceChannelAccessCommand command,IdentityPermit permit,Guid? acceptedOperation,CancellationToken ct)
+    internal async Task<object?> ReplacePolicyAsync(RelationalWorkScope scope, AccountActor actor, Guid server, Guid channel, ReplaceChannelAccessCommand command, IdentityPermit permit, Guid? acceptedOperation, CancellationToken ct)
     {
         var expected = Version(command.ExpectedAccessVersion, "expectedAccessVersion");
         if (command.DefaultView is not ("allow" or "deny")) throw Invalid("defaultView", "Choose allow or deny.");
@@ -34,7 +24,7 @@ internal sealed class ChannelPolicyWriter(CommunityChannelGuard guard, ChannelRe
         await ValidateTargets(scope, server, roles, members, ct);
         var old = await reader.AccessAsync(scope, server, lease.Channel, ct);
         if (old.DefaultView == command.DefaultView && old.RoleOverrides.SequenceEqual(roles.OrderBy(r => r.RoleId)) && old.MemberOverrides.SequenceEqual(members.OrderBy(m => m.UserId)))
-        {  return old; }
+        { return old; }
         Capacity(lease.Server, lease.Channel.Version, lease.Channel.AccessVersion);
         await Write(scope, """
             DELETE FROM community.channel_role_overrides WHERE space_id=@channel;
@@ -49,7 +39,7 @@ internal sealed class ChannelPolicyWriter(CommunityChannelGuard guard, ChannelRe
         await writes.ChangedAsync(scope, server, channel, lease.Server, "channel_access_changed", expected + 1, ct);
         var state = await reader.StateAsync(scope, server, channel, false, ct) ?? throw new InvalidOperationException("Updated channel missing.");
         var result = await reader.AccessAsync(scope, server, state, ct);
-         return result;
+        return result;
     }
     private static async Task ValidateTargets(RelationalWorkScope scope, Guid server, IReadOnlyList<RoleOverride> roles, IReadOnlyList<MemberOverride> members, CancellationToken ct)
     {

@@ -13,13 +13,13 @@ internal sealed class CommunityPolicyMutations(RolePolicyWriter roles, ChannelPo
 {
     public Task<object?> ApplyAsync(RelationalWorkScope local, AccountActor actor, Guid server,
         CommunityPolicyCommand command, IdentityPermit permit, Guid? operation, CancellationToken ct) => command.Kind switch
-    {
-        "channel_access" => channels.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceChannelAccessCommand>(), permit, operation, ct),
-        "role_update" => roles.UpdatePolicyAsync(local, actor, server, command.ResourceId, command.Read<UpdateRoleCommand>(), permit, operation, ct),
-        "role_delete" => roles.DeletePolicyAsync(local, actor, server, command.ResourceId, command.Read<string>(), permit, operation, ct),
-        "member_roles" => roles.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceMemberRolesCommand>(), permit, operation, ct),
-        _ => throw new AccessCheckException("INVALID_POLICY_COMMAND")
-    };
+        {
+            "channel_access" => channels.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceChannelAccessCommand>(), permit, operation, ct),
+            "role_update" => roles.UpdatePolicyAsync(local, actor, server, command.ResourceId, command.Read<UpdateRoleCommand>(), permit, operation, ct),
+            "role_delete" => roles.DeletePolicyAsync(local, actor, server, command.ResourceId, command.Read<string>(), permit, operation, ct),
+            "member_roles" => roles.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceMemberRolesCommand>(), permit, operation, ct),
+            _ => throw new AccessCheckException("INVALID_POLICY_COMMAND")
+        };
 }
 
 // Resolve scoped adapters only at this lifetime boundary, outside orchestration.

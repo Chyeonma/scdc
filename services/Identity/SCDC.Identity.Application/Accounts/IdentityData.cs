@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
 
 namespace SCDC.Modules.Identity.Application;

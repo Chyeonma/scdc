@@ -45,9 +45,18 @@ internal sealed class CreateServerUseCase(IServerCreationAccess access, IServerC
         var fingerprint = fingerprints.Create(actor.UserId, input);
         var now = clock.GetUtcNow();
         var id = Guid.CreateVersion7();
-        var server = new Server { Id = id, OwnerUserId = actor.UserId, Name = input.Name,
-            SearchName = UnicodeTextPolicy.NormalizeNameKey(input.Name), Slug = id.ToString("N"), Description = input.Description,
-            Visibility = input.Visibility, CreatedAt = now, UpdatedAt = now };
+        var server = new Server
+        {
+            Id = id,
+            OwnerUserId = actor.UserId,
+            Name = input.Name,
+            SearchName = UnicodeTextPolicy.NormalizeNameKey(input.Name),
+            Slug = id.ToString("N"),
+            Description = input.Description,
+            Visibility = input.Visibility,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
         var owner = new Membership { ServerId = server.Id, UserId = actor.UserId, MembershipId = Guid.CreateVersion7(), JoinedAt = now };
         var everyone = new Role { Id = Guid.CreateVersion7(), ServerId = server.Id, CreatedAt = now, UpdatedAt = now };
         var operation = new ServerCreationOperation(actor.UserId, input.Operation, server.Id, 1,

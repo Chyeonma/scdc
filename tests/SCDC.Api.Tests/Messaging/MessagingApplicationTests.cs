@@ -105,10 +105,25 @@ public sealed class MessagingApplicationTests
         public MutateMessage Edit(string version) => new(Actor, Guid.NewGuid(), Guid.NewGuid(), Space.Id, Message!.Id, version, "new", false, DateTimeOffset.UtcNow.AddHours(1));
         public void PrepareReplay(SendTextMessage command)
         {
-            Message = new() { Id = Guid.NewGuid(), SpaceId = Space.Id, AuthorUserId = Actor,
-                ClientMessageId = command.ClientMessageId, ConversationSequence = 1, Content = command.Content };
-            Existing = new() { SpaceId = Space.Id, AuthorUserId = Actor, ClientMessageId = command.ClientMessageId,
-                MessageId = Message.Id, FingerprintVersion = 1, KeyId = "test", Fingerprint = [1] };
+            Message = new()
+            {
+                Id = Guid.NewGuid(),
+                SpaceId = Space.Id,
+                AuthorUserId = Actor,
+                ClientMessageId = command.ClientMessageId,
+                ConversationSequence = 1,
+                Content = command.Content
+            };
+            Existing = new()
+            {
+                SpaceId = Space.Id,
+                AuthorUserId = Actor,
+                ClientMessageId = command.ClientMessageId,
+                MessageId = Message.Id,
+                FingerprintVersion = 1,
+                KeyId = "test",
+                Fingerprint = [1]
+            };
         }
         public override Task<DirectConversation?> ReadPairAsync(Guid space, CancellationToken ct)
             => Task.FromResult<DirectConversation?>(new() { SpaceId = Space.Id, UserLowId = Actor, UserHighId = Peer });

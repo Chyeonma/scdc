@@ -52,32 +52,32 @@ internal sealed class MembershipJoinTransactions(RelationalWorkScopeFactory scop
         public MembershipJoinSnapshot Snapshot => snapshot;
         public Task<JoinedMembership> PersistAsync(Guid membershipId, DateTimeOffset now, CancellationToken ct) => RunAsync(async () =>
         {
-        var existing = Snapshot.Existing;
-        int serverVersion, accessVersion;
-        if (existing is not null)
-        {
-            if (!await ChannelAccessMaintenance.BumpAsync(scope, serverId, actor.UserId, false, ct))
-                throw new MembershipRequestFailure(Error.Conflict("VERSION_LIMIT_REACHED", "A channel access version limit has been reached."));
-            await using (var retire = scope.CreateCommand("""
+            var existing = Snapshot.Existing;
+            int serverVersion, accessVersion;
+            if (existing is not null)
+            {
+                if (!await ChannelAccessMaintenance.BumpAsync(scope, serverId, actor.UserId, false, ct))
+                    throw new MembershipRequestFailure(Error.Conflict("VERSION_LIMIT_REACHED", "A channel access version limit has been reached."));
+                await using (var retire = scope.CreateCommand("""
                 UPDATE community.access_scopes SET retired=true,version=version+1
                 WHERE server_id=@server AND user_id=@actor AND membership_id=@previous AND NOT retired
                 """))
-            {
-                retire.Parameters.AddWithValue("server", serverId);
-                retire.Parameters.AddWithValue("actor", actor.UserId);
-                retire.Parameters.AddWithValue("previous", existing.MembershipId);
-                await retire.ExecuteNonQueryAsync(ct);
-            }
-            // Remove grants/overrides of the departing epoch before changing it.
-            await using var clear = scope.CreateCommand("""
+                {
+                    retire.Parameters.AddWithValue("server", serverId);
+                    retire.Parameters.AddWithValue("actor", actor.UserId);
+                    retire.Parameters.AddWithValue("previous", existing.MembershipId);
+                    await retire.ExecuteNonQueryAsync(ct);
+                }
+                // Remove grants/overrides of the departing epoch before changing it.
+                await using var clear = scope.CreateCommand("""
                 DELETE FROM community.member_roles WHERE server_id=@id AND user_id=@actor;
                 DELETE FROM community.channel_user_overrides WHERE server_id=@id AND user_id=@actor;
                 """);
-            clear.Parameters.AddWithValue("id", serverId);
-            clear.Parameters.AddWithValue("actor", actor.UserId);
-            await clear.ExecuteNonQueryAsync(ct);
-        }
-        await using (var write = scope.CreateCommand(existing is null ? """
+                clear.Parameters.AddWithValue("id", serverId);
+                clear.Parameters.AddWithValue("actor", actor.UserId);
+                await clear.ExecuteNonQueryAsync(ct);
+            }
+            await using (var write = scope.CreateCommand(existing is null ? """
             INSERT INTO community.server_members(server_id,user_id,membership_id,joined_at)
             VALUES(@id,@actor,@membership,@now)
             """ : """
@@ -85,36 +85,42 @@ internal sealed class MembershipJoinTransactions(RelationalWorkScopeFactory scop
               joined_at=@now,left_at=NULL,nickname=NULL,timeout_until=NULL,invited_by_user_id=NULL
             WHERE server_id=@id AND user_id=@actor AND status=2 AND membership_id=@previous
             """))
-        {
-            write.Parameters.AddWithValue("id", serverId);
-            write.Parameters.AddWithValue("actor", actor.UserId);
-            write.Parameters.AddWithValue("membership", membershipId);
-            write.Parameters.AddWithValue("now", now);
-            if (existing is not null) write.Parameters.AddWithValue("previous", existing.MembershipId);
-            if (await write.ExecuteNonQueryAsync(ct) != 1)
-                throw new InvalidOperationException("Membership changed outside the server mutation lock.");
-        }
-        await CommunityScopeStore.EnsureAsync(scope, CommunityScopeStore.Membership(actor.UserId, serverId, membershipId), ct);
-        await using (var bump = scope.CreateCommand("""
+            {
+                write.Parameters.AddWithValue("id", serverId);
+                write.Parameters.AddWithValue("actor", actor.UserId);
+                write.Parameters.AddWithValue("membership", membershipId);
+                write.Parameters.AddWithValue("now", now);
+                if (existing is not null) write.Parameters.AddWithValue("previous", existing.MembershipId);
+                if (await write.ExecuteNonQueryAsync(ct) != 1)
+                    throw new InvalidOperationException("Membership changed outside the server mutation lock.");
+            }
+            await CommunityScopeStore.EnsureAsync(scope, CommunityScopeStore.Membership(actor.UserId, serverId, membershipId), ct);
+            await using (var bump = scope.CreateCommand("""
             UPDATE community.servers SET access_version=access_version+1 WHERE id=@id RETURNING version,access_version
             """))
-        {
-            bump.Parameters.AddWithValue("id", serverId);
-            await using var rows = await bump.ExecuteReaderAsync(ct);
-            if (!await rows.ReadAsync(ct)) throw new InvalidOperationException("Locked server was not found.");
-            serverVersion = rows.GetInt32(0);
-            accessVersion = rows.GetInt32(1);
-        }
-        var membership = await reader.MembershipAsync(scope, actor.UserId, serverId, ct)
-            ?? throw new InvalidOperationException("Joined membership was not found.");
+            {
+                bump.Parameters.AddWithValue("id", serverId);
+                await using var rows = await bump.ExecuteReaderAsync(ct);
+                if (!await rows.ReadAsync(ct)) throw new InvalidOperationException("Locked server was not found.");
+                serverVersion = rows.GetInt32(0);
+                accessVersion = rows.GetInt32(1);
+            }
+            var membership = await reader.MembershipAsync(scope, actor.UserId, serverId, ct)
+                ?? throw new InvalidOperationException("Joined membership was not found.");
 
             return new JoinedMembership(membership, serverVersion, accessVersion);
         }, logger);
         public Task AppendJoinedAsync(JoinedMembership joined, CancellationToken ct) => RunAsync(async () =>
         {
             await outbox.AppendAsync(scope, "Community.MembershipJoined.v1", "community.server", serverId, joined.ServerVersion,
-                new { serverId, userId = actor.UserId, membershipId = joined.Membership.MembershipId,
-                    membershipVersion = joined.Membership.Version, accessVersion = joined.AccessVersion.ToString(CultureInfo.InvariantCulture) }, ct);
+                new
+                {
+                    serverId,
+                    userId = actor.UserId,
+                    membershipId = joined.Membership.MembershipId,
+                    membershipVersion = joined.Membership.Version,
+                    accessVersion = joined.AccessVersion.ToString(CultureInfo.InvariantCulture)
+                }, ct);
             return true;
         }, logger);
         public Task CommitAsync(CancellationToken ct) => RunAsync(async () =>

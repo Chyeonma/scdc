@@ -57,9 +57,16 @@ internal sealed class ServerCreationTransactions(RelationalWorkScopeFactory scop
                 await using var db = new CommunityDbContext(options);
                 await db.Database.UseTransactionAsync(scope.Transaction, ct);
                 db.Add(server); db.Add(owner); db.Add(everyone);
-                db.Add(new CommunityOperation { ActorUserId = operation.ActorUserId, ClientOperationId = operation.ClientOperationId,
-                    FingerprintVersion = operation.FingerprintVersion, KeyId = operation.KeyId, Fingerprint = operation.Fingerprint,
-                    ResourceId = operation.ResourceId, CreatedAt = operation.CreatedAt });
+                db.Add(new CommunityOperation
+                {
+                    ActorUserId = operation.ActorUserId,
+                    ClientOperationId = operation.ClientOperationId,
+                    FingerprintVersion = operation.FingerprintVersion,
+                    KeyId = operation.KeyId,
+                    Fingerprint = operation.Fingerprint,
+                    ResourceId = operation.ResourceId,
+                    CreatedAt = operation.CreatedAt
+                });
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: "23505", ConstraintName: "pk_community_operations" })
                 { throw new ServerCreationRaceException(error); }

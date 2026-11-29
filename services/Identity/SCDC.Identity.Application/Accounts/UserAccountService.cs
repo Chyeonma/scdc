@@ -1,5 +1,4 @@
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
 
 namespace SCDC.Modules.Identity.Application;
@@ -80,7 +79,7 @@ internal sealed class UserAccountService(IUserAccountData data, IIdentityPasswor
         }
 
         var hash = passwordHasher.HashPassword(user, command.NewPassword);
-        await revocations.AcceptAndCompleteAsync( user.Id,
+        await revocations.AcceptAndCompleteAsync(user.Id,
             new("password_changed", "password_changed", user.Sessions.Where(s => s.RevokedAt == null).Select(s => s.Id).ToArray(),
                 command.Context, PasswordHash: hash, RequestSessionId: command.SessionId), transaction, cancellationToken);
         return Result.Success();

@@ -62,8 +62,11 @@ public sealed class CreateServerUseCaseTests
     public async Task Replay_uses_current_visibility_and_membership(bool publicView, string code)
     {
         var harness = new Harness(); var command = Command();
-        harness.Works.Enqueue(new Work(harness.Calls) { Existing = Receipt(command),
-            View = publicView ? new ServerSummary(Guid.NewGuid(), "Example", null, "public", "immediate", "1") : null });
+        harness.Works.Enqueue(new Work(harness.Calls)
+        {
+            Existing = Receipt(command),
+            View = publicView ? new ServerSummary(Guid.NewGuid(), "Example", null, "public", "immediate", "1") : null
+        });
         var result = await harness.UseCase.ExecuteAsync(Actor, command, default);
         Assert.Equal(code, result.Error.Code); Assert.DoesNotContain("commit", harness.Calls);
     }

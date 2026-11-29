@@ -2,7 +2,6 @@ using System.Globalization;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
 using SCDC.Contracts.Persistence;
-using SCDC.Modules.Messaging.Application;
 using SCDC.Modules.Messaging.Domain;
 
 namespace SCDC.Modules.Messaging.Application;
