@@ -22,6 +22,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Đầu ra: nối form quên mật khẩu hiện có và `/auth/reset#token=…` với API Identity theo [khôi phục mật khẩu](../../features/accounts/password-recovery.md#flows). Dùng cùng cơ chế đọc/xóa token URL của ACC-W01; có nhập/xác nhận mật khẩu, validation theo trường, đang gửi, thành công, link không dùng được và yêu cầu lại.
 - Xong khi: GET không reset; chỉ POST khi người dùng gửi mật khẩu hợp lệ; lỗi validation không làm mất token còn dùng được. Xử lý 202 đang fencing và lỗi mạng theo trạng thái thực, không báo hoàn tất hoặc tự phát lại mutation khi chưa rõ kết quả. Reset xong không tự xác minh hay đăng nhập; về đăng nhập, phiên cũ không được dùng lại, bao gồm phiên đang mở trên trang reset. Kiểm chứng tài khoản đã/chưa xác minh, link sai mục đích/hết hạn/dùng lại và hai loại token độc lập; AC-ACC-10, 14, 15, 19–21.
 - Phụ thuộc: ACC-W01 (cơ chế mở link), E4-01, S3-04; không chờ Media. API đặt lại và gửi Gmail đã có, công việc chính là nối và kiểm chứng luồng trình duyệt.
+- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-29; chờ review/merge.** Trang reset xử lý token, validation, phiên cũ và kết quả 202/không rõ; không tự POST lại hoặc xóa login mới từ response cũ. 23/23 browser Identity (12 ca reset), 96/96 unit frontend và build đạt. [Hồ sơ ACC-W02](../../records/verification/authentication/acc-w02-2026-11-29.md) ghi rõ API thật/fixture và ca lỗi mô phỏng; nghiệm thu tích hợp ở ACC-W09.
 
 ## ACC-W03 · Hoàn thiện hồ sơ riêng và kiểm chứng thông tin công khai
 - Nhãn: feat, UI/UX

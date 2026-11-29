@@ -9,18 +9,21 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [resendAvailableAt, setResendAvailableAt] = useState(0);
+  const [recoveryAvailableAt, setRecoveryAvailableAt] = useState(0);
   const [, tick] = useState(0);
   const busy = useRef(false);
   const remaining = Math.max(0, Math.ceil((resendAvailableAt - Date.now()) / 1000));
+  const recoveryRemaining = Math.max(0, Math.ceil((recoveryAvailableAt - Date.now()) / 1000));
 
   useEffect(() => {
-    if (!resendAvailableAt) return;
+    const until = Math.max(resendAvailableAt, recoveryAvailableAt);
+    if (!until) return;
     const timer = setInterval(() => {
       tick(value => value + 1);
-      if (Date.now() >= resendAvailableAt) clearInterval(timer);
+      if (Date.now() >= until) clearInterval(timer);
     }, 250);
     return () => clearInterval(timer);
-  }, [resendAvailableAt]);
+  }, [resendAvailableAt, recoveryAvailableAt]);
 
   function navigate(next) {
     if (busy.current) return;
@@ -61,9 +64,11 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
   }
 
   async function handleForgot(form) {
+    if (Date.now() < recoveryAvailableAt) return;
     const address = form.get('email').trim();
     await forgotPassword(address);
     setEmail(address);
+    setRecoveryAvailableAt(Date.now() + 60_000);
     setNotice('Yêu cầu đã được tiếp nhận. Nếu email đủ điều kiện, bạn sẽ nhận được liên kết đặt lại mật khẩu.');
   }
 
@@ -120,7 +125,9 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
       <label className="form-group"><span>EMAIL ĐÃ ĐĂNG KÝ</span>
         <input name="email" type="email" autoComplete="email" defaultValue={email} required autoFocus />
       </label>
-      <button className="btn btn--primary btn--full btn--lg" disabled={submitting}>{submitting ? 'Đang gửi yêu cầu...' : 'Gửi liên kết khôi phục'}</button>
+      <button className="btn btn--primary btn--full btn--lg" disabled={submitting || recoveryRemaining > 0}>
+        {submitting ? 'Đang gửi yêu cầu...' : recoveryRemaining > 0 ? `Yêu cầu lại sau ${recoveryRemaining} giây` : 'Gửi liên kết khôi phục'}
+      </button>
     </form>}
     {mode === 'pending' && <form className="auth-form" onSubmit={e => submit(e, handleResend)}>
       <p className="auth-desc">Mở liên kết trong email để xác minh. Nếu chưa nhận được thư, kiểm tra thư rác hoặc yêu cầu gửi lại.</p>

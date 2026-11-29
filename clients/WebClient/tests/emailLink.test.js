@@ -40,3 +40,9 @@ test('unrelated application hash routes are preserved', () => {
   assert.equal(readEmailLink(b), null);
   assert.equal(b.location.hash, '#community/server/channels');
 });
+
+test('reset links use the same fragment lifecycle without crossing purposes', () => {
+  const b = browser(`/auth/reset#token=${token}`);
+  assert.deepEqual(readEmailLink(b), { kind: 'reset', token });
+  assert.equal(b.location.href, 'https://scdc.example/auth/reset');
+});

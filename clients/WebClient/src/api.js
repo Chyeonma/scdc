@@ -58,6 +58,21 @@ export const sessionStore = {
   clear: () => emitSession(null),
 };
 
+// Compare session identity, not just actor: a late security response must not
+// erase a newer login, including a newer login for the same account.
+export function clearSessionIfCurrent(previous) {
+  syncStoredSession();
+  let matches = session === previous || Boolean(session && previous && session.refreshToken === previous.refreshToken);
+  if (!matches && session?.user?.id === previous?.user?.id && session && previous) {
+    try {
+      const claims = value => JSON.parse(window.atob(value.accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
+      const before = claims(previous), current = claims(session);
+      matches = Boolean(before.sid && before.sid === current.sid && before.sub === current.sub);
+    } catch { /* Opaque test/legacy tokens require an exact refresh token match. */ }
+  }
+  if (matches) emitSession(null);
+}
+
 export class ApiError extends Error {
   constructor(message, status, problem = null) {
     super(message);
@@ -170,6 +185,7 @@ export async function api(path, options = {}) {
     retry = true,
     signal,
     expectedActorId,
+    expectedStatus,
     actorMembershipId,
     actorId = expectedActorId,
   } = options;
@@ -218,6 +234,14 @@ export async function api(path, options = {}) {
     throw error;
   }
 
+  if (expectedStatus !== undefined && response.status !== expectedStatus) {
+    let problem = null;
+    try { problem = await response.json(); } catch { /* No usable status body. */ }
+    checkActor();
+    throw new ApiError(response.status === 202 ? 'Yêu cầu đang xử lý. Chưa xác nhận hoàn tất.'
+      : 'Chưa xác định được kết quả yêu cầu.', response.status, problem);
+  }
+
   if (response.status === 204) {
     return null;
   }
@@ -254,6 +278,7 @@ export async function verifyEmail(token) {
     method: 'POST',
     body: { token },
     auth: false,
+    expectedStatus: 204,
   });
 }
 
@@ -270,11 +295,17 @@ export async function resendVerification(email) {
 }
 
 export async function resetPassword(token, newPassword) {
-  return api('/auth/reset-password', {
+  syncStoredSession();
+  const previous = session;
+  const result = await api('/auth/reset-password', {
     method: 'POST',
     body: { token, newPassword },
     auth: false,
+    retry: false,
+    expectedStatus: 204,
   });
+  clearSessionIfCurrent(previous);
+  return result;
 }
 
 export async function changePassword(currentPassword, newPassword) {

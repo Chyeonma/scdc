@@ -10,6 +10,7 @@ import { CreateServerModal } from './components/CreateServerModal.jsx';
 import { CreateDmModal } from './components/CreateDmModal.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { EmailVerificationScreen } from './components/EmailVerificationScreen.jsx';
+import { PasswordResetScreen } from './components/PasswordResetScreen.jsx';
 import { readEmailLink, leaveEmailLink } from './auth/emailLink.js';
 import { DmChat } from './components/DmChat.jsx';
 import { useConversationInbox } from './useConversationInbox.js';
@@ -49,7 +50,8 @@ export default function App() {
       window.removeEventListener('popstate', navigate);
     };
   }, []);
-  if (emailLink) return <EmailVerificationScreen key={linkRevision} link={emailLink} onLeave={(entry) => {
+  const LinkScreen = emailLink?.kind === 'reset' ? PasswordResetScreen : EmailVerificationScreen;
+  if (emailLink) return <LinkScreen key={linkRevision} link={emailLink} onLeave={(entry) => {
     if (activeEmailLink.current !== emailLink) return;
     leaveEmailLink(window, emailLink);
     activeEmailLink.current = null;
