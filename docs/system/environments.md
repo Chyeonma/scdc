@@ -4,7 +4,7 @@ Trang này mô tả các môi trường chạy SCDC: môi trường phát triể
 
 Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/development.md); thao tác phát hành xem [vận hành](../guides/operations.md).
 
-**Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Messaging dùng `scdc_messaging`, giữ nguồn cũ `scdc_chat/messaging` với tài khoản nguồn `NOLOGIN`; PR #64 chờ review/merge. Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).
+**Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Messaging dùng `scdc_messaging`, giữ nguồn cũ `scdc_chat/messaging` với tài khoản nguồn `NOLOGIN`; PR #64 đã merge vào main. Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).
 
 ## Môi trường phát triển hiện tại
 

@@ -60,7 +60,7 @@ Thứ tự triển khai hiện tại: Identity → Community → Messaging; Medi
 - Đầu ra: host Messaging riêng gồm API, Chat Hub và outbox worker (D12, D13); dùng Identity và Community qua mạng.
 - Xong khi: DM, realtime, kết nối lại chạy qua gateway; test DM và Playwright `dm-mvp` qua.
 - Phụ thuộc: S3-01, S3-02.
-- Kết quả: **Đã kiểm chứng và chạy dev; chờ review/merge — 2026-11-29**. Host Messaging riêng, Hub/worker ở Api, Application điều phối nhóm/DM và giao payload; bỏ project BuildingBlocks legacy. CI backend 506/506 và browser cô lập 85 ca đạt; SignalR qua gateway dev, kết nối lại và bắt kịp tin bỏ lỡ đã đạt sau cutover. [PR #64](https://github.com/Chyeonma/scdc/pull/64), [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
+- Kết quả: **Hoàn tất, đã vào main và chạy dev — 2026-11-29**. Host Messaging riêng, Hub/worker ở Api, Application điều phối nhóm/DM và giao payload; bỏ project BuildingBlocks legacy. CI backend 506/506 và browser cô lập 85 ca đạt; SignalR qua gateway dev, kết nối lại và bắt kịp tin bỏ lỡ đã đạt sau cutover. [PR #64](https://github.com/Chyeonma/scdc/pull/64), [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
 
 ## S3-08 · 3c: Database Messaging riêng và chuyển dữ liệu
 - Nhãn: refactor
@@ -68,7 +68,7 @@ Thứ tự triển khai hiện tại: Identity → Community → Messaging; Medi
 - Đầu ra: database Messaging trên instance chung (D02, D03); script chuyển schema `messaging` và outbox; chạy thử nhiều lần trên bản sao.
 - Xong khi: đối chiếu tự động số dòng, sequence, version khớp; lịch sử DM cũ đọc được.
 - Phụ thuộc: S3-07.
-- Kết quả: **Đã chuyển database dev và kiểm chứng; chờ review/merge — 2026-11-29**. Sau hai lần diễn tập trên bản sao, transfer dev giữ toàn bộ manifest 20 bảng/262 dòng và 1 sequence. Runtime dùng `scdc_messaging`/`scdc_messaging_service`, nguồn `scdc_chat/messaging` giữ dữ liệu, role `scdc_messaging` khóa `NOLOGIN`. JWT/cursor/khóa cũ, receipt, reply/like và gửi/nhận tin mới đạt; đã có ghi mới ở đích nên giữ nguồn khóa và sửa tiếp trên đích. [PR #64](https://github.com/Chyeonma/scdc/pull/64), [runbook](../../../database/postgres/messaging/README.md), [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
+- Kết quả: **Hoàn tất, đã vào main và chuyển database dev — 2026-11-29**. Sau hai lần diễn tập trên bản sao, transfer dev giữ toàn bộ manifest 20 bảng/262 dòng và 1 sequence. Runtime dùng `scdc_messaging`/`scdc_messaging_service`, nguồn `scdc_chat/messaging` giữ dữ liệu, role `scdc_messaging` khóa `NOLOGIN`. JWT/cursor/khóa cũ, receipt, reply/like và gửi/nhận tin mới đạt; đã có ghi mới ở đích nên giữ nguồn khóa và sửa tiếp trên đích. [PR #64](https://github.com/Chyeonma/scdc/pull/64), [runbook](../../../database/postgres/messaging/README.md), [hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md).
 
 ## S3-09 · 3c: Tạo phòng giữa Community và Messaging qua mạng
 - Nhãn: tech

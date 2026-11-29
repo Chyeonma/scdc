@@ -2,7 +2,7 @@
 
 Trang này mô tả kiến trúc hiện tại sau các lần tách Identity, Community và Messaging, ranh giới dữ liệu, và kiến trúc mục tiêu v1. Người mới đọc nên bắt đầu từ [hiện trạng](#current), sau đó xem [mục tiêu v1](#summary). Bản chụp modular monolith thuộc [MVP](../releases/mvp.md).
 
-**Trạng thái nhánh S3-07/S3-08 — 2026-11-29:** ba host độc lập Identity, Community, Messaging và ba database riêng đã chạy trên dev. Messaging đã chuyển 20 bảng/262 dòng sang `scdc_messaging`, giữ JWT/cursor/khóa và dữ liệu cũ; runtime nguồn `scdc_messaging` giữ `NOLOGIN`. [PR #64](https://github.com/Chyeonma/scdc/pull/64) còn chờ review/merge. Media chưa tích hợp vào `main`; S3-04 và nghiệm thu bốn service vẫn riêng. [Hồ sơ lần này](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi diễn tập, CI và kiểm chứng dev. Sơ đồ dưới mô tả cấu hình đang chạy.
+**Trạng thái sau S3-07/S3-08 — 2026-11-29:** ba host độc lập Identity, Community, Messaging và ba database riêng đã chạy trên dev. Messaging đã chuyển 20 bảng/262 dòng sang `scdc_messaging`, giữ JWT/cursor/khóa và dữ liệu cũ; runtime nguồn `scdc_messaging` giữ `NOLOGIN`. [PR #64](https://github.com/Chyeonma/scdc/pull/64) đã merge vào main. Media chưa tích hợp vào `main`; S3-04 và nghiệm thu bốn service vẫn riêng. [Hồ sơ lần này](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi diễn tập, CI và kiểm chứng dev. Sơ đồ dưới mô tả cấu hình đang chạy.
 
 <a id="ownership"></a>
 
@@ -42,7 +42,7 @@ flowchart LR
 
 - Nginx phục vụ WebClient, định tuyến auth/users tới Identity, `/api/v1/servers` tới Community, DM và `/hubs/chat` tới `SCDC.Messaging.Api`. Mỗi host có đường health và Swagger riêng.
 - Identity dùng `scdc_identity` trên instance PostgreSQL riêng. Community dùng `scdc_community`; Messaging dùng `scdc_messaging` trên cùng instance PostgreSQL còn lại. Runtime có credential riêng; nguồn của từng owner sau cutover giữ dữ liệu và login `NOLOGIN`.
-- Community và Messaging đã phối hợp qua mạng. Mỗi owner giữ transaction, journal và outbox của mình. Messaging đã có host/database riêng trên dev; S3-07/S3-08 còn chờ review/merge PR; Media còn thuộc S1-07/S3-05/S3-06.
+- Community và Messaging đã phối hợp qua mạng. Mỗi owner giữ transaction, journal và outbox của mình. Messaging đã có host/database riêng trên dev; S3-07/S3-08 đã vào main; Media còn thuộc S1-07/S3-05/S3-06.
 - Identity công bố phiên vào Redis; các consumer chỉ kiểm JWT bằng public key và đọc Redis. Permit/lookup và fence hai chiều đi qua gRPC HTTP/2 với mTLS, deadline hai giây và peer/owner allowlist. Telemetry đi qua Collector tới OpenObserve.
 - Worker email đã tích hợp trong Identity ở [E4-01](../records/verification/authentication/e4-01-2026-11-26.md). Compose mặc định chưa bật Gmail thật; UI mở link và kiểm chứng gửi thư vẫn còn việc riêng.
 - Identity, Community và Messaging đã có Application thực thi ca sử dụng và các project Domain/Application độc lập framework. Adapter SQL, transaction và transport nằm ở Infrastructure; [chi tiết](backend.md#application-use-cases).

@@ -354,9 +354,9 @@ Schema và seed có cả bảng cho tính năng chưa làm. Dữ liệu thử ch
 
 ## 5. Quy ước code và Git
 
-- Nghiệp vụ đặt tại `services/Modules/<Module>`; hợp đồng liên module nằm trong `SCDC.Contracts`.
+- Nghiệp vụ đặt tại `services/<TênService>/` trong các project Api, Application, Domain và Infrastructure; hợp đồng giữa service nằm trong `SCDC.Contracts` và các project `.Grpc`.
 - Mỗi module sở hữu dữ liệu riêng. Không tham chiếu implementation hoặc truy vấn trực tiếp dữ liệu module khác.
-- Lỗi nghiệp vụ trả `Result` / `Result<T>` tại `SCDC.BuildingBlocks`; dùng `Success` hoặc `Failure`, không ném exception cho lỗi dự kiến.
+- Lỗi nghiệp vụ trả `Result` / `Result<T>` tại `SCDC.Shared.Core` (giữ namespace cũ `SCDC.BuildingBlocks.Application.Results`); dùng `Success` hoặc `Failure`, không ném exception cho lỗi dự kiến.
 - Controllers ánh xạ lỗi theo [hợp đồng lỗi chung](../system/api-conventions.md#contracts). JSON lỗi phải khớp schema và hành vi frontend.
 - Tên nhánh: `feat/<module>-<gói>`, `fix/<tên-lỗi>`; nhánh ổn định là `main`. Mỗi nhánh một gói có đầu ra kiểm tra được (code, migration, test, tài liệu). Tài liệu độc lập có thể commit thẳng lên `main`.
 - Commit: `<loại>(<phạm vi>): <mô tả>`, dùng `feat`, `fix`, `refactor`, `perf`, `test`, `docs`.

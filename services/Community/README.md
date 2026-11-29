@@ -1,6 +1,6 @@
 # Community service
 
-Community có bốn project ứng dụng và project hợp đồng gRPC riêng. Host riêng có chế độ chuẩn bị mặc định và chế độ tích hợp Identity/Messaging qua gRPC/mTLS. Dev đã chuyển Community sang host/database riêng qua [bước 3](../../docs/records/verification/architecture/s3-10-phase-3-2026-11-26.md). Code bước 1–3 đã vào main qua PR #50 và PR #52; Messaging tiếp tục ở API cũ.
+Community có bốn project ứng dụng và project hợp đồng gRPC riêng. Host riêng có chế độ chuẩn bị mặc định và chế độ tích hợp Identity/Messaging qua gRPC/mTLS. Dev đã chuyển Community sang host/database riêng qua [bước 3](../../docs/records/verification/architecture/s3-10-phase-3-2026-11-26.md). Code bước 1–3 đã vào main qua PR #50 và PR #52; Messaging cũng đã chạy host/database riêng trên dev theo [S3-07/S3-08](../../docs/records/verification/architecture/s3-07-s3-08-2026-11-29.md), đã vào main qua PR #64.
 
 | Project | Vai trò |
 |---|---|
@@ -12,7 +12,7 @@ Community có bốn project ứng dụng và project hợp đồng gRPC riêng. 
 
 Domain/Application/Infrastructure giữ namespace cũ để tương thích. API, controller, lỗi, xác thực, telemetry và receiver dùng namespace `SCDC.Community.Api.*` và source của chính Community. Không có liên kết source tới `SCDC.Api`, không tham chiếu BuildingBlocks hoặc implementation Identity/Messaging. Chiều ngược lại cũng đã bỏ: host Messaging không tham chiếu implementation Community hoặc biên dịch controller Community.
 
-Infrastructure Community sở hữu connection/pool, transaction, outbox, ghi fence, Redis reader và client gRPC. Bộ ghi dữ liệu chỉ dùng schema `community`. Core, Contracts và các project `.Grpc` là dependency công khai; Protobuf và text policy tiếp tục ở `docs/` theo D44–D47. [Phân loại BuildingBlocks](../SCDC.BuildingBlocks/README.md) ghi phần theo owner và phần legacy Messaging còn lại.
+Infrastructure Community sở hữu connection/pool, transaction, outbox, ghi fence, Redis reader và client gRPC. Bộ ghi dữ liệu chỉ dùng schema `community`. Core, Contracts và các project `.Grpc` là dependency công khai; Protobuf và text policy tiếp tục ở `docs/` theo D44–D47. [Phân loại BuildingBlocks](../../docs/system/backend.md#building-blocks-classification) ghi nơi sở hữu hiện tại; project và thư mục legacy đã bỏ.
 
 ## Ca sử dụng
 
@@ -65,7 +65,7 @@ docker compose -f ops/compose/compose.community-preview.yaml --profile community
 | Host | Cấu hình cho stack tích hợp |
 |---|---|
 | Community | `CommunityHost__Integrated=true`; `ConnectionStrings__Community`; `Modules__Community__KeyRingPath` và HMAC keyring bền; endpoint Identity/Messaging HTTPS; TLS peer `community-service`, nhận `identity-service` và `chat-service` |
-| Messaging trong `SCDC.Api` | Chỉ chứa Messaging; cấu hình cũ `Hosting__CommunityEnabled=false` còn được chấp nhận, `true` bị từ chối. Dùng `ConnectionStrings__Messaging`, endpoint Identity HTTPS; peer `chat-service`, nhận `identity-service` và `community-service` |
+| Messaging trong `SCDC.Messaging.Api` | Chỉ chứa Messaging; cấu hình cũ `Hosting__CommunityEnabled=false` còn được chấp nhận, `true` bị từ chối. Dùng `ConnectionStrings__Messaging`, endpoint Identity HTTPS; peer `chat-service`, nhận `identity-service` và `community-service` |
 | Identity | `ConnectionStrings__Identity`; TLS peer `identity-service`, nhận `chat-service` và `community-service`; callback fence Community trỏ host Community, callback Messaging trỏ Messaging.Api |
 
 Mỗi host cấu hình `InternalRpc__CertificatePath`, `InternalRpc__PrivateKeyPath`, `InternalRpc__CaPath`, `InternalRpc__AllowedPeers__0`/`__1`. HTTP mặc định cổng 8080, RPC HTTP/2 với mTLS cổng 8443. Endpoint gọi ra đặt bằng `InternalRpc__Identity__Endpoint`, `InternalRpc__Messaging__Endpoint`, `InternalRpc__Community__Endpoint` trên host tương ứng.

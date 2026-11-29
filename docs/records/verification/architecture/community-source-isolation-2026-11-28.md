@@ -21,7 +21,7 @@ nhỏ. Adapter cần framework nằm tại owner. Một số adapter giao thức
 SQL, model lưu trữ, transaction và quyền nghiệp vụ không chuyển vào Core.
 Namespace `SCDC.BuildingBlocks.Application.*` còn trên các kiểu thuần .NET
 trong assembly Core, không phải reference tới project BuildingBlocks.
-[Bảng phân loại từng file](../../../../services/SCDC.BuildingBlocks/README.md)
+[Bảng phân loại mã hiện tại](../../../system/backend.md#building-blocks-classification)
 ghi phần legacy Messaging và hướng chuyển tiếp.
 
 README, kiến trúc, backend, database, môi trường, hướng dẫn và trang tính năng
