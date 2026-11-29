@@ -1,29 +1,15 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Hosting;
-using Npgsql;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
-using SCDC.Modules.Identity.Infrastructure.Persistence;
-using SCDC.Modules.Identity.Infrastructure.Email;
-using SCDC.Modules.Identity.Infrastructure.Security;
 
-namespace SCDC.Modules.Identity.Infrastructure.Services;
+namespace SCDC.Modules.Identity.Application;
 
-internal sealed class RegistrationService(
-    IdentityDbContext dbContext,
-    IPasswordHasher<User> passwordHasher,
-    ITokenService tokenService,
-    IOptions<IdentityOptions> options,
-    TimeProvider timeProvider,
-    AccountEmailQueue emailQueue,
-    IHostEnvironment environment,
-    IdentityRevocations revocations) : IRegistrationService
+internal sealed class RegistrationService(IRegistrationData data, IIdentityPasswordHasher passwordHasher,
+    ITokenService tokenService, IdentityApplicationPolicy options, TimeProvider timeProvider,
+    IAccountEmailQueue emailQueue, IIdentitySecurityChanges revocations) : IRegistrationService
 {
     private const string PasswordAlgorithm = "aspnetcore-identity-v3";
-    private readonly IdentityOptions _options = options.Value;
+    private readonly IdentityApplicationPolicy _options = options;
 
     public async Task<Result<RegistrationResponse>> RegisterAsync(
         RegisterUserCommand command,
@@ -40,16 +26,12 @@ internal sealed class RegistrationService(
         var email = command.Email.Trim();
         var normalizedEmail = email.ToLowerInvariant();
 
-        if (await dbContext.Users.AnyAsync(
-                user => user.NormalizedUsername == normalizedUsername,
-                cancellationToken))
+        if (await data.UsernameExistsAsync(normalizedUsername, cancellationToken))
         {
             return Result.Failure<RegistrationResponse>(IdentityErrors.UsernameTaken);
         }
 
-        if (await dbContext.UserEmails.AnyAsync(
-                item => item.NormalizedEmail == normalizedEmail,
-                cancellationToken))
+        if (await data.EmailExistsAsync(normalizedEmail, cancellationToken))
         {
             return Result.Failure<RegistrationResponse>(IdentityErrors.EmailTaken);
         }
@@ -117,14 +99,14 @@ internal sealed class RegistrationService(
         };
         user.AccountTokens.Add(accountToken);
 
-        dbContext.Users.Add(user);
-        dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(
+        data.Add(user);
+        data.Add(IdentityData.SecurityEvent(
             user.Id,
             "registration_succeeded",
             command.Context,
             now,
             new { email_verified = false }));
-        dbContext.AccountTokenPolicies.Add(new AccountTokenPolicy
+        data.Add(new AccountTokenPolicy
         {
             UserId = user.Id,
             Purpose = AccountTokenPurpose.VerifyEmail,
@@ -133,17 +115,10 @@ internal sealed class RegistrationService(
         });
         emailQueue.Enqueue(user, accountToken, verificationToken.Value, now);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (TryMapUniqueViolation(exception, out var error))
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure<RegistrationResponse>(error);
-        }
+        await using var transaction = await data.BeginAsync(null, cancellationToken);
+        var saved = await data.SaveRegistrationAsync(cancellationToken);
+        if (saved.IsFailure) return Result.Failure<RegistrationResponse>(saved.Error);
+        await transaction.CommitAsync(cancellationToken);
 
         return Result.Success(new RegistrationResponse(
             user.Id,
@@ -158,20 +133,11 @@ internal sealed class RegistrationService(
         CancellationToken cancellationToken)
     {
         var tokenHash = tokenService.HashOpaqueToken(command.Token);
-        var userId = await dbContext.AccountTokens
-            .Where(token => token.TokenHash == tokenHash && token.Purpose == AccountTokenPurpose.VerifyEmail)
-            .Select(token => (Guid?)token.UserId).SingleOrDefaultAsync(cancellationToken);
+        var userId = await data.FindVerificationOwnerAsync(tokenHash, cancellationToken);
         if (userId is null) return Result.Failure(IdentityErrors.InvalidAccountToken);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var accountToken = await dbContext.AccountTokens
-            .Include(token => token.User)
-            .ThenInclude(user => user.Emails)
-            .SingleOrDefaultAsync(
-                token => token.TokenHash == tokenHash
-                    && token.Purpose == AccountTokenPurpose.VerifyEmail,
-                cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var accountToken = await data.FindVerificationTokenAsync(tokenHash, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
         if (accountToken is null
@@ -194,8 +160,7 @@ internal sealed class RegistrationService(
         email.VerifiedAt ??= now;
         email.UpdatedAt = now;
         accountToken.ConsumedAt = now;
-        var policy = await dbContext.AccountTokenPolicies.SingleAsync(item => item.UserId == accountToken.UserId
-            && item.Purpose == AccountTokenPurpose.VerifyEmail, cancellationToken);
+        var policy = await data.RequireVerificationPolicyAsync(accountToken.UserId, cancellationToken);
         policy.ActiveTokenId = null;
 
         if (accountToken.User.Status == UserStatus.PendingVerification)
@@ -204,30 +169,25 @@ internal sealed class RegistrationService(
             accountToken.User.UpdatedAt = now;
         }
 
-        var otherTokens = await dbContext.AccountTokens
-            .Where(token => token.UserId == accountToken.UserId
-                && token.Purpose == AccountTokenPurpose.VerifyEmail
-                && token.ConsumedAt == null
-                && token.Id != accountToken.Id)
-            .ToListAsync(cancellationToken);
+        var otherTokens = await data.OtherVerificationTokensAsync(accountToken.UserId, accountToken.Id, cancellationToken);
         foreach (var token in otherTokens)
         {
             token.ConsumedAt = now;
         }
 
-        dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(
+        data.Add(IdentityData.SecurityEvent(
             accountToken.UserId,
             "email_verified",
             command.Context,
             now));
-        dbContext.OutboxEvents.Add(IdentityData.Outbox(
+        data.Add(IdentityData.Outbox(
             "Identity.EmailVerified",
             accountToken.UserId,
             accountToken.User.Version,
             now,
             new { user_id = accountToken.UserId, email = email.Email }));
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result.Success();
     }
@@ -258,27 +218,21 @@ internal sealed class RegistrationService(
     {
         if (!IdentityValidation.IsValidEmail(requestedEmail)) return Result.Success<string?>(null);
         var normalizedEmail = requestedEmail.Trim().ToLowerInvariant();
-        var userId = await dbContext.UserEmails
-            .Where(item => item.NormalizedEmail == normalizedEmail && item.IsPrimary)
-            .Select(item => (Guid?)item.UserId).SingleOrDefaultAsync(cancellationToken);
+        var userId = await data.FindPrimaryEmailOwnerAsync(normalizedEmail, cancellationToken);
         if (userId is null) return Result.Success<string?>(null);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var email = await dbContext.UserEmails.Include(item => item.User)
-            .SingleOrDefaultAsync(item => item.NormalizedEmail == normalizedEmail && item.IsPrimary, cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var email = await data.FindPrimaryEmailAsync(normalizedEmail, cancellationToken);
         if (email is null || email.User.Status is not (UserStatus.PendingVerification or UserStatus.Active)
             || purpose == AccountTokenPurpose.VerifyEmail && email.VerifiedAt is not null)
             return Result.Success<string?>(null);
 
         var now = timeProvider.GetUtcNow();
-        var policy = await dbContext.AccountTokenPolicies.SingleOrDefaultAsync(item => item.UserId == userId
-            && item.Purpose == purpose, cancellationToken);
+        var policy = await data.FindTokenPolicyAsync(userId, purpose, cancellationToken);
         if (policy is not null && now < policy.LastIssuedAt.AddSeconds(_options.AccountTokenCooldownSeconds))
             return Result.Success<string?>(null);
 
-        var oldTokens = await dbContext.AccountTokens.Where(token => token.UserId == userId
-            && token.Purpose == purpose && token.ConsumedAt == null).ToListAsync(cancellationToken);
+        var oldTokens = await data.OutstandingTokensAsync(userId, purpose, cancellationToken);
         foreach (var oldToken in oldTokens) oldToken.ConsumedAt = now;
 
         var rawToken = tokenService.CreateOpaqueToken();
@@ -290,28 +244,27 @@ internal sealed class RegistrationService(
             ExpiresAt = now.AddMinutes(purpose == AccountTokenPurpose.VerifyEmail
                 ? _options.EmailVerificationTokenMinutes : _options.PasswordResetTokenMinutes)
         };
-        dbContext.AccountTokens.Add(token);
+        data.Add(token);
         if (policy is null)
         {
             policy = new AccountTokenPolicy { UserId = email.UserId, Purpose = purpose };
-            dbContext.AccountTokenPolicies.Add(policy);
+            data.Add(policy);
         }
         policy.LastIssuedAt = now;
         policy.ActiveTokenId = token.Id;
         emailQueue.Enqueue(email.User, token, rawToken.Value, now);
-        dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(email.UserId,
+        data.Add(IdentityData.SecurityEvent(email.UserId,
             purpose == AccountTokenPurpose.VerifyEmail ? "email_verification_requested" : "password_reset_requested",
             context, now, new { purpose = (short)purpose, account_token_id = token.Id }));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result.Success<string?>(ExposeDevelopmentTokens ? rawToken.Value : null);
     }
 
-    private bool ExposeDevelopmentTokens => _options.ExposeDevelopmentTokens && environment.IsDevelopment();
+    private bool ExposeDevelopmentTokens => _options.ExposeDevelopmentTokens;
 
     private Task<bool> IsActiveTokenAsync(AccountToken token, CancellationToken cancellationToken) =>
-        dbContext.AccountTokenPolicies.AnyAsync(policy => policy.UserId == token.UserId
-            && policy.Purpose == token.Purpose && policy.ActiveTokenId == token.Id, cancellationToken);
+        data.IsActiveTokenAsync(token, cancellationToken);
 
     public async Task<Result> ResetPasswordAsync(
         ResetPasswordCommand command,
@@ -324,32 +277,14 @@ internal sealed class RegistrationService(
         }
 
         var tokenHash = tokenService.HashOpaqueToken(command.Token);
-        var userId = await dbContext.AccountTokens
-            .Where(token => token.TokenHash == tokenHash
-                && token.Purpose == AccountTokenPurpose.ResetPassword)
-            .Select(token => (Guid?)token.UserId)
-            .SingleOrDefaultAsync(cancellationToken);
+        var userId = await data.FindResetOwnerAsync(tokenHash, cancellationToken);
         if (userId is null)
         {
             return Result.Failure(IdentityErrors.InvalidAccountToken);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var accountToken = await dbContext.AccountTokens
-            .Include(token => token.User)
-            .ThenInclude(user => user.PasswordCredential)
-            .Include(token => token.User)
-            .ThenInclude(user => user.SecurityState)
-            .Include(token => token.User)
-            .ThenInclude(user => user.Emails)
-            .Include(token => token.User)
-            .ThenInclude(user => user.Sessions)
-            .ThenInclude(session => session.RefreshTokens)
-            .SingleOrDefaultAsync(
-                token => token.TokenHash == tokenHash
-                    && token.Purpose == AccountTokenPurpose.ResetPassword,
-                cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var accountToken = await data.FindResetTokenAsync(tokenHash, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
         if (accountToken is null
@@ -364,33 +299,13 @@ internal sealed class RegistrationService(
             return Result.Failure(IdentityErrors.InvalidAccountToken);
         }
 
-        var policy = await dbContext.AccountTokenPolicies.SingleAsync(item => item.UserId == accountToken.UserId
-            && item.Purpose == AccountTokenPurpose.ResetPassword, cancellationToken);
+        var policy = await data.RequireResetPolicyAsync(accountToken.UserId, cancellationToken);
         policy.ActiveTokenId = null;
         var hash = passwordHasher.HashPassword(accountToken.User, command.NewPassword);
-        await revocations.AcceptAndCompleteAsync(dbContext, accountToken.UserId,
+        await revocations.AcceptAndCompleteAsync( accountToken.UserId,
             new("password_reset", "password_reset_succeeded", accountToken.User.Sessions.Where(s => s.RevokedAt == null).Select(s => s.Id).ToArray(),
                 command.Context, PasswordHash: hash, ResetTokenId: accountToken.Id), transaction, cancellationToken);
         return Result.Success();
     }
 
-    private static bool TryMapUniqueViolation(DbUpdateException exception, out Error error)
-    {
-        if (exception.InnerException is PostgresException
-            {
-                SqlState: PostgresErrorCodes.UniqueViolation
-            } postgresException)
-        {
-            error = postgresException.ConstraintName switch
-            {
-                "ux_users_normalized_username" => IdentityErrors.UsernameTaken,
-                "ux_user_emails_normalized_email" => IdentityErrors.EmailTaken,
-                _ => IdentityErrors.RegistrationConflict
-            };
-            return true;
-        }
-
-        error = Error.None;
-        return false;
-    }
 }

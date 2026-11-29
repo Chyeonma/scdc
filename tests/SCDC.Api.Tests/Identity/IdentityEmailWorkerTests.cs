@@ -324,7 +324,7 @@ public sealed class IdentityEmailWorkerTests(RedisAccessDatabase database) : ICl
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var user = await db.Users.SingleAsync(item => item.Id == account.Id);
-        var rawToken = scope.ServiceProvider.GetRequiredService<SCDC.Modules.Identity.Infrastructure.Security.ITokenService>().CreateOpaqueToken();
+        var rawToken = scope.ServiceProvider.GetRequiredService<SCDC.Modules.Identity.Application.ITokenService>().CreateOpaqueToken();
         var token = new AccountToken
         {
             Id = Guid.CreateVersion7(), UserId = account.Id, User = user,

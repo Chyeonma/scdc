@@ -1,51 +1,31 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
-using SCDC.Modules.Identity.Infrastructure.Persistence;
-using SCDC.Modules.Identity.Infrastructure.Security;
 using SCDC.Contracts.Identity;
 
-namespace SCDC.Modules.Identity.Infrastructure.Services;
+namespace SCDC.Modules.Identity.Application;
 
-internal sealed class AuthenticationService(
-    IdentityDbContext dbContext,
-    IPasswordHasher<User> passwordHasher,
-    ITokenService tokenService,
-    IOptions<IdentityOptions> options,
-    TimeProvider timeProvider,
-    SessionPublisher publisher,
-    IdentityRevocations revocations,
-    IAuthenticatedSessionReader sessionReader) : IAuthenticationService
+internal sealed class AuthenticationService(IAuthenticationData data, IIdentityPasswordHasher passwordHasher,
+    ITokenService tokenService, IdentityApplicationPolicy options, TimeProvider timeProvider,
+    IIdentitySessionPublisher publisher, IIdentitySecurityChanges revocations,
+    SCDC.Contracts.Identity.IAuthenticatedSessionReader sessionReader) : IAuthenticationService
 {
     private const string PasswordAlgorithm = "aspnetcore-identity-v3";
-    private readonly IdentityOptions _options = options.Value;
+    private readonly IdentityApplicationPolicy _options = options;
 
     public async Task<Result<AuthResponse>> LoginAsync(
         LoginCommand command,
         CancellationToken cancellationToken)
     {
         var normalizedLogin = command.Login.Trim().ToLowerInvariant();
-        var userId = await dbContext.Users
-            .Where(item => item.NormalizedUsername == normalizedLogin
-                || item.Emails.Any(email => email.NormalizedEmail == normalizedLogin))
-            .Select(item => (Guid?)item.Id)
-            .SingleOrDefaultAsync(cancellationToken);
+        var userId = await data.FindLoginOwnerAsync(normalizedLogin, cancellationToken);
         if (userId is null)
         {
             return Result.Failure<AuthResponse>(IdentityErrors.InvalidCredentials);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var user = await dbContext.Users
-            .Include(item => item.Profile)
-            .Include(item => item.Emails)
-            .Include(item => item.PasswordCredential)
-            .Include(item => item.SecurityState)
-            .SingleOrDefaultAsync(item => item.Id == userId.Value, cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var user = await data.LoadLoginUserAsync(userId.Value, cancellationToken);
 
         if (user?.PasswordCredential is null || user.SecurityState is null || user.Profile is null)
         {
@@ -70,13 +50,13 @@ internal sealed class AuthenticationService(
                 user.SecurityState.LockedUntil = now.AddMinutes(_options.LockoutMinutes);
             }
 
-            dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(
+            data.Add(IdentityData.SecurityEvent(
                 user.Id,
                 "login_failed",
                 command.Context,
                 now,
                 new { reason = "invalid_password", failed_count = user.SecurityState.FailedLoginCount }));
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await data.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
             return user.SecurityState.LockedUntil > now
@@ -136,15 +116,15 @@ internal sealed class AuthenticationService(
             CreatedAt = now,
             ExpiresAt = sessionExpiresAt
         });
-        dbContext.AuthSessions.Add(session);
-        dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(
+        data.Add(session);
+        data.Add(IdentityData.SecurityEvent(
             user.Id,
             "login_succeeded",
             command.Context,
             now,
             new { session_id = session.Id }));
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await publisher.PublishUserAsync(user.Id, cancellationToken);
         var response = CreateAuthResponse(user, session, rawRefreshToken.Value);
@@ -164,38 +144,20 @@ internal sealed class AuthenticationService(
             return Result.Failure<AuthResponse>(IdentityErrors.InvalidRefreshToken);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var currentToken = await dbContext.RefreshTokens
-            .FromSqlInterpolated($$"""
-                SELECT id, session_id, parent_token_id, replaced_by_token_id,
-                       token_hash, created_at, expires_at, used_at, revoked_at, revoke_reason
-                FROM identity.refresh_tokens
-                WHERE token_hash = {{tokenHash}}
-                FOR UPDATE
-                """)
-            .SingleOrDefaultAsync(cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var currentToken = await data.LockRefreshTokenAsync(tokenHash, cancellationToken);
 
         if (currentToken is null)
         {
             return Result.Failure<AuthResponse>(IdentityErrors.InvalidRefreshToken);
         }
 
-        var session = await dbContext.AuthSessions
-            .AsSplitQuery()
-            .Include(item => item.RefreshTokens)
-            .Include(item => item.User)
-            .ThenInclude(user => user.Profile)
-            .Include(item => item.User)
-            .ThenInclude(user => user.Emails)
-            .Include(item => item.User)
-            .ThenInclude(user => user.SecurityState)
-            .SingleAsync(item => item.Id == currentToken.SessionId, cancellationToken);
+        var session = await data.LoadRefreshSessionAsync(currentToken.SessionId, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
         if (currentToken.UsedAt is not null || currentToken.ReplacedByTokenId is not null)
         {
-            await revocations.AcceptAndCompleteAsync(dbContext, session.UserId,
+            await revocations.AcceptAndCompleteAsync( session.UserId,
                 new("refresh_token_reuse", "refresh_token_reuse_detected", [session.Id], command.Context), transaction, cancellationToken);
             return Result.Failure<AuthResponse>(IdentityErrors.RefreshTokenReuse);
         }
@@ -224,18 +186,18 @@ internal sealed class AuthenticationService(
         currentToken.UsedAt = now;
         session.LastSeenAt = now;
         session.LastSeenIp = IdentityData.ParseIp(command.Context.IpAddress);
-        dbContext.RefreshTokens.Add(nextToken);
+        data.Add(nextToken);
 
-        dbContext.SecurityEvents.Add(IdentityData.SecurityEvent(
+        data.Add(IdentityData.SecurityEvent(
             session.UserId,
             "refresh_token_rotated",
             command.Context,
             now,
             new { session_id = session.Id }));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
 
         currentToken.ReplacedByTokenId = nextToken.Id;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await publisher.PublishUserAsync(session.UserId, cancellationToken);
         var response = CreateAuthResponse(session.User, session, rawRefreshToken.Value);
@@ -255,19 +217,15 @@ internal sealed class AuthenticationService(
             return Result.Success();
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId.Value, cancellationToken);
-        var token = await dbContext.RefreshTokens
-            .Include(item => item.Session)
-            .ThenInclude(session => session.RefreshTokens)
-            .SingleOrDefaultAsync(item => item.TokenHash == tokenHash, cancellationToken);
+        await using var transaction = await data.BeginAsync(userId.Value, cancellationToken);
+        var token = await data.LoadLogoutTokenAsync(tokenHash, cancellationToken);
 
         if (token is null)
         {
             return Result.Success();
         }
 
-        await revocations.AcceptAndCompleteAsync(dbContext, token.Session.UserId,
+        await revocations.AcceptAndCompleteAsync( token.Session.UserId,
             new("user_logout", "logout", [token.SessionId], command.Context), transaction, cancellationToken);
         return Result.Success();
     }
@@ -277,13 +235,9 @@ internal sealed class AuthenticationService(
         RequestContext context,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId, cancellationToken);
-        var sessions = await dbContext.AuthSessions
-            .Include(session => session.RefreshTokens)
-            .Where(session => session.UserId == userId && session.RevokedAt == null)
-            .ToListAsync(cancellationToken);
-        await revocations.AcceptAndCompleteAsync(dbContext, userId,
+        await using var transaction = await data.BeginAsync(userId, cancellationToken);
+        var sessions = await data.LoadActiveSessionsAsync(userId, cancellationToken);
+        await revocations.AcceptAndCompleteAsync( userId,
             new("user_logout_all", "logout_all", sessions.Select(s => s.Id).ToArray(), context), transaction, cancellationToken);
         return Result.Success();
     }
@@ -294,22 +248,7 @@ internal sealed class AuthenticationService(
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var sessions = await dbContext.AuthSessions
-            .AsNoTracking()
-            .Where(session => session.UserId == userId
-                && session.RevokedAt == null
-                && session.ExpiresAt > now)
-            .OrderByDescending(session => session.LastSeenAt)
-            .Select(session => new SessionResponse(
-                session.Id,
-                session.DeviceName,
-                session.UserAgent,
-                session.LastSeenIp == null ? null : session.LastSeenIp.ToString(),
-                session.CreatedAt,
-                session.LastSeenAt,
-                session.ExpiresAt,
-                session.Id == currentSessionId))
-            .ToListAsync(cancellationToken);
+        var sessions = await data.ReadSessionsAsync(userId, currentSessionId, now, cancellationToken);
 
         return Result.Success<IReadOnlyList<SessionResponse>>(sessions);
     }
@@ -320,13 +259,8 @@ internal sealed class AuthenticationService(
         RequestContext context,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(userId, cancellationToken);
-        var session = await dbContext.AuthSessions
-            .Include(item => item.RefreshTokens)
-            .SingleOrDefaultAsync(
-                item => item.Id == sessionId && item.UserId == userId,
-                cancellationToken);
+        await using var transaction = await data.BeginAsync(userId, cancellationToken);
+        var session = await data.FindOwnedSessionAsync(userId, sessionId, cancellationToken);
         if (session is null)
         {
             return Result.Failure(IdentityErrors.SessionNotFound);
@@ -334,7 +268,7 @@ internal sealed class AuthenticationService(
 
         if (session.RevokedAt is null)
         {
-            await revocations.AcceptAndCompleteAsync(dbContext, userId,
+            await revocations.AcceptAndCompleteAsync( userId,
                 new("user_revoked_session", "session_revoked", [session.Id], context), transaction, cancellationToken);
             return Result.Success();
         }
@@ -344,10 +278,7 @@ internal sealed class AuthenticationService(
     }
 
     private Task<Guid?> FindTokenUserIdAsync(string tokenHash, CancellationToken cancellationToken) =>
-        dbContext.RefreshTokens
-            .Where(token => token.TokenHash == tokenHash)
-            .Select(token => (Guid?)token.Session.UserId)
-            .SingleOrDefaultAsync(cancellationToken);
+        data.FindRefreshOwnerAsync(tokenHash, cancellationToken);
 
     private PasswordVerificationResult VerifyPassword(User user, string hash, string password)
     {

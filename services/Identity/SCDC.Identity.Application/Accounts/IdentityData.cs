@@ -3,7 +3,7 @@ using System.Text.Json;
 using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
 
-namespace SCDC.Modules.Identity.Infrastructure;
+namespace SCDC.Modules.Identity.Application;
 
 internal static class IdentityData
 {

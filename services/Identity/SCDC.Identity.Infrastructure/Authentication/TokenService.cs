@@ -1,3 +1,4 @@
+using SCDC.Modules.Identity.Application;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -8,23 +9,6 @@ using SCDC.Modules.Identity.Domain;
 using SCDC.Shared.Core.Authentication;
 
 namespace SCDC.Modules.Identity.Infrastructure.Security;
-
-internal interface ITokenService
-{
-    IssuedAccessToken CreateAccessToken(
-        User user,
-        string displayName,
-        Guid sessionId,
-        Guid securityStamp);
-
-    OpaqueToken CreateOpaqueToken();
-
-    string HashOpaqueToken(string token);
-}
-
-internal sealed record IssuedAccessToken(string Value, DateTimeOffset ExpiresAt);
-
-internal sealed record OpaqueToken(string Value, string Hash);
 
 internal sealed class TokenService(
     IOptions<IdentityOptions> options,

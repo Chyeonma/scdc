@@ -14,9 +14,6 @@ using SCDC.Modules.Identity.Infrastructure.Persistence;
 
 namespace SCDC.Modules.Identity.Infrastructure.Services;
 
-internal sealed record IdentitySecurityChange(string Reason, string EventType, Guid[] SessionIds,
-    RequestContext Context, string? PasswordHash = null, Guid? ResetTokenId = null, Guid? RequestSessionId = null,
-    int? AccountStatus = null);
 internal sealed record AcceptedIdentityChange(IdentitySecurityChange Change, IdentityScope[] Scopes);
 
 internal sealed class IdentityRevocations(IConfiguration configuration, IServiceScopeFactory scopes,

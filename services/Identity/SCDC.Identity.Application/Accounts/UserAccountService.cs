@@ -1,17 +1,11 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Modules.Identity.Application;
 using SCDC.Modules.Identity.Domain;
-using SCDC.Modules.Identity.Infrastructure.Persistence;
 
-namespace SCDC.Modules.Identity.Infrastructure.Services;
+namespace SCDC.Modules.Identity.Application;
 
-internal sealed class UserAccountService(
-    IdentityDbContext dbContext,
-    IPasswordHasher<User> passwordHasher,
-    TimeProvider timeProvider,
-    IdentityRevocations revocations) : IUserAccountService
+internal sealed class UserAccountService(IUserAccountData data, IIdentityPasswordHasher passwordHasher,
+    TimeProvider timeProvider, IIdentitySecurityChanges revocations) : IUserAccountService
 {
     private const string PasswordAlgorithm = "aspnetcore-identity-v3";
 
@@ -49,7 +43,7 @@ internal sealed class UserAccountService(
         user.Profile.UpdatedAt = now;
         user.UpdatedAt = now;
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await data.SaveAsync(cancellationToken);
         return Result.Success(IdentityData.ToResponse(user));
     }
 
@@ -63,14 +57,8 @@ internal sealed class UserAccountService(
             return Result.Failure(validationError);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.LockUserAsync(command.UserId, cancellationToken);
-        var user = await dbContext.Users
-            .Include(item => item.PasswordCredential)
-            .Include(item => item.SecurityState)
-            .Include(item => item.Sessions)
-            .ThenInclude(session => session.RefreshTokens)
-            .SingleOrDefaultAsync(item => item.Id == command.UserId, cancellationToken);
+        await using var transaction = await data.BeginAsync(command.UserId, cancellationToken);
+        var user = await data.LoadPasswordUserAsync(command.UserId, cancellationToken);
         if (user?.PasswordCredential is null || user.SecurityState is null)
         {
             return Result.Failure(IdentityErrors.UserNotFound);
@@ -92,17 +80,14 @@ internal sealed class UserAccountService(
         }
 
         var hash = passwordHasher.HashPassword(user, command.NewPassword);
-        await revocations.AcceptAndCompleteAsync(dbContext, user.Id,
+        await revocations.AcceptAndCompleteAsync( user.Id,
             new("password_changed", "password_changed", user.Sessions.Where(s => s.RevokedAt == null).Select(s => s.Id).ToArray(),
                 command.Context, PasswordHash: hash, RequestSessionId: command.SessionId), transaction, cancellationToken);
         return Result.Success();
     }
 
     private async Task<User?> LoadUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        await dbContext.Users
-            .Include(item => item.Profile)
-            .Include(item => item.Emails)
-            .SingleOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        await data.LoadProfileUserAsync(userId, cancellationToken);
 
     private PasswordVerificationResult VerifyPassword(User user, string hash, string password)
     {

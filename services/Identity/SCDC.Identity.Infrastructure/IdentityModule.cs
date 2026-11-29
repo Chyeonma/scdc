@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -63,6 +64,28 @@ public static class IdentityModule
             options.UseNpgsql(ModuleDatabaseConnection.Get(provider.GetRequiredService<IConfiguration>(), "Identity")));
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddSingleton<ITokenService, TokenService>();
+        services.AddScoped<IdentityAccountData>();
+        services.AddScoped<IRegistrationData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IAuthenticationData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IUserAccountData>(p => p.GetRequiredService<IdentityAccountData>());
+        services.AddScoped<IIdentityPasswordHasher, IdentityPasswordHasher>();
+        services.AddScoped<IIdentitySecurityChanges, IdentitySecurityChanges>();
+        services.AddScoped<IAccountEmailQueue>(p => p.GetRequiredService<AccountEmailQueue>());
+        services.AddSingleton<IIdentitySessionPublisher>(p => p.GetRequiredService<SessionPublisher>());
+        services.AddSingleton(p =>
+        {
+            var options = p.GetRequiredService<IOptions<ModuleIdentityOptions>>().Value;
+            return new IdentityApplicationPolicy
+            {
+                SessionDays = options.SessionDays,
+                EmailVerificationTokenMinutes = options.EmailVerificationTokenMinutes,
+                PasswordResetTokenMinutes = options.PasswordResetTokenMinutes,
+                MaxFailedLoginAttempts = options.MaxFailedLoginAttempts,
+                LockoutMinutes = options.LockoutMinutes,
+                AccountTokenCooldownSeconds = options.AccountTokenCooldownSeconds,
+                ExposeDevelopmentTokens = options.ExposeDevelopmentTokens && p.GetRequiredService<IHostEnvironment>().IsDevelopment()
+            };
+        });
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IUserAccountService, UserAccountService>();
