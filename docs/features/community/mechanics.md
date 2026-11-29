@@ -60,7 +60,7 @@ UC-COM-23, 24 ([tin phòng](../messaging/channel-messaging.md#uc-com-23)) do Mes
 
 ### Cây thư mục
 
-Code nhóm theo chức năng trong bốn project riêng. Domain giữ model và bộ tính quyền; Application giữ interface/DTO; Infrastructure chứa implementation gắn SQL và transaction hiện hành. Community sở hữu host/database riêng, giao tiếp với Identity và Messaging qua gRPC/mTLS. API cũ không còn ghép source Community; [ranh giới nguồn](../../system/backend.md#source-isolation) ghi các dependency được phép. [Preview](../../../services/Community/README.md#chạy-preview-riêng) vẫn có chế độ chuẩn bị riêng.
+Code nhóm theo chức năng trong bốn project riêng. Domain giữ model và bộ tính quyền; Application thực thi ca sử dụng và định nghĩa port; Infrastructure cài adapter query/ghi, transaction và journal hiện hành. Community sở hữu host/database riêng, giao tiếp với Identity và Messaging qua gRPC/mTLS. API cũ không còn ghép source Community; [ranh giới nguồn](../../system/backend.md#source-isolation) ghi các dependency được phép. [Preview](../../../services/Community/README.md#chạy-preview-riêng) vẫn có chế độ chuẩn bị riêng.
 
 ```text
 services/Community/

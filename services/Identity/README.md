@@ -33,6 +33,14 @@ API không có admin connection.
 
 <a id="email-worker"></a>
 
+## Ca sử dụng và adapter
+
+[Application](SCDC.Identity.Application/Accounts) thực thi đăng ký/xác minh,
+email token, đăng nhập/refresh, hồ sơ, mật khẩu và phiên. Các port đọc/ghi tách
+theo nhóm ca sử dụng; password hasher, token, email queue và công bố phiên có
+interface riêng. Infrastructure giữ EF/Npgsql, transaction và coordinator thu hồi
+bền. Command thu hồi không chứa mật khẩu hoặc token thô. Xem [ranh giới](../../docs/system/backend.md#application-use-cases).
+
 ## Email worker — E4-01
 
 Đăng ký, quên mật khẩu và `POST /api/v1/auth/resend-verification` ghi token,

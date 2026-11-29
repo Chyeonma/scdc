@@ -2,7 +2,7 @@
 
 Trang này mô tả kiến trúc hiện tại sau các lần tách Identity và Community, ranh giới dữ liệu, và kiến trúc mục tiêu v1. Người mới đọc nên bắt đầu từ [hiện trạng](#current), sau đó xem [mục tiêu v1](#summary). Bản chụp modular monolith thuộc [MVP](../releases/mvp.md).
 
-**Trạng thái cập nhật 2026-11-28:** Identity và Community có host và database riêng. `SCDC.Api` đang phục vụ Messaging trên database nguồn `scdc_chat`; Media chưa tích hợp vào `main`. Email worker đã tích hợp vào Identity, còn kiểm chứng Gmail thật ở S3-04. [Hồ sơ Identity](../records/verification/architecture/s3-03-2026-11-25.md), [hồ sơ Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [task hiện hành](../project/tasks/README.md) ghi phần đã kiểm chứng; bốn service mục tiêu chưa hoàn tất.
+**Trạng thái cập nhật 2026-11-29:** Identity và Community có host và database riêng. `SCDC.Api` đang phục vụ Messaging trên database nguồn `scdc_chat`; Media chưa tích hợp vào `main`. Email worker đã tích hợp vào Identity, còn kiểm chứng Gmail thật ở S3-04. [Hồ sơ Identity](../records/verification/architecture/s3-03-2026-11-25.md), [hồ sơ Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [task hiện hành](../project/tasks/README.md) ghi phần đã kiểm chứng; bốn service mục tiêu chưa hoàn tất.
 
 <a id="ownership"></a>
 
@@ -45,6 +45,7 @@ flowchart LR
 - Community và Messaging đã phối hợp qua mạng. Mỗi owner giữ transaction, journal và outbox của mình. Host/database Messaging còn thuộc S3-07/S3-08; Media còn thuộc S1-07/S3-05/S3-06.
 - Identity công bố phiên vào Redis; các consumer chỉ kiểm JWT bằng public key và đọc Redis. Permit/lookup và fence hai chiều đi qua gRPC HTTP/2 với mTLS, deadline hai giây và peer/owner allowlist. Telemetry đi qua Collector tới OpenObserve.
 - Worker email đã tích hợp trong Identity ở [E4-01](../records/verification/authentication/e4-01-2026-11-26.md). Compose mặc định chưa bật Gmail thật; UI mở link và kiểm chứng gửi thư vẫn còn việc riêng.
+- Identity, Community và Messaging đã có Application thực thi ca sử dụng và các project Domain/Application độc lập framework. Adapter SQL, transaction và transport nằm ở Infrastructure; [chi tiết](backend.md#application-use-cases).
 - Thư viện kỹ thuật và phụ thuộc nguồn được phân loại tại [tổ chức backend](backend.md). Hợp đồng gRPC không chứa implementation service; dùng chung repository không thay cho bằng chứng build, test và triển khai riêng.
 
 Code: [Program.cs](../../services/SCDC.Api/Program.cs), [Compose](../../compose.yaml), [HealthController](../../services/SCDC.Api/Controllers/HealthController.cs). Cấu hình xem [môi trường](environments.md); cách chạy xem [hướng dẫn phát triển](../guides/development.md).

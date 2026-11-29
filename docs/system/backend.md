@@ -2,7 +2,7 @@
 
 Trang này mô tả cấu trúc code backend (.NET 10), quy tắc phụ thuộc giữa các phần, và các quyết định v1 về worker, Hub, repository, chia project, thư viện dùng chung và mã sinh từ gRPC.
 
-**Trạng thái cập nhật 2026-11-28:** Identity và Community chạy bằng host/database riêng; `SCDC.Api` chỉ phục vụ Messaging. Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc dọn nguồn hiện tại không tự xác nhận nghiệm thu bốn service hay đóng các task Messaging/Media còn lại.
+**Trạng thái cập nhật 2026-11-29:** Identity và Community chạy bằng host/database riêng; `SCDC.Api` chỉ phục vụ Messaging. Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc dọn nguồn hiện tại không tự xác nhận nghiệm thu bốn service hay đóng các task Messaging/Media còn lại.
 
 **Host Community:** chương trình mặc định ở chế độ chuẩn bị; Compose dev đặt `CommunityHost:Integrated=true` để bật worker, nhận Identity fence và gọi Messaging qua gRPC/mTLS. [Preview](../../services/Community/README.md) riêng vẫn preparation/503. Giới hạn và cấu trúc Identity xem [S3-02/S3-03](../records/verification/architecture/s3-03-2026-11-25.md); bốn service nghiệp vụ chưa tách đầy đủ.
 
@@ -22,12 +22,16 @@ services/
 │   ├── SCDC.Community.Domain/
 │   ├── SCDC.Community.Infrastructure/
 │   └── SCDC.Community.Grpc/
-├── Messaging/SCDC.Messaging.Grpc/
+├── Messaging/
+│   ├── SCDC.Messaging.Application/
+│   ├── SCDC.Messaging.Domain/
+│   ├── SCDC.Messaging.Infrastructure/ # Assembly tạm giữ tên SCDC.Modules.Messaging
+│   └── SCDC.Messaging.Grpc/
 ├── Shared/SCDC.Shared.Core/ # Kiểu JWT trust, Result, văn bản thuần .NET
 ├── SCDC.Api/               # Host Messaging: HTTP, ChatHub và fence/provision RPC
 ├── SCDC.Contracts/         # Interface và DTO thuần giữa owner
 ├── SCDC.BuildingBlocks/    # Hạ tầng legacy Messaging; Identity/Community không tham chiếu
-└── Modules/Messaging/
+
 tests/SCDC.Api.Tests/       # Test backend
 tools/SCDC.DbMigrator/      # Migration/chuyển dữ liệu; chỉ tham chiếu Core và Npgsql
 ```
@@ -40,13 +44,40 @@ tools/SCDC.DbMigrator/      # Migration/chuyển dữ liệu; chỉ tham chiếu
 | API | Lấy người thực hiện từ phiên, nhận input, gọi Application, chuyển `Result` thành HTTP |
 | Module bootstrap | Đăng ký DI, cấu hình, interface công khai |
 
-Identity nhóm Accounts/Sessions/Access/Authentication trong project theo tầng,
-giữ namespace cũ để tương thích nhưng assembly riêng. Domain/Application không
-tham chiếu SQL, Redis, ASP.NET hoặc Protobuf; adapter framework nằm trong owner
-Infrastructure, chưa tạo thư viện Hosting chung. Community cũng có assembly riêng,
-giữ interface/DTO ở Application và implementation gắn SQL ở Infrastructure
-([Community](../features/community/mechanics.md)); Messaging có API DM, ChatHub,
-outbox và vòng đời phòng trong module cũ tới các task tách tiếp theo.
+Identity, Community và Messaging có Application thực thi ca sử dụng. Các handler
+chọn bước xử lý, chuẩn hóa command, áp dụng quy tắc và gọi port của owner; các
+port không truyền `IQueryable`, `DbContext` hoặc transaction của nhà cung cấp.
+Domain/Application không tham chiếu SQL, Redis, ASP.NET hoặc Protobuf. Domain mở
+quyền cho Application của chính owner, không mở sang service khác.
+
+Infrastructure cài các port PostgreSQL, khóa, cursor, outbox, password/token,
+Redis và gRPC. Những query chỉ đọc được đặt trong adapter query riêng; journal,
+lease và tiếp tục công việc sau restart vẫn trong worker/coordinator của owner.
+Messaging đã chia project; host còn là `SCDC.Api`, database còn ở nguồn tới
+S3-07/S3-08. Chưa tạo thư viện Hosting chung.
+
+<a id="application-use-cases"></a>
+
+### Điều phối ca sử dụng và transaction cục bộ
+
+- [Identity](../../services/Identity/SCDC.Identity.Application/Accounts): đăng ký, xác minh, email token, đăng nhập/refresh, hồ sơ và mật khẩu. Các port lưu trữ tách theo đăng ký, xác thực và hồ sơ; password/token/email/session có port riêng.
+- [Community](../../services/Community/SCDC.Community.Application): tạo server, tạo vai trò, cập nhật phòng và join/rejoin. Application quyết định replay, xung đột, no-op, giới hạn và command gửi cho coordinator.
+- [Messaging](../../services/Messaging/SCDC.Messaging.Application): mở DM, gửi/gửi lại, sửa/xóa, inbox và lịch sử. Phần chọn permit, frontier và cursor thuộc Application; mã bảo vệ cursor và truy vấn nằm trong Infrastructure.
+
+Một transaction port luôn thuộc một owner và một request. Adapter giữ cùng
+connection/transaction cho dữ liệu, receipt và outbox, kiểm permit ngay trước
+commit và rollback khi thoát chưa commit. Lời gọi lấy permit/lookup giữ nguyên
+thứ tự ngoài transaction nơi hợp đồng yêu cầu; không tách mỗi lệnh ghi sang
+một connection hoặc tự đưa RPC vào transaction.
+
+Policy Community được áp dụng qua writer riêng. Coordinator không resolve hoặc
+ép kiểu `IRoleService`/`IChannelService` để gọi lại service nhận HTTP. Việc tạo
+scope DI nằm tại adapter quản lý lifetime; command JSON và fingerprint đã lưu
+được giữ tương thích.
+
+Unit test Application dùng port giả để kiểm quyết định nghiệp vụ. Các test HTTP,
+PostgreSQL/Redis, gRPC/mTLS, tranh chấp, mất phản hồi và restart tiếp tục kiểm
+adapter thật. Unit test không thay cho kiểm chứng transaction hoặc thu hồi quyền.
 
 ### Quy tắc phụ thuộc
 
@@ -288,7 +319,7 @@ S1-06 đã tạo [project Core](../../services/Shared/SCDC.Shared.Core/SCDC.Shar
 - Core không phụ thuộc database, ASP.NET hay SDK nhà cung cấp; không tham chiếu code của service.
 - Mã lỗi và quy tắc nghiệp vụ vẫn ở service. Domain chỉ tham chiếu Core khi thật cần; không bắt mọi project tham chiếu Core.
 - Cấu hình và adapter cần framework (ví dụ telemetry) giữ trong Api hoặc Infrastructure của từng service. Chưa có thư viện Hosting chung.
-- Transaction và outbox Community nằm trong [Infrastructure của owner](../../services/Community/SCDC.Community.Infrastructure), không đưa sang Core. Application hiện khai báo interface/DTO; implementation gắn SQL tiếp tục ở Infrastructure. Việc chuyển điều phối nghiệp vụ giữa các tầng là công việc riêng với việc cô lập source.
+- Transaction và outbox Community nằm trong [Infrastructure của owner](../../services/Community/SCDC.Community.Infrastructure), không đưa sang Core. Application điều phối ca sử dụng qua các port theo owner; implementation gắn SQL tiếp tục ở Infrastructure. Quy tắc chung không nhận connection hoặc transaction từ provider.
 
 **Lý do:** bắt đầu với kiểu kết quả đã cần dùng chung; ít project. **Đổi lại:** có thể lặp một số cấu hình tích hợp giữa service. Phương án thêm `SCDC.Shared.Hosting` không được chọn ban đầu.
 
