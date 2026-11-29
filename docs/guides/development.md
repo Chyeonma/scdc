@@ -38,7 +38,7 @@ Backend và frontend được build trong image. .NET SDK 10 và Node.js 24 ch�
 
 ### Chạy bằng Compose
 
-File [`compose.yaml`](../../compose.yaml) chỉ chứa chín service chạy thường trực. [`compose.dev.yaml`](../../compose.dev.yaml) bổ sung build nguồn, môi trường Development và cổng debug; Make tự ghép hai file. Công cụ chạy một lần nằm ở [`compose.prepare.yaml`](../../ops/compose/compose.prepare.yaml), được script gọi riêng. Xem [cấu trúc và luồng vận hành](../../ops/README.md). Các stack kiểm thử nằm trong [`tests/compose/`](../../tests/compose/); cấu hình email, Community preview và rollback nằm trong [`ops/compose/`](../../ops/compose/). Các lệnh trong hướng dẫn vẫn chạy từ gốc repo. Đường dẫn build và mount của các stack chạy riêng đã được tính theo vị trí file mới.
+File [`compose.yaml`](../../compose.yaml) chỉ chứa chín service chạy thường trực. Giá trị biến container được nạp từ `compose*.env` trong thư mục owner; [bảng cấu hình và thứ tự ghi đè](../../ops/README.md#service-configuration) phân biệt chúng với `.env` dùng để nội suy Compose. [`compose.dev.yaml`](../../compose.dev.yaml) bổ sung build nguồn, môi trường Development và cổng debug; Make tự ghép hai file. Công cụ chạy một lần nằm ở [`compose.prepare.yaml`](../../ops/compose/compose.prepare.yaml), được script gọi riêng. Xem [cấu trúc và luồng vận hành](../../ops/README.md). Các stack kiểm thử nằm trong [`tests/compose/`](../../tests/compose/); cấu hình email, Community preview và rollback nằm trong [`ops/compose/`](../../ops/compose/). Các lệnh trong hướng dẫn vẫn chạy từ gốc repo. Đường dẫn build và mount của các stack chạy riêng đã được tính theo vị trí file mới.
 
 **Lần đầu**, dựng môi trường bằng một lệnh:
 

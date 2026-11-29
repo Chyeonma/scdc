@@ -9,24 +9,16 @@ services:
     # Never rebuild the Messaging-only current host as a cutover rollback target.
     image: ${SCDC_COMMUNITY_ROLLBACK_IMAGE:?Set a verified pre-extraction image tag or digest}
     build: !reset null
-    environment:
-      Hosting__CommunityEnabled: 'true'
-      ConnectionStrings__Community: Host=postgres;Port=5432;Database=${SCDC_COMMUNITY_SOURCE_DATABASE:-scdc_chat};Username=scdc_community;Password=${COMMUNITY_DB_PASSWORD:-scdc_community_dev}
-      Modules__Community__Operations__ActiveKeyId: local1
-      Modules__Community__Operations__Keys__local1: ${COMMUNITY_OPERATION_KEY:?Retain the existing operation key}
-      Modules__Community__KeyRingPath: /app/community-keys
+    env_file:
+    - ./services/Messaging/compose.rollback.env
     volumes:
       - scdc-community-keys:/app/community-keys
   identity-service:
-    environment:
-      InternalRpc__Community__Endpoint: https://chat-service:8443
-      InternalRpc__Community__Peer: chat-service
-      InternalRpc__PeerOwners__chat-service__0: Community
-      InternalRpc__PeerOwners__chat-service__1: Messaging
+    env_file:
+    - ./services/Identity/compose.rollback.env
   web-client:
-    environment:
-      SCDC_COMMUNITY_UPSTREAM: chat-service:8080
-      SCDC_COMMUNITY_HEALTH_UPSTREAM: chat-service:8080/api/v1/health/access
+    env_file:
+    - ./clients/WebClient/compose.rollback.env
     depends_on: !override
       chat-service: {condition: service_started}
       identity-service: {condition: service_started}

@@ -16,13 +16,8 @@ services:
     - dotnet
     - SCDC.Identity.Api.dll
     - --initialize-jwt-keys
-    environment:
-      Authentication__Jwt__Issuer: SCDC
-      Authentication__Jwt__Audience: SCDC.WebClient
-      Authentication__Jwt__PublicKeyDirectory: /app/auth-public
-      Authentication__Jwt__KeyIds__0: identity-local-v1
-      Modules__Identity__PrivateKeyPath: /app/auth-private/identity-local-v1.pem
-      Modules__Identity__SigningKeyId: identity-local-v1
+    env_file:
+    - ./services/Identity/compose.keys.env
     volumes:
     - scdc-identity-private-keys:/app/auth-private
     - scdc-identity-public-keys:/app/auth-public
@@ -45,11 +40,8 @@ services:
     entrypoint:
     - /bin/sh
     - /opt/scdc/cutover-gate.sh
-    environment:
-      SOURCE_DATABASE_USER: scdc
-      SOURCE_DATABASE_NAME: scdc_chat
-      SOURCE_DATABASE_PASSWORD: scdc_dev
-      TARGET_DATABASE_NAME: scdc_identity
+    env_file:
+    - ./database/postgres/identity/compose.cutover.env
     secrets:
     - identity_database_admin_password
     volumes:
@@ -61,10 +53,8 @@ services:
     entrypoint:
     - /bin/sh
     - /opt/scdc/identity/migrate-email.sh
-    environment:
-      PGHOST: identity-postgres
-      PGUSER: scdc_identity_admin
-      PGDATABASE: scdc_identity
+    env_file:
+    - ./database/postgres/identity/compose.email-migration.env
     secrets:
     - identity_database_admin_password
     volumes:
@@ -76,12 +66,8 @@ services:
     entrypoint:
     - /bin/sh
     - /opt/scdc/community/bootstrap-target.sh
-    environment:
-      PGHOST: postgres
-      PGUSER: scdc
-      PGPASSWORD: scdc_dev
-      PGDATABASE: scdc_chat
-      COMMUNITY_DATABASE_NAME: scdc_community
+    env_file:
+    - ./database/postgres/community/compose.admin.env
     secrets:
     - community_database_password
     volumes:
@@ -93,12 +79,8 @@ services:
     entrypoint:
     - /bin/sh
     - /opt/scdc/community/cutover-gate.sh
-    environment:
-      PGHOST: postgres
-      PGUSER: scdc
-      PGPASSWORD: scdc_dev
-      PGDATABASE: scdc_chat
-      COMMUNITY_DATABASE_NAME: scdc_community
+    env_file:
+    - ./database/postgres/community/compose.admin.env
     volumes:
     - ./database/postgres/community:/opt/scdc/community:ro,z
     profiles:

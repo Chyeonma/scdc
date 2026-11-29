@@ -13,44 +13,12 @@ services:
       community-service:
         condition: service_started
     restart: unless-stopped
-    environment:
-      SCDC_COMMUNITY_UPSTREAM: community-service:8080
-      SCDC_COMMUNITY_HEALTH_UPSTREAM: community-service:8080/health/ready
+    env_file:
+    - ./clients/WebClient/compose.env
     image: ${SCDC_IMAGE_PREFIX:-scdc}-web-client:${SCDC_IMAGE_TAG:-latest}
   identity-service:
-    environment:
-      Authentication__Sessions__WriterUser: scdc_writer
-      Authentication__Sessions__WriterPasswordFile: /run/secrets/redis_writer_password
-      ConnectionStrings__Identity: Host=identity-postgres;Port=5432;Database=scdc_identity;Username=scdc_identity
-      Modules__Identity__PrivateKeyPath: /app/auth-private/identity-local-v1.pem
-      Modules__Identity__SigningKeyId: identity-local-v1
-      Modules__Identity__UserSearch__ApplicationName: SCDC.UserSearch.local
-      Modules__Identity__Email__Enabled: 'false'
-      Modules__Identity__Email__PublicOrigin: http://localhost:3000
-      Modules__Identity__Email__KeyRingPath: /app/email-keys
-      Authentication__Jwt__Issuer: SCDC
-      Authentication__Jwt__Audience: SCDC.WebClient
-      Authentication__Jwt__PublicKeyDirectory: /app/auth-public
-      Authentication__Jwt__KeyIds__0: identity-local-v1
-      Authentication__Sessions__Endpoint: auth-redis:6379
-      Authentication__Sessions__ReaderUser: scdc_reader
-      Authentication__Sessions__ReaderPasswordFile: /run/secrets/redis_reader_password
-      Telemetry__Enabled: 'true'
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_METRIC_EXPORT_INTERVAL: '5000'
-      InternalRpc__CaPath: /run/secrets/rpc_ca
-      InternalRpc__CertificatePath: /run/secrets/rpc_identity_certificate
-      InternalRpc__PrivateKeyPath: /run/secrets/rpc_identity_private_key
-      InternalRpc__AllowedPeers__0: chat-service
-      InternalRpc__Community__Endpoint: https://community-service:8443
-      InternalRpc__Messaging__Endpoint: https://chat-service:8443
-      InternalRpc__PeerOwners__chat-service__0: Messaging
-      ConnectionStrings__IdentityPasswordFile: /run/secrets/identity_database_password
-      InternalRpc__AllowedPeers__1: community-service
-      InternalRpc__Community__Peer: community-service
-      InternalRpc__PeerOwners__community-service__0: Community
-      InternalRpc__PermitDelegations__community-service__Messaging__0: ChannelRead
-      Modules__Identity__ExposeDevelopmentTokens: 'false'
+    env_file:
+    - ./services/Identity/compose.env
     depends_on:
       auth-redis:
         condition: service_healthy
@@ -71,30 +39,8 @@ services:
     restart: unless-stopped
     image: ${SCDC_IMAGE_PREFIX:-scdc}-identity-service:${SCDC_IMAGE_TAG:-latest}
   community-service:
-    environment:
-      Authentication__Jwt__Issuer: SCDC
-      Authentication__Jwt__Audience: SCDC.WebClient
-      Authentication__Jwt__PublicKeyDirectory: /app/auth-public
-      Authentication__Jwt__KeyIds__0: identity-local-v1
-      Authentication__Sessions__Endpoint: auth-redis:6379
-      Authentication__Sessions__ReaderUser: scdc_reader
-      Authentication__Sessions__ReaderPasswordFile: /run/secrets/redis_reader_password
-      Telemetry__Enabled: 'true'
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_METRIC_EXPORT_INTERVAL: '5000'
-      CommunityHost__Integrated: 'true'
-      ConnectionStrings__Community: Host=postgres;Port=5432;Database=scdc_community;Username=scdc_community_service
-      ConnectionStrings__CommunityPasswordFile: /run/secrets/community_database_password
-      Modules__Community__Operations__ActiveKeyId: local1
-      Modules__Community__KeyRingPath: /app/community-keys
-      InternalRpc__CaPath: /run/secrets/rpc_ca
-      InternalRpc__CertificatePath: /run/secrets/rpc_community_certificate
-      InternalRpc__PrivateKeyPath: /run/secrets/rpc_community_private_key
-      InternalRpc__AllowedPeers__0: identity-service
-      InternalRpc__AllowedPeers__1: chat-service
-      InternalRpc__Identity__Endpoint: https://identity-service:8443
-      InternalRpc__Messaging__Endpoint: https://chat-service:8443
-      Modules__Community__Operations__KeyFiles__local1: /run/secrets/community_operation_key
+    env_file:
+    - ./services/Community/compose.env
     secrets:
     - community_database_password
     - rpc_ca
@@ -117,29 +63,8 @@ services:
     restart: unless-stopped
     image: ${SCDC_IMAGE_PREFIX:-scdc}-community-service:${SCDC_IMAGE_TAG:-latest}
   chat-service:
-    environment:
-      Authentication__Jwt__Issuer: SCDC
-      Authentication__Jwt__Audience: SCDC.WebClient
-      Authentication__Jwt__PublicKeyDirectory: /app/auth-public
-      Authentication__Jwt__KeyIds__0: identity-local-v1
-      Authentication__Sessions__Endpoint: auth-redis:6379
-      Authentication__Sessions__ReaderUser: scdc_reader
-      Authentication__Sessions__ReaderPasswordFile: /run/secrets/redis_reader_password
-      Telemetry__Enabled: 'true'
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_METRIC_EXPORT_INTERVAL: '5000'
-      ConnectionStrings__Messaging: Host=postgres;Port=5432;Database=scdc_chat;Username=scdc_messaging;Password=${MESSAGING_DB_PASSWORD:-scdc_messaging_dev}
-      Modules__Messaging__FingerprintKeyDirectory: /app/messaging-keys
-      Modules__Messaging__ActiveFingerprintKeyId: dm-local-v1
-      InternalRpc__CaPath: /run/secrets/rpc_ca
-      InternalRpc__CertificatePath: /run/secrets/rpc_monolith_certificate
-      InternalRpc__PrivateKeyPath: /run/secrets/rpc_monolith_private_key
-      InternalRpc__AllowedPeers__0: identity-service
-      InternalRpc__Identity__Endpoint: https://identity-service:8443
-      Modules__Messaging__CursorKeyRingPath: /app/messaging-cursor-keys
-      Modules__Messaging__CursorApplicationName: SCDC.UserSearch.local
-      Hosting__CommunityEnabled: 'false'
-      InternalRpc__AllowedPeers__1: community-service
+    env_file:
+    - ./services/Messaging/compose.env
     depends_on:
       postgres:
         condition: service_healthy
@@ -160,14 +85,8 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-chat-service:${SCDC_IMAGE_TAG:-latest}
   postgres:
     image: docker.io/library/postgres:18-alpine
-    environment:
-      POSTGRES_DB: scdc_chat
-      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-scdc_identity_dev}
-      COMMUNITY_DB_PASSWORD: ${COMMUNITY_DB_PASSWORD:-scdc_community_dev}
-      MESSAGING_DB_PASSWORD: ${MESSAGING_DB_PASSWORD:-scdc_messaging_dev}
-      POSTGRES_USER: scdc
-      POSTGRES_PASSWORD: scdc_dev
-      COMMUNITY_DATABASE_NAME: scdc_community
+    env_file:
+    - ./database/postgres/compose.env
     healthcheck:
       test:
       - CMD-SHELL
@@ -189,10 +108,8 @@ services:
     restart: unless-stopped
   identity-postgres:
     image: docker.io/library/postgres:18-alpine
-    environment:
-      POSTGRES_DB: scdc_identity
-      POSTGRES_USER: scdc_identity_admin
-      POSTGRES_PASSWORD_FILE: /run/secrets/identity_database_admin_password
+    env_file:
+    - ./database/postgres/identity/compose.env
     secrets:
     - identity_database_admin_password
     - identity_database_password
@@ -240,9 +157,8 @@ services:
     image: docker.io/otel/opentelemetry-collector-contrib:0.165.0
     command:
     - --config=/etc/otelcol/config.yaml
-    environment:
-      OPENOBSERVE_ROOT_EMAIL: ${OPENOBSERVE_ROOT_EMAIL:-root@scdc.local}
-      OPENOBSERVE_ROOT_PASSWORD: ${OPENOBSERVE_ROOT_PASSWORD:-ScdcObserve!2026Local}
+    env_file:
+    - ./ops/observability/compose.collector.env
     volumes:
     - ./ops/observability/collector.yaml:/etc/otelcol/config.yaml:ro,z
     depends_on:
@@ -252,14 +168,8 @@ services:
     restart: unless-stopped
   openobserve:
     image: public.ecr.aws/zinclabs/openobserve:v1.1.2
-    environment:
-      ZO_ROOT_USER_EMAIL: ${OPENOBSERVE_ROOT_EMAIL:-root@scdc.local}
-      ZO_ROOT_USER_PASSWORD: ${OPENOBSERVE_ROOT_PASSWORD:-ScdcObserve!2026Local}
-      ZO_DATA_DIR: /data
-      ZO_TELEMETRY: 'false'
-      ZO_COMPACT_DATA_RETENTION_DAYS: '14'
-      ZO_HTTP_WORKER_NUM: '2'
-      ZO_MEMORY_CACHE_ENABLED: 'false'
+    env_file:
+    - ./ops/observability/compose.openobserve.env
     ports:
     - 127.0.0.1:5080:5080
     volumes:

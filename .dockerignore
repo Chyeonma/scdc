@@ -37,3 +37,8 @@ art.txt
 
 **/.dm-keys
 **/.identity-email-keys
+
+# Deployment env files are supplied by Compose, never baked into an image.
+**/compose*.env
+**/.env
+**/.env.*
