@@ -20,7 +20,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using SCDC.BuildingBlocks.Infrastructure.Transport;
+using SCDC.Messaging.Infrastructure.Transport;
 using SCDC.Contracts.Community;
 using SCDC.Contracts.Identity;
 using SCDC.Contracts.Messaging;

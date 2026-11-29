@@ -1,10 +1,10 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Domain;
-using SCDC.Modules.Messaging.Infrastructure.Access;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Domain;
+using SCDC.Messaging.Infrastructure.Access;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
 internal sealed partial class MessagingData
 {
@@ -23,7 +23,7 @@ internal sealed partial class MessagingData
     public Task<List<GroupSummary>> ListMemberGroupsAsync(Guid actor, Guid? after, int count, CancellationToken token) => MessagingPersistenceErrors.RunAsync(async () =>
         (await MemberGroups(actor, after: after).Take(count).ToListAsync(token)).Select(ToSummary).ToList());
     public Task<ChatSpace?> LockGroupAsync(Guid actor, Guid space, bool write, CancellationToken token) => MessagingPersistenceErrors.RunAsync(async () =>
-        (await new PrivateConversationMembership(db).LockAsync(actor, space, ConversationKind.Group, write, token))?.Space);
+        (await new PrivateConversationMembership(this).LockAsync(actor, space, ConversationKind.Group, write, token))?.Space);
     public Task<bool> LockGroupMemberAsync(Guid actor, Guid space, bool write, CancellationToken token) => MessagingPersistenceErrors.RunAsync(async () =>
         await LockGroupAsync(actor, space, write, token) is not null);
     public Task<bool> HasLiveMessageAsync(Guid space, Guid message, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>

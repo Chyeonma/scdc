@@ -1,7 +1,7 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Domain;
 
 namespace SCDC.Api.Tests.Messaging;
 
@@ -85,6 +85,18 @@ public sealed class MessagingApplicationTests
         Assert.Equal("AUTHORITY_UNAVAILABLE", result.Error.Code); Assert.Equal(1, h.Disposals);
     }
 
+    [Fact]
+    public async Task Lock_contention_retries_with_fresh_permits_and_stops_after_three_attempts()
+    {
+        var h = new Harness { ContendedBegins = 2 };
+        Assert.True((await h.Sender.SendAsync(h.Send(), default)).IsSuccess);
+        Assert.Equal(3, h.Purposes.Count); Assert.Equal(2, h.Resets);
+        Assert.Single(h.Messages); Assert.Single(h.Receipts); Assert.Single(h.Events);
+        var blocked = new Harness { ContendedBegins = 10 };
+        Assert.Equal("AUTHORITY_UNAVAILABLE", (await blocked.Sender.SendAsync(blocked.Send(), default)).Error.Code);
+        Assert.Equal(3, blocked.Purposes.Count); Assert.Empty(blocked.Messages);
+    }
+
     private sealed class Harness : MessagingDataStub, IMessagingAuthority, IMessagingProfiles, IMessageFingerprints
     {
         public Guid Actor { get; } = Guid.NewGuid();
@@ -94,7 +106,7 @@ public sealed class MessagingApplicationTests
         public SendOperation? Existing;
         public bool RejectNewSend, DiscoverReplayAfterRejection, HintReplayOnly, FailCommit;
         public byte[] Fingerprint = [1];
-        public int Saves, Commits, Disposals, Hints;
+        public int Saves, Commits, Disposals, Hints, ContendedBegins, Resets;
         public List<TextMessage> Messages { get; } = [];
         public List<SendOperation> Receipts { get; } = [];
         public List<MessageOutbox> Events { get; } = [];
@@ -136,7 +148,12 @@ public sealed class MessagingApplicationTests
         public override Task<bool> HasActiveSpaceAsync(Guid space, CancellationToken ct) => Task.FromResult(true);
         public override Task<TextMessage?> TrackMessageAsync(Guid message, Guid space, CancellationToken ct) => Task.FromResult(Message);
         public override Task LockSpaceAsync(Guid space, bool writer, CancellationToken ct) { Assert.True(writer); return Task.CompletedTask; }
-        public override Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => Task.FromResult<IMessagingTransaction>(new Transaction(this));
+        public override Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct)
+        {
+            if (ContendedBegins-- > 0) throw new MessagingLockContentionException(new IOException("Confirmed lock timeout."));
+            return Task.FromResult<IMessagingTransaction>(new Transaction(this));
+        }
+        public override void ClearChanges() { Resets++; }
         public override void Add(TextMessage value) => Messages.Add(value);
         public override void Add(SendOperation value) => Receipts.Add(value);
         public override void Add(MessageOutbox value) => Events.Add(value);

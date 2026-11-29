@@ -1,9 +1,9 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 using System.Text.Json.Serialization;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 public sealed record SendTextMessage(Guid ActorId, Guid SessionId, Guid SecurityStamp,
     Guid ConversationId, Guid ClientMessageId, string? Content, DateTimeOffset AccessExpiresAt = default,

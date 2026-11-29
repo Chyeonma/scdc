@@ -1,4 +1,4 @@
-namespace SCDC.Modules.Messaging.Domain;
+namespace SCDC.Messaging.Domain;
 
 public enum ConversationKind : short
 {

@@ -1,7 +1,7 @@
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal interface IGroupData
 {

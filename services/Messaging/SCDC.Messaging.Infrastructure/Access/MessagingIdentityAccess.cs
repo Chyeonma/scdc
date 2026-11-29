@@ -3,12 +3,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.BuildingBlocks.Infrastructure;
+using SCDC.Messaging.Infrastructure;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Persistence;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Access;
+namespace SCDC.Messaging.Infrastructure.Access;
 
 internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Messaging)] IIdentityPermitIssuer issuer, TimeProvider clock) : IMessagingAuthority
 {

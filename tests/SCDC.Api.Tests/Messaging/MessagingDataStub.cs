@@ -1,6 +1,6 @@
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Domain;
 
 namespace SCDC.Api.Tests.Messaging;
 

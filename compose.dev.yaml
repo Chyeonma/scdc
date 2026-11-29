@@ -19,7 +19,7 @@ services:
   chat-service:
     build:
       context: .
-      dockerfile: services/SCDC.Api/Dockerfile
+      dockerfile: services/Messaging/SCDC.Messaging.Api/Dockerfile
     env_file:
     - ./services/Messaging/compose.dev.env
     ports:

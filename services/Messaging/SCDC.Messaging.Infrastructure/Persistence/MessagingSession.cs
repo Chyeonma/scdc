@@ -3,7 +3,7 @@ using System.Data.Common;
 using Npgsql;
 
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
 internal sealed class MessagingSession(string connectionString) : IAsyncDisposable
 {

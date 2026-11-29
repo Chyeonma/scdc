@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
 internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> options) : DbContext(options)
 {

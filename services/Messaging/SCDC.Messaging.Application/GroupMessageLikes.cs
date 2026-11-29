@@ -1,7 +1,7 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class GroupMessageLikes(IGroupMessageData data, IMessagingAuthority access) : IGroupMessageLikes
 {

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SCDC.Api.Tests.Identity;
-using SCDC.Modules.Messaging.Application;
+using SCDC.Messaging.Application;
 
 namespace SCDC.Api.Tests.Messaging;
 

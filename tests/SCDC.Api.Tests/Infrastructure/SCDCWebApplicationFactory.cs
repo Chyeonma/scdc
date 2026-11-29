@@ -39,6 +39,19 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
         })));
         builder.ConfigureServices((context, services) =>
         {
+            // Community pending-operation exceptions use its own handler in this test facade.
+            var handlerIndex = services.ToList().FindIndex(d => d.ServiceType == typeof(Microsoft.AspNetCore.Diagnostics.IExceptionHandler));
+            services.Insert(handlerIndex, ServiceDescriptor.Singleton<Microsoft.AspNetCore.Diagnostics.IExceptionHandler, ComponentOwnerExceptionHandler>());
+            services.Configure<Microsoft.AspNetCore.Http.ProblemDetailsOptions>(options =>
+            {
+                var messaging = options.CustomizeProblemDetails;
+                options.CustomizeProblemDetails = context =>
+                {
+                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers"))
+                        CommunityApi::SCDC.Community.Api.Errors.ApiProblemDetailsFactory.Enrich(context.ProblemDetails, context.HttpContext);
+                    else messaging?.Invoke(context);
+                };
+            });
             // Component regressions compose owner implementations in TestServer only.
             // Independent-host tests exercise the production gRPC path separately.
             SCDC.Modules.Identity.IdentityModule.AddIdentityModule(services, context.Configuration, configureAuthentication: false);

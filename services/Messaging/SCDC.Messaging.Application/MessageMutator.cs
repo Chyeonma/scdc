@@ -3,9 +3,9 @@ using System.Numerics;
 using System.Text.Json;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 internal sealed class MessageMutator(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, TimeProvider clock) : IMessageMutator
 {

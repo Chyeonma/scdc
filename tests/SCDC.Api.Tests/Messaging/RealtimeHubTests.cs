@@ -10,10 +10,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using SCDC.Api.Tests.Infrastructure;
-using SCDC.BuildingBlocks.Infrastructure.Authentication;
+using SCDC.Messaging.Infrastructure.Authentication;
 using SCDC.Contracts.Identity;
 using SCDC.Modules.Identity.Infrastructure.Services;
-using SCDC.Modules.Messaging.Realtime;
+using SCDC.Messaging.Api.Realtime;
 using Xunit.Abstractions;
 
 namespace SCDC.Api.Tests.Messaging;

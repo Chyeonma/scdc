@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using SCDC.Api.Tests.Infrastructure;
-using SCDC.BuildingBlocks.Infrastructure.Authentication;
+using SCDC.Messaging.Infrastructure.Authentication;
 using SCDC.Contracts.Identity;
 using SCDC.DbMigrator;
 using SCDC.Modules.Identity.Infrastructure.Services;
@@ -85,8 +85,8 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IIdentityFenceOwner>();
-                services.AddSingleton<IIdentityFenceOwner>(provider => new PostgresIdentityFenceOwner(provider.GetRequiredService<IConfiguration>(), AccessOwner.Community));
-                services.AddSingleton<IIdentityFenceOwner>(provider => owner = new FaultingOwner(new PostgresIdentityFenceOwner(provider.GetRequiredService<IConfiguration>(), AccessOwner.Messaging)));
+                services.AddSingleton<IIdentityFenceOwner>(provider => new SCDC.Modules.Community.Infrastructure.Authentication.PostgresIdentityFenceOwner(provider.GetRequiredService<IConfiguration>()));
+                services.AddSingleton<IIdentityFenceOwner>(provider => owner = new FaultingOwner(new PostgresIdentityFenceOwner(provider.GetRequiredService<IConfiguration>())));
             });
         });
         client = app.CreateClient(); settings = app.Services.GetRequiredService<IConfiguration>();
@@ -318,6 +318,11 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
         await Assert.ThrowsAsync<AccessCheckException>(() => issuer.AcquireAsync(new(actor, IdentityPurpose.CommunityManage, Guid.NewGuid(), Guid.NewGuid()), default));
     }
 
+    private static IIdentityFenceOwner CreateFenceOwner(IConfiguration configuration, AccessOwner owner) =>
+        owner == AccessOwner.Community
+            ? new SCDC.Modules.Community.Infrastructure.Authentication.PostgresIdentityFenceOwner(configuration)
+            : new PostgresIdentityFenceOwner(configuration);
+
     [Theory]
     [InlineData(AccessOwner.Community)]
     [InlineData(AccessOwner.Messaging)]
@@ -325,7 +330,7 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
     {
         var user = Guid.NewGuid(); var operation = Guid.NewGuid();
         var batch = new IdentityFenceBatch(operation, operation, 1, [new(1, user, Guid.Empty, 9)]);
-        var fence = new PostgresIdentityFenceOwner(settings, target);
+        var fence = CreateFenceOwner(settings, target);
         await fence.ApplyAsync(batch, default); await fence.ApplyAsync(batch, default);
         await fence.ApplyAsync(batch with { BatchId = Guid.NewGuid(), Scopes = [new(1, user, Guid.Empty, 2)] }, default);
         await Assert.ThrowsAsync<AccessCheckException>(() => fence.ApplyAsync(batch with { Scopes = [new(1, user, Guid.Empty, 1)] }, default));
@@ -344,7 +349,7 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
         hold.Parameters.AddWithValue("batch", batch.BatchId.ToString("D")); await hold.ExecuteNonQueryAsync();
         var timer = Stopwatch.StartNew();
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            new PostgresIdentityFenceOwner(settings, target).ApplyAsync(batch, default).WaitAsync(TimeSpan.FromSeconds(3)));
+            CreateFenceOwner(settings, target).ApplyAsync(batch, default).WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Equal(PostgresErrorCodes.LockNotAvailable, failure.SqlState);
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2));
         Assert.Equal(0L, await database.Sql($"SELECT count(*) FROM {target.ToString().ToLowerInvariant()}.fence_receipts WHERE batch_id=@id", operation));

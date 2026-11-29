@@ -1,13 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Domain;
-using SCDC.Modules.Messaging.Infrastructure.Access;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Domain;
+using SCDC.Messaging.Infrastructure.Access;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
-internal sealed partial class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData, IGroupData, IGroupMessageData
+internal sealed partial class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData, IConversationData, IGroupData, IGroupMessageData
 {
     public Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => BeginAsync([permit], ct);
     public Task<IMessagingTransaction> BeginAsync(IReadOnlyList<IdentityPermit> permits, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
@@ -139,9 +139,16 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
 
 internal static class MessagingPersistenceErrors
 {
+    private static bool IsLockTimeout(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable }) return true;
+        return false;
+    }
     public static async Task<T> RunAsync<T>(Func<Task<T>> action)
     {
         try { return await action(); }
+        catch (Exception error) when (IsLockTimeout(error)) { throw new MessagingLockContentionException(error); }
         catch (Exception error) when (MessagingFailures.Temporary(error)) { throw new MessagingUnavailableException(error); }
     }
 }

@@ -1,6 +1,6 @@
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.Modules.Messaging.Domain;
-namespace SCDC.Modules.Messaging.Application;
+using SCDC.Messaging.Domain;
+namespace SCDC.Messaging.Application;
 
 public sealed record MutateMessage(Guid ActorId, Guid SessionId, Guid SecurityStamp,
     Guid ConversationId, Guid MessageId, string? ExpectedVersion, string? Content, bool Delete, DateTimeOffset AccessExpiresAt = default,

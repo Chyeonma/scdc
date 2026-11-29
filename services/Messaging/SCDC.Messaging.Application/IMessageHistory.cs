@@ -1,7 +1,7 @@
 using SCDC.BuildingBlocks.Application.Results;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 public sealed record HistoryRequest(Guid ActorId, Guid SessionId, Guid SecurityStamp, Guid ConversationId,
     int Limit, string? Before, string? After, string? Through, DateTimeOffset AccessExpiresAt = default,

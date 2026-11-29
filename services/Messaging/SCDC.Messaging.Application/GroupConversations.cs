@@ -1,8 +1,8 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
-using SCDC.Modules.Messaging.Domain;
+using SCDC.Messaging.Domain;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 public sealed record CreateGroup(AuthenticatedSession Actor, Guid Id, string? Name, IReadOnlyList<Guid>? MemberIds);
 public sealed record ListGroups(AuthenticatedSession Actor, int Limit, Guid? After);

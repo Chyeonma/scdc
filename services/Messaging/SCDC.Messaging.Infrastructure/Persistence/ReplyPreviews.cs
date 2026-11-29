@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using SCDC.Modules.Messaging.Application;
-using SCDC.Modules.Messaging.Infrastructure.Persistence;
+using SCDC.Messaging.Application;
+using SCDC.Messaging.Infrastructure.Persistence;
 
-namespace SCDC.Modules.Messaging.Infrastructure.Persistence;
+namespace SCDC.Messaging.Infrastructure.Persistence;
 
 internal static class ReplyPreviews
 {

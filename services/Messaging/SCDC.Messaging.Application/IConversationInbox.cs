@@ -1,6 +1,6 @@
 using SCDC.BuildingBlocks.Application.Results;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 public sealed record InboxRequest(Guid ActorId, Guid SessionId, Guid SecurityStamp, int Limit = 20, string? Cursor = null, DateTimeOffset AccessExpiresAt = default);
 public sealed record DirectConversationPage(IReadOnlyList<DirectConversationResponse> Items, string? NextCursor);

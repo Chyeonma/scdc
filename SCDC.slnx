@@ -1,7 +1,5 @@
 <Solution>
   <Folder Name="/services/">
-    <Project Path="services/SCDC.Api/SCDC.Api.csproj" />
-    <Project Path="services/SCDC.BuildingBlocks/SCDC.BuildingBlocks.csproj" />
     <Project Path="services/SCDC.Contracts/SCDC.Contracts.csproj" />
   </Folder>
   <Folder Name="/services/Sample/">
@@ -34,6 +32,7 @@
     <Project Path="services/Community/SCDC.Community.Grpc/SCDC.Community.Grpc.csproj" />
   </Folder>
   <Folder Name="/services/Messaging/">
+    <Project Path="services/Messaging/SCDC.Messaging.Api/SCDC.Messaging.Api.csproj" />
     <Project Path="services/Messaging/SCDC.Messaging.Domain/SCDC.Messaging.Domain.csproj" />
     <Project Path="services/Messaging/SCDC.Messaging.Application/SCDC.Messaging.Application.csproj" />
     <Project Path="services/Messaging/SCDC.Messaging.Infrastructure/SCDC.Messaging.Infrastructure.csproj" />

@@ -1,7 +1,7 @@
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
 
-namespace SCDC.Modules.Messaging.Application;
+namespace SCDC.Messaging.Application;
 
 public sealed record OpenDirectConversation(Guid ActorId, Guid SessionId, Guid SecurityStamp, Guid PeerUserId, DateTimeOffset AccessExpiresAt = default);
 public sealed record DirectConversationResponse(Guid Id, IReadOnlyList<UserSummary> Participants,
