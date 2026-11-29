@@ -108,6 +108,7 @@ def main():
         stack.prepare()
         stack.gates()
         stack.tool('identity-email-migration')
+        stack.tool('identity-account-migration')
         stack.preflight()
         stack.run('up', '-d', '--no-build', '--remove-orphans')
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

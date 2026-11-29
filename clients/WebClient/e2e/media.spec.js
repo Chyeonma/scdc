@@ -47,8 +47,21 @@ async function pair(browser, request) {
   { timeout: 20000 }).toBe(200);
   const a = await tab(browser, first), b = await tab(browser, second);
   try {
-    const created = await request.post('/api/v1/direct-conversations', { headers: { Authorization: `Bearer ${first.accessToken}` }, data: { peerUserId: second.user.id } });
-    expect(created.status()).toBe(200); // No implicit retry of a mutation with an uncertain outcome.
+    const headers = { Authorization: `Bearer ${first.accessToken}` };
+    const open = () => request.post('/api/v1/direct-conversations', { headers, data: { peerUserId: second.user.id } });
+    let created = await open();
+    if (created.status() === 503) {
+      // Main's first EF write can exceed its 1s transaction budget on a cold host.
+      // Reconcile this fixture's inbox before one explicit recovery. DM open is
+      // idempotent by its canonical user pair; Media mutations are never retried here.
+      expect((await created.json()).code).toBe('AUTHORITY_UNAVAILABLE');
+      const inbox = await request.get('/api/v1/direct-conversations?limit=20', { headers });
+      expect(inbox.status()).toBe(200);
+      const existing = (await inbox.json()).items.find(item => item.participants.some(user => user.id === second.user.id));
+      if (!existing) { console.log('Cold Messaging DM fixture reconciled; opening the same user pair once more'); created = await open(); }
+      else created = { status: () => 200 };
+    }
+    expect(created.status()).toBe(200);
     const previous = [a.instance, b.instance];
     await Promise.all([a.page.reload(), b.page.reload()]);
     for (const [index, side] of [a, b].entries()) {
@@ -200,6 +213,9 @@ test('revoking the real session ends the call and Cloud rejects the stale partic
     await expect(dialog(a).getByText(/Phiên đăng nhập của một người đã kết thúc|Quyền truy cập đang thay đổi/)).toBeVisible({ timeout: 10000 });
     console.log(`Session revocation reached the caller UI after ${Date.now() - revokedAt}ms`);
     expect(Date.now() - revokedAt).toBeLessThan(10000);
+    // Assert production call transports close before the separate rejected-join probe.
+    await expect.poll(() => a.page.evaluate(() => window.__mediaTestPeers.every(p => p.connectionState === 'closed')),
+      { timeout: 10000 }).toBeTruthy();
     await a.page.addScriptTag({ path: 'node_modules/livekit-client/dist/livekit-client.umd.js' });
     await expect.poll(async () => a.page.evaluate(async ({ url, token }) => {
       const room = new window.LivekitClient.Room();
@@ -209,6 +225,5 @@ test('revoking the real session ends the call and Cloud rejects the stale partic
       } catch (error) { return error.status === 401 || error.status === 403; }
       finally { await room.disconnect(true); }
     }, { url: grant.body.serverUrl, token: grant.body.token }), { timeout: 15000 }).toBeTruthy();
-    await expect.poll(() => a.page.evaluate(() => window.__mediaTestPeers.every(p => p.connectionState === 'closed'))).toBeTruthy();
   } finally { await a.close(); await b.close(); }
 });

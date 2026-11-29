@@ -1,6 +1,6 @@
 # Media control với LiveKit Cloud
 
-Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có database riêng và Media Hub riêng. Triển khai này xây trên `main@0ff3d11` với Identity/Community/Messaging đã tách, không tham chiếu implementation của các service khác. Nó thay bản local SFU ở nhánh `feat/media-direct-calls`.
+Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có database riêng và Media Hub riêng. Triển khai này xây trên `main@da4e576` với Identity/Community/Messaging đã tách, không tham chiếu implementation của các service khác. Nó thay bản local SFU ở nhánh `feat/media-direct-calls`.
 
 - JWT Identity được xác minh bằng public key và Redis session view, giống các consumer trên main. Redis không sẵn sàng hoặc session đã thu hồi thì không cấp quyền gọi.
 - Hồ sơ người dùng được lấy qua hợp đồng `IdentityDirectory` bằng gRPC/mTLS; Media không đọc database Identity hoặc gọi API Identity qua host Messaging cũ. Chứng chỉ `media-service` chỉ được thêm vào allowlist, không cấp quyền xin permit cho owner khác.
