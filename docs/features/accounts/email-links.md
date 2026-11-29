@@ -194,6 +194,10 @@ Tích hợp E4-01 ngày 2026-11-26 trên nền `main@7778a8f`, chọn lọc từ
 
 Hướng dẫn chạy và bật SMTP: [Identity](../../../services/Identity/README.md#email-worker). S3-04 đã kiểm chứng worker/Gmail thật và API trong môi trường phát triển cô lập; giao diện mở link và callback delivered/bounced chưa được nghiệm thu. Job dọn dữ liệu Identity tổng quát của nhánh cũ chưa được đưa vào worker mới; cần rà riêng với ledger thu hồi và quyền runtime hiện tại.
 
+## Phần việc STEP-4
+
+[ACC-W01/02](../../project/tasks/step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient) xử lý luồng email trên trình duyệt; [ACC-W07](../../project/tasks/step-4.md#acc-w07--dọn-dữ-liệu-kỹ-thuật-và-audit-do-identity-sở-hữu) dọn dữ liệu Identity; [ACC-W08](../../project/tasks/step-4.md#acc-w08--kiểm-chứng-cấu-hình-và-vòng-đời-khóa-email-ngoài-development) kiểm chứng cấu hình/certificate; [ACC-W09](../../project/tasks/step-4.md#acc-w09--hồi-quy-và-nghiệm-thu-identity-trên-hệ-thống-tích-hợp) nghiệm thu tích hợp. Worker, policy và Gmail thật đã có bằng chứng E4-01/S3-04; các task này không làm lại phần đã hoàn tất.
+
 ## Còn mở
 
 - Nối các trang mở link xác minh/đặt lại từ email (OQ-002). Gmail dev đã kiểm chứng trong S3-04; origin phải khớp gateway khi bật overlay SMTP cho môi trường khác. Xoay certificate/key ring và dọn dữ liệu Identity tổng quát còn cần kiểm chứng.

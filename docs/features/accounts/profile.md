@@ -2,7 +2,7 @@
 
 Người dùng xem và sửa hồ sơ của mình: tên hiển thị, giới thiệu, ngôn ngữ, múi giờ. Người khác chỉ thấy ID, username và tên hiển thị.
 
-**Trạng thái:** API đọc và sửa hồ sơ đã có trong nền `900e226`. Giao diện chưa cho sửa ngôn ngữ và chưa hiện email (chỉ đọc). Chưa có test kiểm tra giá trị sau khi lưu.
+**Trạng thái:** API đọc/sửa hồ sơ đã có trong Identity hiện tại. Giao diện chưa cho sửa ngôn ngữ và chưa hiện email chỉ đọc; test lifecycle chưa đối chiếu đầy đủ giá trị sau lưu. [ACC-W03](../../project/tasks/step-4.md#acc-w03--hoàn-thiện-hồ-sơ-riêng-và-kiểm-chứng-thông-tin-công-khai) xử lý form, lưu/đọc lại và riêng tư; [ACC-W05](../../project/tasks/step-4.md#acc-w05--thống-nhất-chuẩn-hóa-và-validation-tài-khoản-từ-http-tới-database) xử lý validation/UTF-16. Bảng MVP bên dưới giữ vai trò lịch sử.
 
 Identity sở hữu hồ sơ. Module khác chỉ nhận ID, username và tên hiển thị qua hợp đồng (Contracts). Tên hiển thị không dùng để đăng nhập hay làm khóa cuộc trò chuyện.
 
