@@ -465,3 +465,31 @@ test('reset completion also clears a refresh rotation of the same JWT session', 
   pending.resolve(response(204)); await reset;
   assert.equal(tab.sessionStore.getSnapshot(), null);
 });
+
+test('profile edit keeps its displayed actor through preflight and never sends as a newer account', async () => {
+  const pending = deferred(), started = deferred(); let posts = 0;
+  const tab = await browser().openTab(async url => {
+    if (url.endsWith('/auth/refresh')) { started.resolve(); return pending.promise; }
+    posts++; return response(200, {});
+  });
+  const request = tab.updateMe({ displayName: 'Old actor draft' }, { actorId: 'user-1' });
+  const rejected = assert.rejects(request, error => error.problem?.errorCode === 'CLIENT_SESSION_CHANGED');
+  await started.promise;
+  tab.emitSession({ ...rotatedSession, refreshToken: 'other-login', user: { id: 'user-2' } });
+  pending.resolve(response(200, rotatedSession)); await rejected;
+  assert.equal(posts, 0);
+});
+
+test('profile response from the prior actor is discarded and a failed edit is not replayed', async () => {
+  const pending = deferred(), started = deferred(); let calls = 0;
+  const tab = await browser(rotatedSession).openTab(async () => { calls++; started.resolve(); return pending.promise; });
+  const request = tab.updateMe({ displayName: 'Draft' }, { actorId: 'user-1' });
+  const rejected = assert.rejects(request, error => error.problem?.errorCode === 'CLIENT_SESSION_CHANGED');
+  await started.promise;
+  tab.emitSession({ ...rotatedSession, refreshToken: 'another-login', user: { id: 'user-2' } });
+  pending.resolve(response(200, { id: 'user-1', displayName: 'Draft' })); await rejected;
+  assert.equal(calls, 1);
+  const denied = await browser(rotatedSession).openTab(async () => { calls++; return response(401, {}); });
+  await assert.rejects(denied.updateMe({ displayName: 'Draft' }, { actorId: 'user-1' }), error => error.status === 401);
+  assert.equal(calls, 2);
+});

@@ -287,7 +287,7 @@ function Application({ session }) {
       {/* USER SETTINGS MODAL */}
       {showUserSettings && (
         <UserSettingsModal
-          currentUser={currentUser}
+          currentUser={currentUser || session.user}
           onClose={() => setShowUserSettings(false)}
           onUserUpdated={(updated) => setCurrentUser(updated)}
           notify={notify}

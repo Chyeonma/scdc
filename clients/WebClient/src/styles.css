@@ -2617,3 +2617,14 @@ button:disabled {
 .community-access-choice label { display: grid; gap: 8px; }
 .community-channel-detail { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .community-channel-layout { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 700px) {
+  .settings-layout { flex-direction: column; }
+  .settings-sidebar { width: 100%; min-width: 0; padding: 12px; max-height: 35vh; overflow-y: auto; }
+  .settings-sidebar__group { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .settings-sidebar__divider { display: none; }
+  .settings-sidebar .settings-nav-item { width: auto; padding: 8px 10px; }
+  .settings-content { padding: 20px 16px; min-width: 0; min-height: 0; max-width: none; }
+  .settings-content__header { gap: 12px; }
+  .settings-content__header h2 { font-size: 1.15rem; }
+}

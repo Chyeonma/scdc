@@ -30,6 +30,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Đầu ra: hoàn thiện [ACC-S06](../../features/accounts/profile.md#contracts): cho sửa `locale`, hiển thị username/email chỉ đọc, giữ bản đang sửa khi lưu lỗi và cập nhật giá trị server trả về. Giữ phạm vi trường hiện hành; không thêm đổi email/username hoặc avatar.
 - Xong khi: đọc lại sau PATCH và reload xác nhận đúng displayName/bio/locale/timezone; hai tài khoản trùng tên vẫn phân biệt bằng ID/username. Tìm người, public summary và tác giả trong DM/Community không lộ email riêng; sửa chỉ tác động tài khoản của người gọi. Có kiểm thử qua API và trình duyệt cho AC-ACC-03, 08, 17 và TC-ACC-05/15.
 - Phụ thuộc: S3-02/S3-03 và hợp đồng hồ sơ hiện tại. Có thể bắt đầu ngay; ca biên validation phối hợp ACC-W05.
+- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-29; chờ review/merge.** Form có locale, username/email chỉ đọc, giữ draft lỗi và áp giá trị server; PATCH gắn actor và không tự replay. 29/29 browser Identity (6 ca hồ sơ), 98/98 unit frontend và build đạt, gồm riêng tư trên tìm người/DM/Community và đổi actor khi lưu. [Hồ sơ ACC-W03](../../records/verification/authentication/acc-w03-2026-11-29.md); validation biên tiếp tục ACC-W05.
 
 ## ACC-W04 · Hoàn thiện giao diện đổi mật khẩu và quản lý phiên
 - Nhãn: feat, UI/UX

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { initials } from './ServerRail.jsx';
 import { getSessions, revokeSession, logoutAll, changePassword, updateMe, logout } from '../api.js';
 
@@ -11,8 +11,11 @@ export function UserSettingsModal({
   const [activeTab, setActiveTab] = useState('profile');
   const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
+  const [locale, setLocale] = useState(currentUser?.locale || 'vi-VN');
   const [timezone, setTimezone] = useState(currentUser?.timezone || 'Asia/Ho_Chi_Minh');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const profileBusy = useRef(false);
 
   // Password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -48,19 +51,27 @@ export function UserSettingsModal({
 
   async function handleSaveProfile(e) {
     e.preventDefault();
+    if (profileBusy.current) return;
+    profileBusy.current = true;
     setSavingProfile(true);
+    setProfileError('');
     try {
       const updatedUser = await updateMe({
         displayName,
         bio,
-        locale: currentUser?.locale || 'vi-VN',
+        locale,
         timezone,
-      });
+      }, { actorId: currentUser?.id });
+      setDisplayName(updatedUser.displayName);
+      setBio(updatedUser.bio || '');
+      setLocale(updatedUser.locale);
+      setTimezone(updatedUser.timezone);
       onUserUpdated?.(updatedUser);
       notify?.('success', 'Đã cập nhật hồ sơ thành công.');
     } catch (err) {
-      notify?.(err.status === 202 ? 'warning' : 'error', err.message || 'Không thể cập nhật hồ sơ.');
+      setProfileError(err.message || 'Không thể cập nhật hồ sơ. Bản đang sửa vẫn được giữ.');
     } finally {
+      profileBusy.current = false;
       setSavingProfile(false);
     }
   }
@@ -121,7 +132,7 @@ export function UserSettingsModal({
   }
 
   return (
-    <div className="settings-overlay">
+    <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="Cài đặt tài khoản">
       <div className="settings-layout">
         {/* Settings Navigation Sidebar */}
         <aside className="settings-sidebar">
@@ -188,6 +199,7 @@ export function UserSettingsModal({
           {/* Tab 1: Profile */}
           {activeTab === 'profile' && (
             <form className="settings-form" onSubmit={handleSaveProfile}>
+              {profileError && <p className="auth-error-banner" role="alert">{profileError}</p>}
               <div className="profile-preview-box">
                 <div className="avatar-wrapper avatar-wrapper--lg">
                   <span className="avatar avatar--lg">
@@ -200,6 +212,13 @@ export function UserSettingsModal({
                 </div>
               </div>
 
+              <label className="form-group"><span>Username (chỉ đọc)</span>
+                <input type="text" value={currentUser?.username || ''} readOnly />
+              </label>
+              <label className="form-group"><span>Email (chỉ đọc)</span>
+                <input type="email" value={currentUser?.email || ''} readOnly />
+              </label>
+
               <label className="form-group">
                 <span>Tên hiển thị (Display Name)</span>
                 <input
@@ -207,6 +226,7 @@ export function UserSettingsModal({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   maxLength={64}
+                  disabled={savingProfile}
                   required
                 />
               </label>
@@ -218,8 +238,14 @@ export function UserSettingsModal({
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Viết đôi dòng về bạn..."
                   maxLength={500}
+                  disabled={savingProfile}
                   rows={3}
                 />
+              </label>
+
+              <label className="form-group"><span>Ngôn ngữ (Locale)</span>
+                <input type="text" value={locale} onChange={e => setLocale(e.target.value)} maxLength={16}
+                  required disabled={savingProfile} placeholder="vi-VN" />
               </label>
 
               <label className="form-group">
@@ -228,6 +254,9 @@ export function UserSettingsModal({
                   type="text"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
+                  maxLength={64}
+                  required
+                  disabled={savingProfile}
                 />
               </label>
 

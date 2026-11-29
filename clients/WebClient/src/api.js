@@ -354,10 +354,14 @@ export async function getMe() {
   return api('/users/me');
 }
 
-export async function updateMe(profile) {
+export async function updateMe(profile, { actorId = session?.user?.id } = {}) {
+  if (!actorId) throw new ApiError('Cần đăng nhập để cập nhật hồ sơ.', 401);
   return api('/users/me', {
     method: 'PATCH',
     body: profile,
+    actorId,
+    retry: false,
+    expectedStatus: 200,
   });
 }
 

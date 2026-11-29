@@ -60,5 +60,19 @@ export async function signIn(page, actor) {
   await page.locator('input[name="login"]').fill(actor.email);
   await page.locator('input[name="password"]').fill(actor.password);
   await page.locator('.auth-form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Mở cài đặt tài khoản' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cài đặt tài khoản', exact: true })).toBeVisible();
 }
+
+export async function verifiedAccount(request) {
+  const actor = await account(request), token = await fixtureToken(actor);
+  expect((await request.post('/api/v1/auth/verify-email', { data: { token } })).status()).toBe(204);
+  return actor;
+}
+
+export async function sessionFor(request, actor) {
+  const response = await request.post('/api/v1/auth/login', { data: { login: actor.email, password: actor.password } });
+  expect(response.status()).toBe(200);
+  return response.json();
+}
+
+export const headers = auth => ({ Authorization: `Bearer ${auth.accessToken}` });
