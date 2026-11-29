@@ -106,6 +106,7 @@ def main():
             print(f'Backend {name}: {len(expected)} discovered tests, new testhost', flush=True)
             # Sequence diagnostics identify the active test on a native crash; no automatic retries/dumps.
             command = base + ['--TestCaseFilter:' + selection, '--Blame',
+                '--Diag:' + str(folder / 'vstest.log') + ';tracelevel=error',
                 '--logger:trx;LogFileName=' + trx.name, '--ResultsDirectory:' + str(folder)]
             with (folder / 'console.log').open('w') as log:
                 result = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=900)

@@ -2,7 +2,7 @@
 
 Workflow [CI](../../.github/workflows/ci.yml) chọn các bộ kiểm tra theo file thay đổi trên mỗi pull request và main push. Trang này giải thích khi nào cần chờ test backend, khi nào chỉ cần kiểm tra nhẹ và cách giữ check bắt buộc trước khi merge.
 
-**Trạng thái cập nhật 2026-11-29:** tối ưu chọn job để xử lý [ISSUE-001](../project/tasks/issues.md#issue-001--ci-chạy-test-quá-lâu-cho-thay-đổi-nhỏ). Backend chạy tuần tự trong tiến trình testhost riêng cho Identity, Community, Messaging và phần dùng chung; giữ toàn bộ test, không chạy song song trên database chung.
+**Trạng thái cập nhật 2026-11-29:** tối ưu chọn job để xử lý [ISSUE-001](../project/tasks/issues.md#issue-001--ci-chạy-test-quá-lâu-cho-thay-đổi-nhỏ). Backend chạy trong SDK container cố định digest, tuần tự bằng testhost riêng cho Identity, Community, Messaging và phần dùng chung; giữ toàn bộ test, không chạy song song trên database chung.
 
 ## Các job
 
@@ -21,7 +21,7 @@ Thay đổi trộn nhiều nhóm lấy hợp các job cần chạy. Dockerfile, 
 | Job | Công việc | Kết quả lưu 7 ngày |
 |---|---|---|
 | `Changes, docs and script checks` | Checkout đủ lịch sử, lập kế hoạch, chạy test Python và kiểm tra tài liệu | Kế hoạch nằm trong summary của workflow |
-| `Backend` | Cài SDK .NET 10, khởi tạo PostgreSQL 18 riêng, restore và build toàn `SCDC.slnx` ở Release, chạy toàn bộ test backend | `backend-test-results`: TRX từng nhóm, tổng kết số test và sequence chẩn đoán khi crash |
+| `Backend` | Cài SDK .NET 10, khởi tạo PostgreSQL 18 riêng, restore và build toàn `SCDC.slnx` ở Release, chạy toàn bộ test trong SDK container đã kiểm chứng | `backend-test-results`: TRX từng nhóm, tổng kết số test, log lỗi test platform và sequence khi có |
 | `Frontend` | Cài Node.js 24, `npm ci`, chạy test Node và build Vite | `web-client-build`: thư mục `dist` sau khi test và build đạt |
 | `Identity database transfer` | Hai PostgreSQL instance thử riêng; 14 kiểm tra Identity, 21 Community và 21 Messaging về dữ liệu/DDL/sequence, quyền, guard, restore ngắt, chạy lại và phục hồi | `identity-transfer-summary`: chỉ kết quả đã lọc của cả ba owner |
 | `CI` | Luôn chạy; kiểm tra kế hoạch và kết quả các job được yêu cầu | Trạng thái check dùng cho quy tắc merge |
@@ -34,11 +34,13 @@ SDK được giới hạn trong major 10 bởi [global.json](../../global.json).
 
 ## Chạy đủ test backend và chẩn đoán crash
 
-Sau khi build Release và chuẩn bị database/khóa thử, chạy `python3 scripts/test_backend.py` như CI. [Runner](../../scripts/test_backend.py) phát hiện toàn bộ test trong assembly rồi chia thành bốn nhóm không giao nhau. Nhóm dùng chung nhận mọi namespace còn lại, kể cả namespace mới. Mỗi nhóm chạy một testhost mới, tuần tự trên database thử; không tự chạy lại khi lỗi.
+Sau khi build Release và chuẩn bị database/khóa thử, build image bằng `docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile`, rồi chạy `python3 scripts/test_backend_container.py` như CI. Trên Podman dùng `podman build` và thêm `--engine podman` vào lệnh Python. [Wrapper](../../scripts/test_backend_container.py) giữ nguyên đường dẫn workspace/khóa, chỉ truyền biến cấu hình test, từ chối database không kết thúc `_test` ở cả bốn connection string và giữ mật khẩu ngoài argv. Container dùng mạng host để nối PostgreSQL/Redis thử, giới hạn bộ nhớ 2 GiB. Không truyền `DOTNET_ROOT`/host path của runner vào image.
 
-Runner đối chiếu số lượng **và từng tên test** trong TRX với danh sách phát hiện. Chỉ đạt khi toàn bộ test được thực thi và pass, không thiếu, trùng, skip hoặc abort. Lỗi tiến trình và báo cáo không đầy đủ đều trả exit code lỗi. Kết quả mặc định ở `artifacts/ci/backend/<nhóm>/backend-<nhóm>.trx`; `summary.json` ghi số test phát hiện/thực thi/đạt và cờ `complete`. Không cố định tổng số test trong runner, nên test mới tự tham gia lần chạy sau.
+[Dockerfile SDK](../../tests/containers/backend-sdk.Dockerfile) cố định Microsoft SDK image đã dùng để kiểm chứng build standalone, bổ sung Python; restore/build vẫn chạy bằng SDK .NET 10 của job. Khi đổi digest, kiểm chứng lại toàn bộ backend trước khi cập nhật. Bên trong image, [runner](../../scripts/test_backend.py) phát hiện toàn bộ test trong assembly rồi chia thành bốn nhóm không giao nhau. Nhóm dùng chung nhận mọi namespace còn lại, kể cả namespace mới. Mỗi nhóm chạy một testhost mới, tuần tự trên database thử; không tự chạy lại khi lỗi. Có thể gọi trực tiếp runner này để điều tra trên runtime native của máy.
 
-Thay đổi này xuất phát từ [lần CI bị native crash sau 477 test đạt](https://github.com/Chyeonma/scdc/actions/runs/46240844627), còn 29 test chưa chạy. Chưa xác định nguyên nhân gốc của `PAL_SEHException`; tách testhost giới hạn trạng thái tích lũy giữa các nhóm. Runner bật [`--Blame`](https://github.com/microsoft/vstest/blob/main/docs/extensions/blame-datacollector.md) để lưu sequence khi tiến trình crash, không tự thu memory dump. Nếu tái diễn, xem nhóm lỗi, log step và sequence để điều tra; không coi việc chạy lại đạt là đã sửa nguyên nhân.
+Runner đối chiếu số lượng **và từng tên test** trong TRX với danh sách phát hiện. Chỉ đạt khi toàn bộ test được thực thi và pass, không thiếu, trùng, skip hoặc abort. Lỗi tiến trình và báo cáo không đầy đủ đều trả exit code lỗi. Kết quả mặc định ở `artifacts/ci/backend/<nhóm>/backend-<nhóm>.trx`; `summary.json` ghi số test phát hiện/thực thi/đạt và cờ `complete`. Log `vstest*.log` chỉ bật mức error để bổ sung dấu vết khi collector không kịp ghi sequence. Không cố định tổng số test trong runner, nên test mới tự tham gia lần chạy sau.
+
+Thay đổi này xuất phát từ [lần CI bị native crash sau 477 test đạt](https://github.com/Chyeonma/scdc/actions/runs/46240844627), còn 29 test chưa chạy. Tách testhost chưa đủ: [run tại `4b80d45`](https://github.com/Chyeonma/scdc/actions/runs/46244881193) tiếp tục crash trong nhóm Messaging sau 68/108 test. Chưa xác định nguyên nhân gốc; chuẩn hóa môi trường chạy test bằng SDK image đã kiểm chứng thay cho runtime native của GitHub runner. Phép chẩn đoán Messaging trên image đó đạt 108/108 dưới giới hạn 2 CPU/2 GiB, đỉnh khoảng 507 MiB và không ghi nhận OOM; kết quả này không chứng minh nguyên nhân crash trên host. Runner bật [`--Blame`](https://github.com/microsoft/vstest/blob/main/docs/extensions/blame-datacollector.md) để lưu sequence khi tiến trình crash, không tự thu memory dump. Nếu tái diễn, xem nhóm lỗi, log step và sequence để điều tra; không coi việc chạy lại đạt là đã sửa nguyên nhân.
 
 ## Database kiểm thử
 

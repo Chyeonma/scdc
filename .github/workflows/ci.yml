@@ -111,8 +111,10 @@ jobs:
         run: python3 scripts/test_identity_email_upgrade.py --engine docker --container "${{ job.services.postgres.id }}"
       - name: Upgrade Identity email test schema
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261126_e4-01_email_upgrade.sql
+      - name: Build backend test runtime
+        run: docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
       - name: Test backend
-        run: python3 scripts/test_backend.py
+        run: python3 scripts/test_backend_container.py
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v6
@@ -121,6 +123,7 @@ jobs:
           path: |
             artifacts/ci/backend/**/*.trx
             artifacts/ci/backend/**/Sequence*.xml
+            artifacts/ci/backend/**/vstest*.log
             artifacts/ci/backend/summary.json
           if-no-files-found: warn
           retention-days: 7

@@ -380,10 +380,11 @@ Pull request được kiểm tra bằng workflow [CI build và kiểm thử](con
 
 ```bash
 dotnet build SCDC.slnx --configuration Release
-python3 scripts/test_backend.py
+podman build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
+python3 scripts/test_backend_container.py --engine podman
 ```
 
-Bộ test gồm Identity, Community, DM/nhóm, response API, quyền, chống trùng, migration, transaction, realtime. Runner giống CI, chạy testhost riêng cho từng nhóm và đối chiếu đủ test với discovery; xem [cách chạy và chẩn đoán](continuous-integration.md#chạy-đủ-test-backend-và-chẩn-đoán-crash). Có thể dùng `dotnet test --filter` để điều tra một ca riêng, nhưng kết quả đó không thay thế lần chạy đầy đủ.
+Bộ test gồm Identity, Community, DM/nhóm, response API, quyền, chống trùng, migration, transaction, realtime. Runner giống CI, dùng SDK image cố định và testhost riêng cho từng nhóm, đối chiếu đủ test với discovery; xem [cách chạy và chẩn đoán](continuous-integration.md#chạy-đủ-test-backend-và-chẩn-đoán-crash). Dùng `docker build` và `--engine docker` nếu chọn Docker. Có thể gọi `python3 scripts/test_backend.py` trên runtime native hoặc dùng `dotnet test --filter` để điều tra một ca riêng.
 
 - Dùng PostgreSQL riêng, tên database kết thúc `_test`, user có quyền tạo và xóa database fixture.
 - Đặt connection string và token Development theo [cấu hình](#configuration); test factory tự cấp khóa RSA. DM vẫn cần khóa fingerprint theo [hồ sơ DM](../records/verification/messaging/DM-MVP.md).
@@ -525,6 +526,7 @@ export Modules__Identity__ExposeDevelopmentTokens=true
 export Modules__Messaging__Dispatcher__Enabled=false
 export Modules__Messaging__FingerprintKeyDirectory="$(mktemp -d /tmp/scdc-test-messaging-keys.XXXXXX)"
 export Modules__Messaging__ActiveFingerprintKeyId=dm-local-v1
+export Modules__Identity__UserSearch__CursorKeyRingPath="$(mktemp -d /tmp/scdc-test-user-search-keys.XXXXXX)"
 (umask 077; openssl rand 32 > "$Modules__Messaging__FingerprintKeyDirectory/dm-local-v1.key")
 ```
 
@@ -544,7 +546,9 @@ dotnet build SCDC.slnx --configuration Release --no-restore -m:1
 ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" \
   dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll \
   database/postgres/identity/20261126_e4-01_email_upgrade.sql
-python3 scripts/test_backend.py --output artifacts/community-local/backend
+"$SCDC_CONTAINER_ENGINE" build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
+python3 scripts/test_backend_container.py --engine "$SCDC_CONTAINER_ENGINE" \
+  --output artifacts/community-local/backend
 ```
 
 - Cấu hình thử ở trên tắt pooling của Identity và dành tối đa 50 kết nối Messaging để chạy ca giữ 40 transaction đồng thời; API local thông thường giữ mặc định 20 mỗi pool.
