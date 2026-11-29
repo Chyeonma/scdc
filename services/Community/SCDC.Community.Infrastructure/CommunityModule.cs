@@ -1,3 +1,4 @@
+using SCDC.Modules.Community.Application.Access;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.DataProtection;
@@ -56,6 +57,9 @@ public static class CommunityModule
         services.AddSingleton<RoleReader>();
         services.AddSingleton<ChannelReader>();
         services.AddScoped<CommunityChannelGuard>();
+        services.AddScoped<IChannelQueries, ChannelQueries>();
+        services.AddScoped<IChannelUpdateTransactions, ChannelUpdateTransactions>();
+        services.AddScoped<IChannelProvisioningOperations, ChannelProvisioningOperations>();
         services.AddScoped<IChannelService, ChannelService>();
         services.AddScoped<CommunityManagementGuard>();
         services.AddScoped<CommunityIdentityAccess>();
@@ -67,11 +71,15 @@ public static class CommunityModule
         services.AddScoped<CommunityPolicyMutations>();
         services.AddSingleton<CommunityPolicyExecutionScopes>();
         services.AddSingleton<CommunityPolicyCoordinator>();
+        services.AddSingleton<ICommunityPolicyChanges, CommunityPolicyChanges>();
         services.AddSingleton<ICommunityChangeStatusReader>(p=>p.GetRequiredService<CommunityPolicyCoordinator>());
         if (runWorkers) services.AddHostedService<CommunityAccessWorker>();
         services.AddSingleton<ChannelProvisionCoordinator>();
         services.AddScoped<IChannelReadyPermitIssuer, ChannelReadyPermitIssuer>();
         if (runWorkers) services.AddHostedService<ChannelProvisionWorker>();
+        services.AddScoped<IRoleQueries, RoleQueries>();
+        services.AddScoped<IRoleCreationTransactions, RoleCreationTransactions>();
+        services.AddSingleton<IRoleFingerprints, RoleFingerprints>();
         services.AddScoped<IRoleService, RoleService>();
         services.AddScoped<IServerCreationAccess, ServerCreationAccess>();
         services.AddScoped<IServerCreationTransactions, ServerCreationTransactions>();
@@ -79,6 +87,7 @@ public static class CommunityModule
         services.AddScoped<CreateServerUseCase>();
         services.AddScoped<IServerQueries, ServerQueries>();
         services.AddScoped<IServerService, ServerService>();
+        services.AddScoped<IMembershipJoinTransactions, MembershipJoinTransactions>();
         services.AddScoped<IMembershipService, MembershipService>();
         services.AddSingleton<IModuleDescriptor, CommunityModuleDescriptor>();
         return services;

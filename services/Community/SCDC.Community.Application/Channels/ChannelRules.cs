@@ -29,4 +29,10 @@ internal static class ChannelRules
     }
     internal static short Effect(string? value) => (short)(value == "allow" ? 1 : 2);
     internal static PermissionFailure Invalid(string field, string message) => new(new ValidationError("VALIDATION_FAILED", "Invalid channel data.", new Dictionary<string, string[]> { { field, [message] } }));
+    internal static void EnsureCapacity(int serverVersion, int accessVersion, int version = 1, int access = 1)
+    {
+        if (serverVersion == int.MaxValue || accessVersion == int.MaxValue || version == int.MaxValue || access == int.MaxValue)
+            throw PermissionFailure.Conflict("VERSION_LIMIT_REACHED", "The resource version limit has been reached.");
+    }
+
 }

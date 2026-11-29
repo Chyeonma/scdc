@@ -1,3 +1,4 @@
+using SCDC.Modules.Community.Application.Access;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Features.Channels.Application;

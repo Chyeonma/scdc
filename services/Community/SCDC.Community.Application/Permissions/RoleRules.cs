@@ -27,4 +27,10 @@ internal static class RoleRules
             throw PermissionFailure.Invalid("permissions","Specify distinct supported management permissions.");
         return permissions.Order(StringComparer.Ordinal).ToArray();
     }
+    internal static void EnsureCapacity(int serverVersion, int accessVersion, int version = 1, int access = 1)
+    {
+        if (serverVersion == int.MaxValue || accessVersion == int.MaxValue || version == int.MaxValue || access == int.MaxValue)
+            throw PermissionFailure.Conflict("VERSION_LIMIT_REACHED", "The resource version limit has been reached.");
+    }
+
 }
