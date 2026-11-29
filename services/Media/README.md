@@ -1,0 +1,62 @@
+# Media control với LiveKit Cloud
+
+Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có database riêng và Media Hub riêng. Triển khai này xây trên `main@0ff3d11` với Identity/Community/Messaging đã tách, không tham chiếu implementation của các service khác. Nó thay bản local SFU ở nhánh `feat/media-direct-calls`.
+
+- JWT Identity được xác minh bằng public key và Redis session view, giống các consumer trên main. Redis không sẵn sàng hoặc session đã thu hồi thì không cấp quyền gọi.
+- Hồ sơ người dùng được lấy qua hợp đồng `IdentityDirectory` bằng gRPC/mTLS; Media không đọc database Identity hoặc gọi API Identity qua host Messaging cũ. Chứng chỉ `media-service` chỉ được thêm vào allowlist, không cấp quyền xin permit cho owner khác.
+- SignalR `/hubs/media` điều khiển gọi đến/trạng thái. Frontend dùng SDK `livekit-client@2.25.0` nối trực tiếp tới `wss://<project>.livekit.cloud`; không có SFU/proxy signaling local hoặc cổng RTC cần mở trên máy phát triển.
+- Media backend ký token giới hạn room/identity/tab, TTL tối đa 60 giây và không vượt hạn Identity JWT. API secret ở file secret của backend, không đưa vào frontend hoặc browser storage.
+- Worker kiểm Redis và quan sát người tham gia bằng Cloud RoomService. Khi kết thúc, gọi `RemoveParticipant` cho cả hai identity để thu hồi token Cloud, rồi `DeleteRoom`. Chỉ giải phóng trạng thái bận sau khi Cloud xác nhận dọn phòng; lỗi provider được thử lại. Client nhận trạng thái kết thúc để tắt thiết bị trước khi dọn phòng hoàn tất.
+
+## Lấy cấu hình và chạy
+
+1. Tạo project dành cho phát triển tại <https://cloud.livekit.io>.
+2. Sao chép `livekit-cloud.env.example` cạnh README này thành `.env.livekit-cloud` ở gốc repo nếu chưa có file đó. Điền project URL `wss://...livekit.cloud`, API key và secret từ dashboard. Không commit file đã điền.
+3. Tại gốc repo:
+
+```sh
+make setup ENGINE=docker MEDIA_CLOUD=1
+```
+
+Những lần khởi động sau dùng `make up ENGINE=docker MEDIA_CLOUD=1`; sửa source thì `make build ENGINE=docker MEDIA_CLOUD=1` trước. `MEDIA_CLOUD=0` giữ cấu hình ba service mặc định; frontend mặc định không hiện nút gọi. Khi phát hành prebuilt image, build WebClient với `VITE_MEDIA_ENABLED=true` để dùng profile Cloud.
+
+`make init` giữ nguyên CA, các chứng chỉ và mật khẩu database hiện có; thêm chứng chỉ Media bằng cùng CA. Cloud URL/key/secret được đọc từ file env bị Git bỏ qua rồi đưa vào file Compose secrets. Thư mục mặc định `~/.local/share/scdc/media-cloud-secrets`, có thể đổi bằng `SCDC_MEDIA_SECRET_DIR`. Đổi file đầu vào bằng `SCDC_LIVEKIT_ENV_FILE`.
+
+Profile local thêm một container PostgreSQL Media độc lập với role admin/runtime riêng và volume riêng. Đây là bố trí của bản direct-call hiện tại; cấu hình đích gộp database Media lên cùng instance Community/Messaging và công cụ chuyển dữ liệu còn là công việc riêng. Không sửa database/volume của ba service hiện có. SQL bootstrap chỉ dùng cho volume Media mới, không phải công cụ nâng cấp một database đã có schema khác.
+
+Ứng dụng tại <http://localhost:3000>, debug Media tại <http://localhost:5029>. Truy cập camera/micro cần localhost hoặc HTTPS. Tạo hai tài khoản đã xác minh email, mở DM và nhấn **Gọi**; micro/camera ban đầu tắt. Chức năng chỉ dành cho DM 1–1; không bật nút gọi trong chat nhóm mới của main.
+
+`GET /api/v1/media/health` là liveness. `/api/v1/media/health/ready` kiểm bảng Media, Redis, gRPC Identity và Cloud API; 503 khi chưa xác nhận được một dependency. Kiểm tra này không tạo phòng hay participant trên Cloud. Không cần webhook hoặc tunnel để chạy local vì backend chủ động quan sát RoomService.
+
+## API đã triển khai
+
+Mọi endpoint nghiệp vụ cần JWT Identity và một tab đã đăng ký `RegisterMediaClient(clientInstanceId)` trên Hub. UUIDv4 của tab chỉ ở RAM. Operation ID chống lặp cũng là UUIDv4; call ID là UUIDv7; version là chuỗi số nguyên.
+
+| Đường dẫn, prefix `/api/v1/media` | Dữ liệu |
+|---|---|
+| `GET /state?clientInstanceId=...` | `{call:null}` hoặc snapshot hiện tại/gần nhất |
+| `GET /calls/{id}?clientInstanceId=...` | Snapshot, người ngoài nhận 404 |
+| `POST /calls` | `{peerUserId,clientInstanceId,clientOperationId}` |
+| `POST /calls/{id}/accept`, `/reject`, `/cancel`, `/end` | `{expectedVersion,clientInstanceId,clientOperationId}` |
+| `POST /calls/{id}/connection` | `{clientInstanceId}` → `{callId,serverUrl,token}` của Cloud |
+
+SignalR gửi `IncomingCall`/`CallChanged` mang `{callId,status,version}`; client đọc lại snapshot đã kiểm quyền. Refresh state/đăng ký tab mỗi 5 giây bù sự kiện bị lỡ. Khi mất response mutation, client chỉ gửi lại cùng payload/operation qua nút thử lại. Hai tab nhận đồng thời dùng expectedVersion: chỉ một tab sở hữu cuộc gọi, các tab còn lại chỉ xem trạng thái.
+
+Đổ chuông 30 giây, reconnect tối đa 30 giây. Reload tạo instance mới và không chiếm quyền của tab cũ. Restart service kết thúc call cũ vì registry chỉ ở RAM, rồi worker dọn Cloud. Giữ trạng thái bận cho call đang hoạt động và call chưa được xác nhận dọn phòng. Giới hạn hiện tại 20 người trong các call active/chờ dọn, tối đa hai người trong một call.
+
+Đây là tập con direct calls, chưa thực thi toàn bộ participation/source API của [hợp đồng Media v1](../../docs/contracts/media.openapi.json). Chưa có phòng thoại Community, UI chia sẻ màn hình, nhiều replica Media, durable notification outbox hoặc fence/permit cho toàn bộ lifecycle v1. Cloud API mất kết nối thì backend giữ claim và thử dọn lại; không công bố bảo đảm ngắt media trong 5 giây dưới mọi lỗi phân hoạch. Không có recording/egress được bật bởi mã này.
+
+## Kiểm tra
+
+```sh
+dotnet test tests/SCDC.Media.Tests
+npm --prefix clients/WebClient test
+python3 -m unittest discover -s scripts/tests
+python3 scripts/test_media_cloud.py --engine docker --keep
+```
+
+Runner Cloud tạo project Compose/database/CA/credentials thử riêng, dùng đúng các host trên main cùng Media. Nó đọc cấu hình Cloud thật trong `.env.livekit-cloud`; thiếu cấu hình thì dừng trước khi tạo container, không tự chuyển sang SFU local. Test browser dùng thiết bị giả Chromium nhưng LiveKit Cloud và RTP thật; kiểm received bytes audio/video ở hai phía, quyền tab, hủy/từ chối, deadline và thu hồi phiên/token Cloud. Đặt `SCDC_BROWSER_EXECUTABLE` nếu dùng Chromium sẵn có. Cài dependencies và Chromium Playwright trước khi chạy.
+
+Runner chỉ xóa volume của project thử do chính nó tạo khi không có `--keep`; không dùng database/secret dev. Cloud có quota/tính phí theo sử dụng; nên dùng project dev riêng. Bằng chứng và trạng thái kiểm chứng: [Media Cloud](../../docs/records/verification/media/livekit-cloud-2026-11-29.md).
+
+Khi chưa có credentials, `python3 scripts/test_media_cloud.py --control-only` chỉ chạy ca hủy/từ chối/chống lặp và đổ chuông hết giờ qua database, Redis, gRPC và SignalR thật. Chế độ này dùng endpoint không tồn tại, không nhận cuộc gọi, không truyền RTP và không được coi là đã kiểm chứng Cloud. Kết quả ghi `scope=control-only`, `media_transport_verified=false`.

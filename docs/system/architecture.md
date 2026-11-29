@@ -2,6 +2,8 @@
 
 Trang này mô tả kiến trúc hiện tại sau các lần tách Identity, Community và Messaging, ranh giới dữ liệu, và kiến trúc mục tiêu v1. Người mới đọc nên bắt đầu từ [hiện trạng](#current), sau đó xem [mục tiêu v1](#summary). Bản chụp modular monolith thuộc [MVP](../releases/mvp.md).
 
+**Cập nhật Media trên nhánh này:** gọi riêng có profile LiveKit Cloud tùy chọn, theo [DEC-174](../records/decisions/README.md#dec-174). Ba service mặc định giữ nguyên; `MEDIA_CLOUD=1` thêm Media control. [Cách chạy, ranh giới và giới hạn](../../services/Media/README.md), [trạng thái kiểm chứng](../records/verification/media/livekit-cloud-2026-11-29.md). Hồ sơ main bên dưới ghi trạng thái trước thay đổi này.
+
 **Trạng thái sau S3-07/S3-08 — 2026-11-29:** ba host độc lập Identity, Community, Messaging và ba database riêng đã chạy trên dev. Messaging đã chuyển 20 bảng/262 dòng sang `scdc_messaging`, giữ JWT/cursor/khóa và dữ liệu cũ; runtime nguồn `scdc_messaging` giữ `NOLOGIN`. [PR #64](https://github.com/Chyeonma/scdc/pull/64) đã merge vào main. [S3-04](../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng worker/Gmail thật và API trong môi trường phát triển cô lập. Media chưa tích hợp vào `main`; giao diện mở link email và nghiệm thu bốn service vẫn riêng. [Hồ sơ lần này](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi diễn tập, CI và kiểm chứng dev. Sơ đồ dưới mô tả cấu hình đang chạy.
 
 <a id="ownership"></a>
@@ -94,7 +96,7 @@ Mười điểm chính của v1; sơ đồ tại [sơ đồ v1](#v1-components),
 | 5 | Một cổng vào Nginx cho REST/SignalR, đồng thời phục vụ WebClient | [DEC-127](../records/decisions/README.md#dec-127), [DEC-140](../records/decisions/README.md#dec-140) |
 | 6 | Access token ký bất đối xứng; service xác minh JWT cục bộ rồi kiểm tra phiên trong Redis do Identity quản lý | [DEC-146](../records/decisions/README.md#dec-146), [DEC-148](../records/decisions/README.md#dec-148) |
 | 7 | Thu hồi quyền chat/media có hiệu lực trong 5 giây | [Thu hồi truy cập](access-revocation.md) |
-| 8 | Media dùng LiveKit tự host; Media control giữ vòng đời cuộc gọi/phòng | [DEC-084](../records/decisions/README.md#dec-084), [DEC-142](../records/decisions/README.md#dec-142) |
+| 8 | Media dùng LiveKit Cloud; Media control giữ vòng đời cuộc gọi/phòng | [DEC-174](../records/decisions/README.md#dec-174) thay lựa chọn tự host |
 | 9 | Mỗi service một bản chạy (API + worker + Hub nếu có), chia 4 project Api/Application/Domain/Infrastructure, nhóm mã theo tính năng | [DEC-139](../records/decisions/README.md#dec-139), [DEC-158](../records/decisions/README.md#dec-158), [DEC-159](../records/decisions/README.md#dec-159) |
 | 10 | Một Git repository chung; thư viện kỹ thuật nhỏ dùng chung, nghiệp vụ không dùng chung | [DEC-157](../records/decisions/README.md#dec-157), [DEC-160](../records/decisions/README.md#dec-160) |
 
@@ -132,7 +134,7 @@ Hệ quả: guard transaction chung của MVP đã được thay bằng permit v
 
 Mã DEC tương ứng của từng quyết định ghi ở cuối mỗi trang và trong [hồ sơ quyết định](../records/decisions/README.md). Các nhóm có thể được quyết định xen kẽ; quyết định của nhóm này không tự xác nhận nhóm khác.
 
-**Yêu cầu giữ nguyên:** Messaging dùng REST và SignalR (DEC-081); Media dùng LiveKit tự host (DEC-084); thu hồi chat và media trong 5 giây, không xác nhận được quyền thì dừng media ([thu hồi](access-revocation.md)). Đây là đầu vào thiết kế, chưa phải bằng chứng đã chạy.
+**Yêu cầu:** Messaging dùng REST và SignalR (DEC-081); Media dùng LiveKit Cloud (DEC-174); thu hồi chat và media trong 5 giây, không xác nhận được quyền thì dừng media ([thu hồi](access-revocation.md)). Đây là đầu vào thiết kế, chưa phải bằng chứng bản direct-call đã đạt mọi tình huống của v1.
 
 <a id="v1-components"></a>
 
@@ -183,7 +185,7 @@ flowchart TB
 
     subgraph SvcSFU["Media Server (LiveKit SFU)"]
         direction TB
-        SFU["LiveKit tự host · SFU<br/>Truyền audio/video"]
+        SFU["LiveKit Cloud · SFU<br/>Truyền audio/video"]
     end
 
     subgraph Monitoring["Giám sát hệ thống"]
@@ -255,6 +257,7 @@ flowchart TB
 flowchart TB
     Web["WebClient · Trình duyệt"]
     Email["Gmail SMTP<br/>Gmail cá nhân · Dịch vụ Google"]
+    SFU["LiveKit Cloud · SFU<br/>Dịch vụ được quản lý bên ngoài máy"]
 
     subgraph Machine["Máy vật lý hiện có · Phát triển/demo v1 (Docker Compose)"]
         Gateway["Nginx OSS · Gateway<br/>Chứa file build WebClient (Container riêng)"]
@@ -278,7 +281,6 @@ flowchart TB
                 Community["Community<br/>API + worker (1 bản chạy)"]
                 Messaging["Messaging<br/>API + worker<br/>Chat Hub (1 bản chạy)"]
                 Media["Media control<br/>API + worker<br/>Media Hub (1 bản chạy)"]
-                SFU["LiveKit tự host · SFU<br/>(Container riêng)"]
             end
             subgraph SharedPg["PostgreSQL chung · 1 container"]
                 direction LR
@@ -358,7 +360,7 @@ flowchart TB
 | Thành phần | Trạng thái |
 |---|---|
 | SignalR | Đã chọn; Hub chat cùng API Messaging, Hub Media riêng cùng API Media control |
-| LiveKit tự host | Đã chọn; cùng máy, container riêng |
+| LiveKit Cloud | Đã chọn theo DEC-174; SFU bên ngoài máy, Media control vẫn riêng |
 | gRPC, Protobuf, mTLS | Đã chọn cho giao tiếp nội bộ |
 | Nginx OSS | Đã chọn làm Gateway |
 | Redis | Đã chọn cho trạng thái phiên; chưa cần làm backplane |

@@ -2,7 +2,7 @@
 
 Người dùng có thể gọi riêng cho một người, hoặc vào phòng thoại trong server để nói chuyện nhóm, bật camera và chia sẻ màn hình. Gọi nhóm ngoài server không thuộc v1.
 
-**Trạng thái:** đã thiết kế, chưa có code backend. Âm thanh và video truyền qua LiveKit tự host.
+**Trạng thái:** nhánh này có Media service cho gọi riêng 1–1 qua LiveKit Cloud, tích hợp Identity/Community/Messaging đã tách trên main. [Cách chạy và API thực thi](../../../services/Media/README.md), [bằng chứng kiểm tra](../../records/verification/media/livekit-cloud-2026-11-29.md). Chưa đánh dấu toàn bộ Media v1 hoàn tất. Cloud thay lựa chọn tự host theo [DEC-174](../../records/decisions/README.md#dec-174), yêu cầu người dùng ngày 2026-11-29.
 
 **Người phụ trách:** Thái (xem [phân công](../../project/planning.md#team)). Phạm vi Media trên mobile chưa chốt, xem [Mobile](../../experience/mobile.md).
 

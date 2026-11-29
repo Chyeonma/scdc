@@ -33,6 +33,22 @@ def tool(name, *arguments):
 
 
 class ComposeOperationsTests(unittest.TestCase):
+    def test_cloud_profile_adds_media_and_stops_it_before_any_database_gates(self):
+        stack = RecordingStack(SCDC_MEDIA_CLOUD="1")
+        stack.execute("up")
+        files = [p for p in stack.command if p.endswith('.yaml')]
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), files)
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.dev.yaml'), files)
+        calls = [args for args, _ in stack.calls]
+        self.assertIn(('stop', *operations.WRITERS, 'media-service'), calls)
+        self.assertIn(('up', '-d', '--no-build', *operations.INFRASTRUCTURE, 'media-postgres'), calls)
+        self.assertLess(calls.index(('stop', *operations.WRITERS, 'media-service')), calls.index(tool('identity-cutover-gate')))
+
+    def test_cloud_prebuilt_runtime_does_not_include_development_build_configuration(self):
+        stack = RecordingStack(SCDC_MEDIA_CLOUD="1", SCDC_DEV="0")
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), stack.command)
+        self.assertNotIn(str(ROOT / 'ops/compose/compose.media-cloud.dev.yaml'), stack.command)
+
     def setUp(self):
         printing = patch("builtins.print")
         printing.start()

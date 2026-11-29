@@ -11,7 +11,7 @@ COMMUNITY = ROOT / "services/Community"
 
 class ServiceSourceBoundaryTests(unittest.TestCase):
     def test_owner_build_graphs_use_only_owner_source_and_public_dependencies(self):
-        for owner in ("Community", "Messaging"):
+        for owner in ("Community", "Messaging", "Media"):
             with self.subTest(owner=owner):
                 self.check_owner_build_graph(ROOT / "services" / owner)
 
@@ -60,7 +60,7 @@ class ServiceSourceBoundaryTests(unittest.TestCase):
                 self.assertTrue((project.parent / include).resolve().is_relative_to(project.parent))
 
     def test_owner_domain_and_application_projects_are_framework_free(self):
-        for owner in ("Identity", "Community", "Messaging"):
+        for owner in ("Identity", "Community", "Messaging", "Media"):
             base = ROOT / "services" / owner
             domain = base / f"SCDC.{owner}.Domain" / f"SCDC.{owner}.Domain.csproj"
             core = ROOT / "services/Shared/SCDC.Shared.Core/SCDC.Shared.Core.csproj"

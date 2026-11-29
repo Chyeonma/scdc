@@ -11,11 +11,16 @@ DEV ?= 1
 SAMPLE ?= 0
 ROLLBACK ?= 0
 MESSAGING_ROLLBACK ?= 0
+MEDIA_CLOUD ?= 0
 export COMPOSE COMPOSE_ARGS PYTHON SERVICE
 export SCDC_DEV = $(DEV)
 export SCDC_SAMPLE = $(SAMPLE)
 export SCDC_ROLLBACK = $(ROLLBACK)
 export SCDC_MESSAGING_ROLLBACK = $(MESSAGING_ROLLBACK)
+export SCDC_MEDIA_CLOUD = $(MEDIA_CLOUD)
+SCDC_MEDIA_SECRET_DIR ?= $(HOME)/.local/share/scdc/media-cloud-secrets
+SCDC_LIVEKIT_ENV_FILE ?= .env.livekit-cloud
+export SCDC_MEDIA_SECRET_DIR SCDC_LIVEKIT_ENV_FILE
 SCDC_REDIS_SECRET_DIR ?= $(HOME)/.local/share/scdc/redis-secrets
 export SCDC_REDIS_SECRET_DIR
 SCDC_RPC_SECRET_DIR ?= $(HOME)/.local/share/scdc/rpc-secrets
@@ -40,6 +45,7 @@ help:
 	  'SCDC — môi trường phát triển (chạy từ gốc repo)' \
 	  '' \
 	  '  make setup       Chuẩn bị .env, build, chạy và kiểm tra stack' \
+	  '  MEDIA_CLOUD=1    Bật Media + LiveKit Cloud; điền .env.livekit-cloud trước' \
 	  '  make up          Kiểm tra database rồi chạy runtime bằng image hiện có' \
 	  '  make build       Build lại image sau khi sửa code; sau đó chạy make up' \
 	  '  make migrate     Dừng ứng dụng và nâng cấp database; không tự bật writer' \
@@ -73,6 +79,10 @@ init:
 	    printf 'Đã tạo cấu hình: %s\n' "$$SCDC_ENV_FILE"; \
 	  fi
 	$(PYTHON) scripts/init_community_database_secrets.py "$$SCDC_COMMUNITY_DB_SECRET_DIR" --env-file "$$SCDC_ENV_FILE" --label-for-containers
+	@if [ "$$SCDC_MEDIA_CLOUD" = 1 ]; then \
+	  $(PYTHON) scripts/init_media_cloud_secrets.py "$$SCDC_MEDIA_SECRET_DIR" --env-file "$$SCDC_LIVEKIT_ENV_FILE" --label-for-containers && \
+	  $(PYTHON) scripts/init_rpc_certificates.py "$$SCDC_RPC_SECRET_DIR" --add-media --label-for-containers; \
+	fi
 
 setup: init
 	sh ops/setup.sh

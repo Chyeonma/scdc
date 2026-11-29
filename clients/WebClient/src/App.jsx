@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { sessionStore, getMe, listGroupConversations } from './api.js';
 import { initials, ServerRail } from './components/ServerRail.jsx';
 import { SubSidebar } from './components/SubSidebar.jsx';
@@ -17,6 +17,8 @@ import { CommunityDiscovery } from './community/CommunityDiscovery.jsx';
 import { CommunityRoles } from './community/CommunityRoles.jsx';
 import { CommunityChannels } from './community/CommunityChannels.jsx';
 import { readPending } from './community/pendingCreate.js';
+import { mediaEnabled, useMediaCall } from './media/useMediaCall.js';
+const MediaCall = lazy(() => import('./media/MediaCall.jsx').then(module => ({ default: module.MediaCall })));
 import './chat.css';
 import './community/community.css';
 
@@ -28,6 +30,7 @@ export default function App() {
 
 function Application({ session }) {
   const actorId = session?.user?.id;
+  const media = useMediaCall(actorId);
   const list = useCommunityList(actorId);
   const inbox = useConversationInbox(actorId);
   const [groupMode, setGroupMode] = useState(false);
@@ -242,7 +245,9 @@ function Application({ session }) {
         icon={conversationTitle ? initials(conversationTitle) : groupMode ? '#' : '@'}
         onOpenProfile={!groupMode && activeDm?.user ? () => setMemberProfile(activeDm.user) : undefined}
         onBack={threadOpen ? () => setThreadOpen(false) : undefined}
-        connectionState={connectionState} isDirectMessage={true} />
+        connectionState={connectionState} isDirectMessage={true}
+        onCall={mediaEnabled && !groupMode ? () => media.start(activeDm.user.id) : undefined}
+        canCall={!!activeDm?.user?.id && media.ready && !media.busy && !media.pending && (!media.call || media.call.status === 'ended')} />
       <DmChat key={actorId} actorId={actorId} author={currentUser || session.user}
         conversation={conversation} groupMode={groupMode} threadOpen={threadOpen} onStart={openConversationSearch} onOpenProfile={setMemberProfile}
         onCommitted={groupMode ? undefined : inbox.refresh} onConnectionState={setConnectionState} />
@@ -278,5 +283,6 @@ function Application({ session }) {
         setMemberProfile(null);
       }} />}
     {toastView}
+    {mediaEnabled && <Suspense fallback={null}><MediaCall media={media} actorId={actorId} /></Suspense>}
   </div>;
 }

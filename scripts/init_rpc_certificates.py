@@ -45,31 +45,46 @@ def initialize(directory: Path, include_community: bool = False) -> None:
             (stage/name).chmod(0o600 if name=='ca.key' else 0o444)
             shutil.move(stage/name,directory/name)
 
-def add_community(directory: Path) -> None:
+def add_peer(directory: Path, peer: str) -> None:
     """Extend an existing local CA without rotating either existing service identity."""
     initialize(directory)
-    names = ['community-service.crt', 'community-service.key']
+    names = [peer + '.crt', peer + '.key']
     if any((directory / name).is_symlink() for name in names):
         raise ValueError('RPC secret files must not be symlinks')
     existing = [name for name in names if (directory / name).exists()]
     if existing:
-        initialize(directory, include_community=True)
+        if len(existing) != len(names):
+            raise ValueError('Partial RPC identity exists; restore the certificate/key pair')
+        subprocess.run(['openssl', 'verify', '-CAfile', str(directory/'ca.crt'), str(directory/names[0])], check=True, stdout=subprocess.DEVNULL)
+        cert = subprocess.check_output(['openssl', 'x509', '-in', str(directory/names[0]), '-pubkey', '-noout'])
+        key = subprocess.check_output(['openssl', 'pkey', '-in', str(directory/names[1]), '-pubout'])
+        if cert != key:
+            raise ValueError('RPC certificate and private key do not match')
         return
     cert = subprocess.check_output(['openssl', 'x509', '-in', str(directory/'ca.crt'), '-pubkey', '-noout'])
     key = subprocess.check_output(['openssl', 'pkey', '-in', str(directory/'ca.key'), '-pubout'])
     if cert != key:
         raise ValueError('CA certificate and private key do not match')
-    with tempfile.TemporaryDirectory(prefix='scdc-community-rpc-', dir=directory) as temporary:
+    with tempfile.TemporaryDirectory(prefix='scdc-peer-rpc-', dir=directory) as temporary:
         stage = Path(temporary)
         def run(*args):
             subprocess.run(['openssl', *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(stage/names[1]), '-out', str(stage/'peer.csr'), '-subj', '/CN=community-service')
-        (stage/'extensions').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:community-service,DNS:localhost,IP:127.0.0.1\n')
+        run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(stage/names[1]), '-out', str(stage/'peer.csr'), '-subj', '/CN=' + peer)
+        (stage/'extensions').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:' + peer + ',DNS:localhost,IP:127.0.0.1\n')
         run('x509', '-req', '-in', str(stage/'peer.csr'), '-CA', str(directory/'ca.crt'), '-CAkey', str(directory/'ca.key'),
             '-set_serial', str(int.from_bytes(os.urandom(16), 'big')), '-out', str(stage/names[0]), '-days', '180', '-extfile', str(stage/'extensions'))
         for name in names:
             (stage/name).chmod(0o444)
             shutil.move(stage/name, directory/name)
+
+
+def add_community(directory: Path) -> None:
+    add_peer(directory, 'community-service')
+
+
+def add_media(directory: Path) -> None:
+    add_community(directory)
+    add_peer(directory, 'media-service')
 
 
 if __name__=='__main__':
@@ -78,14 +93,19 @@ if __name__=='__main__':
     parser.add_argument('--label-for-containers',action='store_true')
     parser.add_argument('--include-community', action='store_true', help='Create an isolated three-service identity set; existing partial sets are rejected')
     parser.add_argument('--add-community', action='store_true', help='Add Community using the existing CA; preserve all existing identities')
+    parser.add_argument('--add-media', action='store_true', help='Add Media and Community using the existing CA; preserve all identities')
     args=parser.parse_args()
-    if args.include_community and args.add_community:
-        parser.error('Select --include-community or --add-community')
-    if args.add_community:
+    if sum((args.include_community, args.add_community, args.add_media)) > 1:
+        parser.error('Select only one service identity mode')
+    if args.add_media:
+        add_media(args.directory)
+    elif args.add_community:
         add_community(args.directory)
     else:
         initialize(args.directory, args.include_community)
     if args.label_for_containers and Path('/sys/fs/selinux/enforce').exists():
-        names = FILES + (['community-service.crt', 'community-service.key'] if args.include_community or args.add_community else [])
+        names = FILES + (['community-service.crt', 'community-service.key'] if args.include_community or args.add_community or args.add_media else [])
+        if args.add_media:
+            names += ['media-service.crt', 'media-service.key']
         subprocess.run(['chcon','-t','container_file_t',*[str(args.directory/name) for name in names if name!='ca.key']],check=True)
     print('RPC identities ready; existing keys preserved.')

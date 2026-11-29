@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.14.0" />
+    <PackageReference Include="StackExchange.Redis" Version="3.2.0" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+    <ProjectReference Include="../SCDC.Media.Domain/SCDC.Media.Domain.csproj" />
+    <ProjectReference Include="../SCDC.Media.Application/SCDC.Media.Application.csproj" />
+    <ProjectReference Include="../../SCDC.Contracts/SCDC.Contracts.csproj" />
+    <ProjectReference Include="../../Identity/SCDC.Identity.Grpc/SCDC.Identity.Grpc.csproj" />
+  </ItemGroup>
+</Project>

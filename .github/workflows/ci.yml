@@ -115,6 +115,8 @@ jobs:
         run: docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
       - name: Test backend
         run: python3 scripts/test_backend_container.py
+      - name: Test Media Cloud control and provider adapters
+        run: dotnet test tests/SCDC.Media.Tests --configuration Release --no-build --logger "trx;LogFileName=media.trx" --results-directory artifacts/ci/backend/media
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v6

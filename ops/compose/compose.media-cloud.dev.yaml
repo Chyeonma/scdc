@@ -1,0 +1,11 @@
+services:
+  media-service:
+    build:
+      context: .
+      dockerfile: services/Media/SCDC.Media.Api/Dockerfile
+    ports:
+      - 127.0.0.1:5029:8080
+  web-client:
+    build:
+      args:
+        VITE_MEDIA_ENABLED: "true"

@@ -20,6 +20,8 @@ class Stack:
         self.messaging_rollback = self.environment.get("SCDC_MESSAGING_ROLLBACK", "0") == "1"
         self.development = self.environment.get("SCDC_DEV", "1") == "1"
         self.sample = self.environment.get("SCDC_SAMPLE", "0") == "1"
+        self.media = self.environment.get("SCDC_MEDIA_CLOUD", "0") == "1"
+        self.writers = WRITERS + (("media-service",) if self.media else ())
         env_file = Path(self.environment.get("SCDC_ENV_FILE", ".env")).expanduser()
         self.command = shlex.split(self.environment.get("COMPOSE", self.environment.get("ENGINE", "podman") + " compose"))
         if not self.command:
@@ -30,6 +32,10 @@ class Stack:
             self.command += ["-f", str(ROOT / "compose.dev.yaml")]
         if self.sample:
             self.command += ["-f", str(ROOT / "ops/compose/compose.sample.yaml")]
+        if self.media:
+            self.command += ["-f", str(ROOT / "ops/compose/compose.media-cloud.yaml")]
+            if self.development:
+                self.command += ["-f", str(ROOT / "ops/compose/compose.media-cloud.dev.yaml")]
         self.overrides = shlex.split(self.environment.get("COMPOSE_ARGS", "")) + list(arguments)
         if self.rollback:
             self.overrides += ["-f", str(ROOT / "ops/compose/compose.community-rollback.yaml")]
@@ -56,7 +62,7 @@ class Stack:
         self.run("config", "--quiet", tools=True)
 
     def start_infrastructure(self):
-        self.run("up", "-d", "--no-build", *INFRASTRUCTURE)
+        self.run("up", "-d", "--no-build", *INFRASTRUCTURE, *(("media-postgres",) if self.media else ()))
         self.wait_infrastructure()
 
     def wait_infrastructure(self):
@@ -66,6 +72,8 @@ class Stack:
             ("auth-redis", "sh", "-ec", "REDISCLI_AUTH=$(cat /run/secrets/redis_reader_password) "
              "redis-cli --user scdc_reader ping | grep -q PONG"),
         )
+        if self.media:
+            probes += (("media-postgres", "sh", "-ec", 'pg_isready -h 127.0.0.1 -U scdc_media_admin -d scdc_media'),)
         timeout = float(self.environment.get("SCDC_STARTUP_TIMEOUT", "120"))
         if timeout <= 0:
             raise ValueError("SCDC_STARTUP_TIMEOUT must be positive")
@@ -108,7 +116,7 @@ class Stack:
                 self.run("build")
             if action != "preflight":
                 # Offline updates: leave every writer stopped if any gate or migration fails.
-                self.run("stop", *WRITERS)
+                self.run("stop", *self.writers)
             if action == "preflight":
                 self.wait_infrastructure()
             else:
@@ -146,6 +154,9 @@ class Stack:
             self.run("exec", "-T", "postgres", "sh", "-ec", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"')
             self.run("exec", "-T", "identity-postgres", "sh", "-ec", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"')
             self.run("exec", "-T", "web-client", "nginx", "-t")
+            if self.media:
+                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--output", "/dev/null",
+                                "--max-time", "10", web + "/api/v1/media/health/ready"], check=True)
         else:
             raise ValueError("Unknown action: " + action)
 
