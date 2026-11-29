@@ -61,6 +61,17 @@ services:
     - ./database/postgres/identity:/opt/scdc/identity:ro,z
     profiles:
     - tools
+  identity-account-migration:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: [/bin/sh, /opt/scdc/identity/migrate-account.sh]
+    env_file:
+    - ./database/postgres/identity/compose.email-migration.env
+    secrets:
+    - identity_database_admin_password
+    volumes:
+    - ./database/postgres/identity:/opt/scdc/identity:ro,z
+    profiles:
+    - tools
   community-database-init:
     image: docker.io/library/postgres:18-alpine
     entrypoint:

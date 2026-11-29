@@ -127,7 +127,7 @@ Kết quả phải ghi kèm commit và build.
 |---|---|---|---|---|
 | UC-ACC-07 | AC-ACC-03, 08, 11, 17; TC-ACC-05, 09, 15 | `GetAsync`, `UpdateProfileAsync`; `GET` và `PATCH /users/me`; `UserDirectory`; form hồ sơ | Đọc username, `emailVerified`; PATCH trả 200 | Chưa kiểm tra giá trị sau khi lưu, quyền riêng tư và giới hạn UTF-16. Giao diện chưa cho sửa ngôn ngữ, chưa hiện email chỉ đọc. Tìm người và thông tin lịch sử DM có [bằng chứng riêng](../../records/verification/messaging/README.md) |
 
-ACC-GAP-07 định nghĩa tại [đăng ký](registration-verification.md#status): cần dùng chung fixture UTF-16 cho đăng ký và hồ sơ.
+ACC-GAP-07 định nghĩa tại [đăng ký](registration-verification.md#status). [ACC-W05](../../records/verification/authentication/acc-w05-2026-11-29.md) bổ sung fixture dùng chung và migration UTF-16; chờ review/merge.
 
 ## Còn mở
 

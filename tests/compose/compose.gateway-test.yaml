@@ -190,6 +190,8 @@ services:
         condition: service_completed_successfully
       identity-email-migration:
         condition: service_completed_successfully
+      identity-account-migration:
+        condition: service_completed_successfully
       community-cutover-gate:
         condition: service_completed_successfully
     secrets:
@@ -346,6 +348,20 @@ services:
     - ../../database/postgres/identity:/opt/scdc/identity:ro,z
     depends_on:
       identity-cutover-gate:
+        condition: service_completed_successfully
+  identity-account-migration:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: [/bin/sh, /opt/scdc/identity/migrate-account.sh]
+    environment:
+      PGHOST: identity-postgres
+      PGUSER: scdc_identity_admin
+      PGDATABASE: scdc_identity_gateway_test
+    secrets:
+    - identity_database_admin_password
+    volumes:
+    - ../../database/postgres/identity:/opt/scdc/identity:ro,z
+    depends_on:
+      identity-email-migration:
         condition: service_completed_successfully
   messaging-database-init:
     image: docker.io/library/postgres:18-alpine

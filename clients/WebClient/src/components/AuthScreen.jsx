@@ -41,7 +41,7 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
   }
 
   async function handleLogin(form) {
-    const identifier = form.get('login').trim();
+    const identifier = form.get('login');
     try {
       await login({ login: identifier, password: form.get('password') });
       onAuthenticated?.();
@@ -56,16 +56,16 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
   }
 
   async function handleRegister(form) {
-    const address = form.get('email').trim();
-    await register({ username: form.get('username').trim(), displayName: form.get('displayName').trim(),
+    const address = form.get('email');
+    const registered = await register({ username: form.get('username'), displayName: form.get('displayName'),
       email: address, password: form.get('password') });
-    setEmail(address); setMode('pending'); setResendAvailableAt(Date.now() + 60_000);
+    setEmail(registered.email); setMode('pending'); setResendAvailableAt(Date.now() + 60_000);
     setNotice('Tài khoản đã được tạo. Hãy kiểm tra email và mở liên kết xác minh.');
   }
 
   async function handleForgot(form) {
     if (Date.now() < recoveryAvailableAt) return;
-    const address = form.get('email').trim();
+    const address = form.get('email');
     await forgotPassword(address);
     setEmail(address);
     setRecoveryAvailableAt(Date.now() + 60_000);
@@ -74,7 +74,7 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
 
   async function handleResend(form) {
     if (Date.now() < resendAvailableAt) return;
-    const address = form.get('email').trim();
+    const address = form.get('email');
     await resendVerification(address);
     setEmail(address); setResendAvailableAt(Date.now() + 60_000);
     setNotice('Yêu cầu đã được tiếp nhận. Nếu email đủ điều kiện, hệ thống sẽ gửi liên kết xác minh.');
@@ -106,10 +106,10 @@ export function AuthScreen({ notify, entry, onAuthenticated }) {
     {mode === 'register' && <form className="auth-form" onSubmit={e => submit(e, handleRegister)}>
       <div className="form-row">
         <label className="form-group"><span>USERNAME</span>
-          <input name="username" placeholder="mikalz" pattern="[A-Za-z0-9_.]{3,32}" autoComplete="username" required autoFocus />
+          <input name="username" placeholder="mikalz" autoComplete="username" required autoFocus />
         </label>
         <label className="form-group"><span>TÊN HIỂN THỊ</span>
-          <input name="displayName" placeholder="Mikal" maxLength={64} required />
+          <input name="displayName" placeholder="Mikal" required />
         </label>
       </div>
       <label className="form-group"><span>EMAIL</span>

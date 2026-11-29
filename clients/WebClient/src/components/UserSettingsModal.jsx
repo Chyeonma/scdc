@@ -157,7 +157,6 @@ export function UserSettingsModal({
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  maxLength={64}
                   disabled={savingProfile}
                   required
                 />
@@ -169,14 +168,13 @@ export function UserSettingsModal({
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Viết đôi dòng về bạn..."
-                  maxLength={500}
                   disabled={savingProfile}
                   rows={3}
                 />
               </label>
 
               <label className="form-group"><span>Ngôn ngữ (Locale)</span>
-                <input type="text" value={locale} onChange={e => setLocale(e.target.value)} maxLength={16}
+                <input type="text" value={locale} onChange={e => setLocale(e.target.value)}
                   required disabled={savingProfile} placeholder="vi-VN" />
               </label>
 
@@ -186,7 +184,6 @@ export function UserSettingsModal({
                   type="text"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  maxLength={64}
                   required
                   disabled={savingProfile}
                 />

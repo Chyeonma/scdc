@@ -22,6 +22,8 @@ internal sealed class UserAccountService(IUserAccountData data, IIdentityPasswor
         UpdateProfileCommand command,
         CancellationToken cancellationToken)
     {
+        command = command with { DisplayName = IdentityInput.Text(command.DisplayName), Bio = IdentityInput.OptionalText(command.Bio),
+            Locale = IdentityInput.Text(command.Locale), Timezone = IdentityInput.Text(command.Timezone) };
         var validationError = IdentityValidation.ValidateProfile(command);
         if (validationError is not null)
         {

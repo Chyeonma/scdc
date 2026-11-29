@@ -27,7 +27,7 @@ public sealed class IdentityApplicationTests
         Assert.Equal("example", h.AddedUser!.Username);
         Assert.Equal(UserStatus.PendingVerification, h.AddedUser.Status);
         Assert.Equal("Example", h.AddedUser.Profile!.DisplayName);
-        Assert.Equal("Example@example.test", h.AddedUser.Emails.Single().Email);
+        Assert.Equal("example@example.test", h.AddedUser.Emails.Single().Email);
         Assert.Equal(h.AddedUser.AccountTokens.Single().Id, h.Policy!.ActiveTokenId);
         Assert.Equal(h.AddedUser.Id, h.Queued!.Value.User.Id);
         Assert.Equal("opaque-1", h.Queued.Value.Raw);
