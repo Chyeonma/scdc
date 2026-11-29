@@ -13,7 +13,7 @@ Các file trong thư mục này chứa task theo [lộ trình](../planning.md#ro
 
 ## Task có thể bắt đầu
 
-Rà ngày **2026-11-29**: [STEP-2 đã hoàn tất](../../records/verification/environment/s2-12-2026-11-25.md); [S3-01/S3-02/S3-03 đã có kết quả, Identity và PostgreSQL riêng đang chạy dev](../../records/verification/architecture/s3-03-2026-11-25.md). Phần S3-03 được đưa vào main bằng nhánh đồng bộ sau khi PR #46 merge vào nhánh S3-02. E4-01 đã tích hợp worker email vào Identity. S3-07/S3-08 đã triển khai và chuyển dev, chờ review/merge PR #64. Danh sách đã rà bên dưới còn **6 việc đủ phụ thuộc để bắt đầu**: S3-04 và năm việc làm sớm. Ước lượng các task tiếp theo chưa chốt; người nhận rà đầu ra, công sức và minh chứng theo [điều kiện bắt đầu](../workflow.md#readiness).
+Rà ngày **2026-11-29**: [STEP-2 đã hoàn tất](../../records/verification/environment/s2-12-2026-11-25.md); [S3-01/S3-02/S3-03 đã có kết quả, Identity và PostgreSQL riêng đang chạy dev](../../records/verification/architecture/s3-03-2026-11-25.md). Phần S3-03 được đưa vào main bằng nhánh đồng bộ sau khi PR #46 merge vào nhánh S3-02. E4-01 đã tích hợp worker email vào Identity. S3-07/S3-08 đã triển khai, chuyển dev và vào main qua PR #64. Danh sách đã rà bên dưới còn **6 việc đủ phụ thuộc để bắt đầu**: S3-04 và năm việc làm sớm. Ước lượng các task tiếp theo chưa chốt; người nhận rà đầu ra, công sức và minh chứng theo [điều kiện bắt đầu](../workflow.md#readiness).
 
 | Task | Người làm đề xuất | Phần có thể làm ngay |
 |---|---|---|
@@ -24,11 +24,11 @@ Rà ngày **2026-11-29**: [STEP-2 đã hoàn tất](../../records/verification/e
 | E4-05 | Người còn công suất; Thái kiểm tra | Đối chiếu hợp đồng và giao diện Media, ghi các chỗ thiếu |
 | E4-06 | Vg | Rà quy tắc Community theo các quyết định đã chốt; tách phần triển khai còn thiếu |
 
-E4-01 đã tích hợp và kiểm thử; S3-04 tiếp tục hoàn thiện email thật trên dev. Theo yêu cầu ngày 2026-11-25, cả 12 thẻ STEP-3 và 15 thẻ STEP-4 được công bố để đồng bộ lên Trello. S3-01/S3-02/S3-03/S3-09/S3-10 có kết quả hoàn tất trong nguồn; S3-07/S3-08 đã kiểm chứng và chuyển dev, còn review/merge. Các task khác giữ nguyên phụ thuộc và chưa tự chuyển sang đang làm. Backend STEP-4 vẫn chờ các phần STEP-3 liên quan. [PR #39](https://github.com/Chyeonma/scdc/pull/39) đã đóng; lần công bố này dùng nguyên hai file hiện tại, không áp dụng cách tách file trong PR cũ.
+E4-01 đã tích hợp và kiểm thử; S3-04 tiếp tục hoàn thiện email thật trên dev. Theo yêu cầu ngày 2026-11-25, cả 12 thẻ STEP-3 và 15 thẻ STEP-4 được công bố để đồng bộ lên Trello. S3-01/S3-02/S3-03/S3-09/S3-10 có kết quả hoàn tất trong nguồn; S3-07/S3-08 đã kiểm chứng, chuyển dev và vào main qua PR #64. Các task khác giữ nguyên phụ thuộc và chưa tự chuyển sang đang làm. Backend STEP-4 vẫn chờ các phần STEP-3 liên quan. [PR #39](https://github.com/Chyeonma/scdc/pull/39) đã đóng; lần công bố này dùng nguyên hai file hiện tại, không áp dụng cách tách file trong PR cũ.
 
 ## Nhánh tính năng chưa tích hợp
 
-S3-09/S3-10 đã hoàn tất và vào main qua [PR #50](https://github.com/Chyeonma/scdc/pull/50) và [PR #52](https://github.com/Chyeonma/scdc/pull/52). [Community](../../../services/Community/README.md) đang chạy host/database riêng trên dev, nối Identity/Messaging qua gRPC/mTLS; [hồ sơ bước 3](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu, gateway, browser và rollback. S3-07/S3-08 đã triển khai, kiểm chứng và chuyển dev ngày 2026-11-29; [PR #64](https://github.com/Chyeonma/scdc/pull/64) còn chờ review/merge. [Hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi 20 bảng/262 dòng, cursor/phiên/khóa cũ và realtime sau chuyển.
+S3-09/S3-10 đã hoàn tất và vào main qua [PR #50](https://github.com/Chyeonma/scdc/pull/50) và [PR #52](https://github.com/Chyeonma/scdc/pull/52). [Community](../../../services/Community/README.md) đang chạy host/database riêng trên dev, nối Identity/Messaging qua gRPC/mTLS; [hồ sơ bước 3](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu, gateway, browser và rollback. S3-07/S3-08 đã triển khai, kiểm chứng và chuyển dev ngày 2026-11-29; [PR #64](https://github.com/Chyeonma/scdc/pull/64) đã merge vào main. [Hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi 20 bảng/262 dòng, cursor/phiên/khóa cũ và realtime sau chuyển.
 
 | Nhánh | Bằng chứng đang có | Phần còn lại |
 |---|---|---|

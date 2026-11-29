@@ -2,7 +2,7 @@
 
 Trang này mô tả cấu trúc code backend (.NET 10), quy tắc phụ thuộc giữa các phần, và các quyết định v1 về worker, Hub, repository, chia project, thư viện dùng chung và mã sinh từ gRPC.
 
-**Trạng thái cập nhật 2026-11-29:** Identity, Community và Messaging đã chạy bằng host/database riêng trên dev. `SCDC.Messaging.Api` dùng `scdc_messaging` với runtime `scdc_messaging_service`; tài khoản nguồn `scdc_messaging` đã khóa `NOLOGIN`. Code S3-07/S3-08 chờ review/merge PR #64; xem [hồ sơ](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc tách ba service không tự xác nhận nghiệm thu bốn service hoặc đóng các task Media còn lại.
+**Trạng thái cập nhật 2026-11-29:** Identity, Community và Messaging đã chạy bằng host/database riêng trên dev. `SCDC.Messaging.Api` dùng `scdc_messaging` với runtime `scdc_messaging_service`; tài khoản nguồn `scdc_messaging` đã khóa `NOLOGIN`. Code S3-07/S3-08 đã vào main qua PR #64; xem [hồ sơ](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Community đã có adapter HTTP và hạ tầng cục bộ, không liên kết source từ API cũ hoặc tham chiếu BuildingBlocks. Community dùng `scdc_community` trên instance PostgreSQL chung với Messaging, runtime `scdc_community_service`; login nguồn `scdc_community` giữ `NOLOGIN`. [Bước 3 S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) là hồ sơ lịch sử cutover. Việc tách ba service không tự xác nhận nghiệm thu bốn service hoặc đóng các task Media còn lại.
 
 **Host Community:** chương trình mặc định ở chế độ chuẩn bị; Compose dev đặt `CommunityHost:Integrated=true` để bật worker, nhận Identity fence và gọi Messaging qua gRPC/mTLS. [Preview](../../services/Community/README.md) riêng vẫn preparation/503. Giới hạn và cấu trúc Identity xem [S3-02/S3-03](../records/verification/architecture/s3-03-2026-11-25.md); bốn service nghiệp vụ chưa tách đầy đủ.
 
@@ -28,9 +28,9 @@ services/
 │   ├── SCDC.Messaging.Domain/
 │   ├── SCDC.Messaging.Infrastructure/
 │   └── SCDC.Messaging.Grpc/
+├── Sample/                 # Service mẫu dùng trong kiểm thử gateway/JWT/telemetry
 ├── Shared/SCDC.Shared.Core/ # Kiểu JWT trust, Result, văn bản thuần .NET
-├── SCDC.Contracts/         # Interface và DTO thuần giữa owner
-├── SCDC.BuildingBlocks/    # Chỉ giữ README chỉ đường; project/source legacy đã bỏ
+└── SCDC.Contracts/          # Interface và DTO thuần giữa owner
 
 tests/SCDC.Api.Tests/       # Test backend
 tools/SCDC.DbMigrator/      # Migration/chuyển dữ liệu; chỉ tham chiếu Core và Npgsql
@@ -88,7 +88,7 @@ adapter thật. Unit test không thay cho kiểm chứng transaction hoặc thu 
 
 Mỗi trang tính năng ghi luồng API → Application → Domain và lưu trữ, dữ liệu sở hữu, hợp đồng với module khác, transaction, lỗi và tình huống đồng thời. Trang này chỉ giữ quy ước chung.
 
-Code: [Messaging host](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [CommunityModule](../../services/Community/SCDC.Community.Infrastructure/CommunityModule.cs), [phân loại BuildingBlocks](../../services/SCDC.BuildingBlocks/README.md). Các bước chuẩn bị xem [quy trình](../project/workflow.md#process).
+Code: [Messaging host](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [CommunityModule](../../services/Community/SCDC.Community.Infrastructure/CommunityModule.cs), [phân loại BuildingBlocks](#building-blocks-classification). Các bước chuẩn bị xem [quy trình](../project/workflow.md#process).
 
 <a id="source-isolation"></a>
 
@@ -275,7 +275,7 @@ Các project đặt trong `services/Sample/`, chia code theo chức năng `Healt
 
 #### Chạy và kiểm chứng
 
-[Compose phát triển](../../compose.yaml) build và chạy service mẫu cùng stack qua `podman compose up -d --build` hoặc `docker compose up -d --build`, sau khi đã chuẩn bị môi trường theo [hướng dẫn phát triển](../guides/development.md#setup). Thử `curl --fail http://localhost:3000/health` để gọi qua Nginx.
+[Compose phát triển](../../compose.yaml) bật service mẫu bằng `make setup SAMPLE=1` hoặc `make up SAMPLE=1` với image đã build, sau khi chuẩn bị môi trường theo [hướng dẫn phát triển](../guides/development.md#setup). Thêm `ENGINE=docker` nếu dùng Docker. Thử `curl --fail http://localhost:3000/health` để gọi qua Nginx.
 
 Build riêng mà không cần dựng monolith:
 
@@ -296,7 +296,7 @@ Bộ [kiểm thử gateway](../../clients/WebClient/e2e/gateway.spec.js) thêm c
 - Thư viện **không** chứa nghiệp vụ, model nghiệp vụ, model lưu trữ, quy tắc quyền hay transaction của service.
 - Không tạo transaction giữa service, không thay gRPC.
 - Biên dịch cùng ứng dụng; không thêm service hay tiến trình.
-- `Result` và quy tắc văn bản đã ở `SCDC.Shared.Core`; namespace cũ `SCDC.BuildingBlocks.Application.*` được giữ để tương thích. [BuildingBlocks](../../services/SCDC.BuildingBlocks/README.md) còn là hạ tầng legacy của Messaging; Community đã có implementation hạ tầng theo owner. [Contracts](../../services/SCDC.Contracts) chứa DTO/interface công khai và không chứa transaction hay implementation.
+- `Result` và quy tắc văn bản đã ở `SCDC.Shared.Core`; namespace cũ `SCDC.BuildingBlocks.Application.*` được giữ để tương thích. Hạ tầng đã chuyển về từng owner theo [bảng phân loại](#building-blocks-classification); project và thư mục BuildingBlocks cũ đã bỏ. [Contracts](../../services/SCDC.Contracts) chứa DTO/interface công khai và không chứa transaction hay implementation.
 
 Không áp cho thư viện bên thứ ba, hợp đồng Protobuf, mã sinh hay tiện ích test. Tham khảo [Microsoft](https://learn.microsoft.com/en-us/dotnet/architecture/microservices/multi-container-microservice-net-applications/integration-event-based-microservice-communications#integration-events).
 
@@ -322,6 +322,29 @@ S1-06 đã tạo [project Core](../../services/Shared/SCDC.Shared.Core/SCDC.Shar
 - Transaction và outbox Community nằm trong [Infrastructure của owner](../../services/Community/SCDC.Community.Infrastructure), không đưa sang Core. Application điều phối ca sử dụng qua các port theo owner; implementation gắn SQL tiếp tục ở Infrastructure. Quy tắc chung không nhận connection hoặc transaction từ provider.
 
 **Lý do:** bắt đầu với kiểu kết quả đã cần dùng chung; ít project. **Đổi lại:** có thể lặp một số cấu hình tích hợp giữa service. Phương án thêm `SCDC.Shared.Hosting` không được chọn ban đầu.
+
+<a id="building-blocks-classification"></a>
+
+### Phân loại mã BuildingBlocks cũ
+
+Project BuildingBlocks đã bỏ khi tách host Messaging. Các thư mục cũ
+`services/SCDC.BuildingBlocks` và `services/Modules` đã được dọn; mã đang dùng
+nằm trong các owner, Core và Contracts dưới đây. Namespace cũ trên các kiểu
+Core được giữ để tương thích, không phải tham chiếu tới project đã bỏ.
+
+| Phần trước đây | Nơi sở hữu hiện tại |
+|---|---|
+| Connection/pool, lỗi PostgreSQL | [Messaging.Infrastructure](../../services/Messaging/SCDC.Messaging.Infrastructure) |
+| Ghi Identity/Community fence | [Authentication của Messaging](../../services/Messaging/SCDC.Messaging.Infrastructure/Authentication); mỗi adapter cố định owner Messaging |
+| Redis reader và gRPC/mTLS | [Authentication](../../services/Messaging/SCDC.Messaging.Infrastructure/Authentication), [Transport](../../services/Messaging/SCDC.Messaging.Infrastructure/Transport) của consumer |
+| Work scope và outbox SQL nhiều owner | Bỏ bản legacy; Identity/Community/Messaging dùng transaction và outbox riêng |
+| `Result`, `Error`, mô tả module, văn bản | [Shared.Core](../../services/Shared/SCDC.Shared.Core); giữ namespace cũ để tương thích mã gọi |
+| DTO/interface công khai | [Contracts](../../services/SCDC.Contracts) và project `.Grpc` của hợp đồng |
+
+Domain/Application không nhận framework/provider. Core không chứa SQL, schema,
+fence hay chính sách quyền. Một số adapter giao thức được cài riêng tại consumer;
+khi đổi giao thức phải kiểm producer/consumer thật. [Kiểm graph nguồn trên CI](../../scripts/tests/test_service_boundaries.py)
+tiếp tục kiểm ranh giới giữa owner và dependency công khai.
 
 <a id="v1-grpc-code-generation"></a>
 
@@ -375,7 +398,7 @@ S1-06 đã tạo [project Core](../../services/Shared/SCDC.Shared.Core/SCDC.Shar
 
 ## Còn mở
 
-- **Cấu trúc:** Messaging/Media còn các task tách riêng; tiếp tục xử lý [BuildingBlocks legacy](../../services/SCDC.BuildingBlocks/README.md), bộ test theo service và CI/deploy riêng. Kiểm tra ranh giới nguồn Community đã có; chưa chứng minh toàn bộ mục tiêu v1.
+- **Cấu trúc:** Messaging đã tách host/database, chuyển dev và vào main qua PR #64; Media còn các task tích hợp. Tiếp tục tổ chức bộ test theo service và CI/deploy riêng. Graph nguồn Community/Messaging đã được kiểm; chưa chứng minh toàn bộ mục tiêu bốn service v1.
 - **D47:** tên và đường dẫn project hợp đồng; công cụ và phiên bản sinh mã; namespace; schema và import; quy tắc tương thích; thứ tự triển khai khi đổi hợp đồng.
 - **D12, D13:** số luồng xử lý; cách giành việc và thử lại; giới hạn tài nguyên; URL Hub Media; HA; xác thực Hub; hợp đồng tạo và xóa phòng giữa service.
 
