@@ -109,7 +109,6 @@ services:
       community-cutover-gate:
         condition: service_completed_successfully
     volumes:
-    - gateway-identity-email-keys:/app/email-keys
     - gateway-messaging-keys:/app/messaging-keys
     - gateway-public-keys:/app/auth-public:ro
     - gateway-messaging-cursor-keys:/app/messaging-cursor-keys
@@ -200,6 +199,7 @@ services:
     - identity_database_password
     volumes:
     - gateway-identity-keys:/app/.dm-keys/user-search
+    - gateway-identity-email-keys:/app/email-keys
     - gateway-private-keys:/app/auth-private:ro
     - gateway-public-keys:/app/auth-public:ro
   messaging-cursor-keygen:

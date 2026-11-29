@@ -4,7 +4,7 @@ Thẻ Trello của [STEP-3](../planning.md#step-3). Cách đồng bộ xem [READ
 
 Đã công bố để đồng bộ lên Trello theo yêu cầu ngày 2026-11-25.
 
-Bản khung, chưa ước lượng chi tiết. [STEP-2 đã hoàn tất theo xác nhận của người dùng sau demo S2-12 ngày 2026-11-25](../../records/verification/environment/s2-12-2026-11-25.md). S3-01/S3-02/S3-03/S3-09/S3-10 đã hoàn tất, vào main và kiểm chứng dev; Identity và Community chạy host/database riêng. Công bố 12 thẻ để theo dõi tiến độ; các task còn lại cần rà đầu ra, công sức và phụ thuộc trước khi bắt đầu. Nhánh Media vẫn cần đối chiếu nghiệm thu S1-07 và hợp đồng phiên hiện tại.
+Bản khung, chưa ước lượng chi tiết. [STEP-2 đã hoàn tất theo xác nhận của người dùng sau demo S2-12 ngày 2026-11-25](../../records/verification/environment/s2-12-2026-11-25.md). S3-01/S3-02/S3-03/S3-07/S3-08/S3-09/S3-10 đã hoàn tất, vào main và kiểm chứng dev; Identity, Community và Messaging chạy host/database riêng. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API, hồ sơ chờ review/merge. Có kết quả kỹ thuật cho 8/12 thẻ; giao diện mở link email còn riêng. Các task còn lại cần rà đầu ra, công sức và phụ thuộc trước khi bắt đầu. Nhánh Media vẫn cần đối chiếu nghiệm thu S1-07 và hợp đồng phiên hiện tại.
 
 Thứ tự triển khai hiện tại: Identity → Community → Messaging; Media làm song song từ đầu bước. Giữ mã nhóm 3a/3b/3c/3d để truy vết task cũ. Community nối RPC sang Messaging trong API cũ trước khi tách host/database Messaging. Mỗi lần tách làm theo checklist S3-01.
 
@@ -38,7 +38,7 @@ Thứ tự triển khai hiện tại: Identity → Community → Messaging; Medi
 - Đầu ra: worker gửi thư (đã ghép từ `feat/identity` ở E4-01) chạy trong service Identity (D12); cấu hình Gmail SMTP cho phát triển (D37).
 - Xong khi: đăng ký, xác minh, đặt lại mật khẩu gửi thư thật trên môi trường phát triển.
 - Phụ thuộc: S3-02, E4-01.
-- Hiện trạng: [E4-01](step-4-early.md) đã nối worker vào host Identity và kiểm chứng bằng sender giả. S3-04 tiếp tục cấu hình Gmail và gửi thư thật trên dev; chưa đánh dấu hoàn tất.
+- Kết quả: **Hoàn tất kiểm chứng worker, Gmail thật và API — 2026-11-29; hồ sơ chờ review/merge.** Worker có từ [E4-01](step-4-early.md); môi trường phát triển cô lập đã gửi hai email thật, người dùng tự mở thư và cung cấp link. Đạt 17/17 điều kiện: không lộ token Development, xác minh/đặt lại dùng một lần, mật khẩu mới đăng nhập được, mật khẩu và phiên cũ bị từ chối. Đã dọn stack thử, giữ dev dừng. [Hồ sơ S3-04](../../records/verification/authentication/s3-04-2026-11-29.md); trang WebClient xử lý link email chưa có, không thuộc nghiệm thu backend này.
 
 ## S3-05 · 3b: Khung service Media control
 - Nhãn: tech

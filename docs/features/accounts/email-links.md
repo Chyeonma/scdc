@@ -4,7 +4,7 @@ Cơ chế dùng chung cho link xác minh email và link đặt lại mật khẩ
 
 Luồng người dùng xem [đăng ký và xác minh](registration-verification.md) và [mật khẩu](password-recovery.md).
 
-**Trạng thái:** E4-01 đã tích hợp hàng đợi, worker và adapter Gmail SMTP vào các project Identity hiện tại. Đã có gửi lại xác minh, thời gian chờ 60 giây, policy token và envelope mã hóa. Kiểm chứng dùng sender giả; gửi Gmail thật trên dev thuộc S3-04. Giao diện mở link xác minh/đặt lại từ email chưa được nối. [Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md).
+**Trạng thái:** E4-01 đã tích hợp hàng đợi, worker và adapter Gmail SMTP vào các project Identity hiện tại. Đã có gửi lại xác minh, thời gian chờ 60 giây, policy token và envelope mã hóa. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng hai email Gmail thật và luồng API trong môi trường phát triển cô lập; token Development tắt, token email dùng một lần và phiên cũ bị thu hồi sau reset. Giao diện mở link xác minh/đặt lại từ email chưa được nối. [Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md).
 
 **Người phụ trách:** Vg phụ trách nghiệp vụ tài khoản, cấp và dùng token; Thái phụ trách gửi email, mẫu thư, worker, thử lại và kiểm thử phần gửi thư. Dữ liệu và worker vẫn nằm trong Identity; không có service email riêng.
 
@@ -179,7 +179,7 @@ Ngoài ra v1 cần thử: rollback không gửi thư; worker chết trước và
 
 ## Hiện trạng
 
-Cập nhật E4-01 ngày 2026-11-26 trên nền `main@7778a8f`, chọn lọc từ `feat/identity@60f4db3`.
+Tích hợp E4-01 ngày 2026-11-26 trên nền `main@7778a8f`, chọn lọc từ `feat/identity@60f4db3`; kiểm chứng Gmail thật ở S3-04 ngày 2026-11-29 trên nền `main@4053d38`.
 
 | Phần | Hiện tại |
 |---|---|
@@ -190,13 +190,13 @@ Cập nhật E4-01 ngày 2026-11-26 trên nền `main@7778a8f`, chọn lọc t�
 | Bí mật | App Password có thể cấp qua file chỉ Identity được mount; Compose lưu key ring trong volume riêng; ngoài Development cần certificate bảo vệ key ring |
 | Database | Migration owner v2 `20261126_e4-01_email_upgrade.sql`, có checksum, nhận diện bảng legacy đã rà, backfill policy/cooldown, chặn nâng cấp khi writer cũ còn kết nối; readiness chưa đạt khi thiếu bảng email |
 
-[Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md) ghi các test đồng thời, rollback, lease, restart/key ring, timeout, token bị thay và host Identity độc lập. Sender giả không chứng minh Gmail hoặc hộp thư đã nhận. `ProviderAccepted` là trạng thái SMTP đã chấp nhận.
+[Hồ sơ E4-01](../../records/verification/authentication/e4-01-2026-11-26.md) ghi các test đồng thời, rollback, lease, restart/key ring, timeout, token bị thay và host Identity độc lập. Sender giả chỉ chứng minh tích hợp worker. [Hồ sơ S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) bổ sung hai thư thật được người dùng xác nhận bằng link đã nhận, cùng 17/17 điều kiện qua API. `ProviderAccepted` là trạng thái SMTP đã chấp nhận, không phải callback delivered.
 
-Hướng dẫn chạy và bật SMTP: [Identity](../../../services/Identity/README.md#email-worker). S3-04 tiếp tục kiểm chứng Gmail thật trên dev; giao diện mở link và callback delivered/bounced chưa được nghiệm thu. Job dọn dữ liệu Identity tổng quát của nhánh cũ chưa được đưa vào worker mới; cần rà riêng với ledger thu hồi và quyền runtime hiện tại.
+Hướng dẫn chạy và bật SMTP: [Identity](../../../services/Identity/README.md#email-worker). S3-04 đã kiểm chứng worker/Gmail thật và API trong môi trường phát triển cô lập; giao diện mở link và callback delivered/bounced chưa được nghiệm thu. Job dọn dữ liệu Identity tổng quát của nhánh cũ chưa được đưa vào worker mới; cần rà riêng với ledger thu hồi và quyền runtime hiện tại.
 
 ## Còn mở
 
-- Cấp cấu hình SMTP và origin cụ thể cho dev, kiểm chứng Gmail thật và các trang mở link (S3-04, OQ-002). Xoay certificate/key ring và dọn dữ liệu Identity tổng quát còn cần kiểm chứng.
+- Nối các trang mở link xác minh/đặt lại từ email (OQ-002). Gmail dev đã kiểm chứng trong S3-04; origin phải khớp gateway khi bật overlay SMTP cho môi trường khác. Xoay certificate/key ring và dọn dữ liệu Identity tổng quát còn cần kiểm chứng.
 - Nhà cung cấp email cho bản công khai; SDK, địa chỉ gửi, webhook, hạn mức ứng dụng; công cụ bắt thư khi chạy trên máy.
 - Gói triển khai cần đối chiếu giao diện xác thực và chứng minh token xác minh và đặt lại độc lập.
 

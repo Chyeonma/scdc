@@ -2,7 +2,7 @@
 
 Người quên mật khẩu có thể đặt lại qua link gửi tới email, không cần đăng nhập. Người đã đăng nhập có thể đổi mật khẩu nếu biết mật khẩu hiện tại. Cả hai cách, khi thành công, đều đăng xuất mọi thiết bị và không tự xác minh email.
 
-**Trạng thái:** API quên, đặt lại, đổi mật khẩu đã có trong nền `900e226`. Chưa có trang đặt lại mật khẩu; giao diện chưa đăng xuất ngay sau khi đổi mật khẩu. Đặt lại cho tài khoản chưa xác minh, thời gian chờ và gửi email thật nằm ở nhánh Identity riêng ([hiện trạng email](email-links.md#status)).
+**Trạng thái:** API quên, đặt lại, đổi mật khẩu và thời gian chờ đã có trong Identity hiện tại; E4-01 hỗ trợ đặt lại cho tài khoản chưa xác minh. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng thư Gmail thật, token đặt lại dùng một lần, mật khẩu mới và thu hồi phiên cũ qua API. Chưa có trang đặt lại mật khẩu; giao diện chưa đăng xuất ngay sau khi đổi mật khẩu ([hiện trạng email](email-links.md#status)).
 
 <a id="rules"></a>
 

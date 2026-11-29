@@ -2,7 +2,7 @@
 
 Người dùng tạo tài khoản bằng email, tên tài khoản (username), tên hiển thị và mật khẩu. Tài khoản mới ở trạng thái chờ xác minh; người dùng bấm link trong email để xác minh rồi mới đăng nhập được.
 
-**Trạng thái:** API đăng ký và xác minh đã có trong nền `900e226`. Giao diện hiện tự xác minh bằng token Development thay vì email thật; chưa có trang mở link xác minh. Gửi lại email xác minh nằm ở nhánh Identity riêng ([hiện trạng email](email-links.md#status)).
+**Trạng thái:** API đăng ký, xác minh và gửi lại email đã tích hợp trong Identity hiện tại. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng nhận thư Gmail thật, dùng token một lần và đăng nhập sau xác minh qua API. Giao diện dev vẫn tự xác minh bằng token Development; chưa có trang mở link xác minh ([hiện trạng email](email-links.md#status)).
 
 <a id="rules"></a>
 
