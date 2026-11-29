@@ -27,7 +27,8 @@
     <ProjectReference Include="../Identity/SCDC.Identity.Grpc/SCDC.Identity.Grpc.csproj" />
     <ProjectReference Include="../Community/SCDC.Community.Grpc/SCDC.Community.Grpc.csproj" />
     <ProjectReference Include="../Messaging/SCDC.Messaging.Grpc/SCDC.Messaging.Grpc.csproj" />
-    <ProjectReference Include="../Modules/Messaging/SCDC.Messaging.csproj" />
+    <ProjectReference Include="../Messaging/SCDC.Messaging.Application/SCDC.Messaging.Application.csproj" />
+    <ProjectReference Include="../Messaging/SCDC.Messaging.Infrastructure/SCDC.Messaging.Infrastructure.csproj" />
   </ItemGroup>
 
 
