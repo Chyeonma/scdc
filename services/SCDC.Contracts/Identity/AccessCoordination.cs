@@ -13,7 +13,7 @@ public enum IdentityPurpose
 {
     AccountRead = 1, CommunityWrite, DmOpenNew, DmRead, DmSendNew, DmReplay,
     DmEditOwn, DmDeleteOwn, ChannelRead, ChannelSend, ChannelReplay, ChannelEditOwn,
-    ChannelDeleteOwn, ChannelCreate, CommunityManage = 17
+    ChannelDeleteOwn, ChannelCreate, CommunityManage = 17, CommunityMemberAdmission = 18
 }
 public sealed record IdentityScope(short Kind, Guid UserId, Guid SessionId, long Epoch);
 public enum IdentityAccessContext { HttpCaller = 1, ResumingAcceptedOperation = 2 }
