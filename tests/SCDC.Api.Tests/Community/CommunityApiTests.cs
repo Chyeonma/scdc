@@ -67,7 +67,7 @@ public sealed partial class CommunityApiTests : IAsyncLifetime
         if (body is not null)
             request.Content = JsonContent.Create(body);
         var path=url.Split('?')[0].Split('/',StringSplitOptions.RemoveEmptyEntries);
-        if(!omitMembership && method!=HttpMethod.Get && path.Length>=5 && path[2]=="servers" && Guid.TryParse(path[3],out var server))
+        if(!omitMembership && method!=HttpMethod.Get && path.Length>=4 && path[2]=="servers" && Guid.TryParse(path[3],out var server))
         {
             var membership=actorMembershipId??await SqlAsync("SELECT membership_id FROM community.server_members WHERE server_id=@server AND user_id=@user",("server",server),("user",actor.UserId)) as Guid?;
             if(membership is Guid id)request.Headers.Add("X-SCDC-Membership-Id",id.ToString("D"));

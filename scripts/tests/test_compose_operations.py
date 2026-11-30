@@ -48,8 +48,10 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("community-database-init"), tool("messaging-database-init"), tool("identity-cutover-gate"), tool("messaging-cutover-gate"),
             tool("community-cutover-gate"), tool("identity-email-migration"),
             tool("identity-account-migration"),
+            tool("community-admission-migration"),
             tool("identity-email-migration", "--check"),
             tool("identity-account-migration", "--check"),
+            tool("community-admission-migration", "--check"),
             ("up", "-d", "--no-build", "--remove-orphans"),
         ]]
         self.assertEqual(positions, sorted(positions))
@@ -70,7 +72,7 @@ class ComposeOperationsTests(unittest.TestCase):
 
     def test_failed_gate_or_schema_check_leaves_all_writers_stopped(self):
         for failure in [tool("messaging-cutover-gate"), tool("identity-cutover-gate"), tool("community-cutover-gate"),
-                        tool("identity-email-migration", "--check"), tool("identity-account-migration", "--check")]:
+                        tool("identity-email-migration", "--check"), tool("identity-account-migration", "--check"), tool("community-admission-migration", "--check")]:
             with self.subTest(failure=failure):
                 stack = RecordingStack(fail=failure)
                 with self.assertRaises(subprocess.CalledProcessError):
@@ -100,6 +102,7 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("identity-cutover-gate"), tool("messaging-cutover-gate"), tool("community-cutover-gate"),
             tool("identity-email-migration", "--check"),
             tool("identity-account-migration", "--check"),
+            tool("community-admission-migration", "--check"),
         ])
 
     def test_rollback_uses_rollback_gate_and_never_prepares_or_migrates(self):
@@ -108,6 +111,7 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertIn((tool("community-cutover-gate", "--rollback"), True), stack.calls)
         self.assertNotIn((tool("community-cutover-gate"), True), stack.calls)
         self.assertNotIn((tool("community-database-init"), True), stack.calls)
+        self.assertFalse(any("community-admission-migration" in args for args, _ in stack.calls))
         self.assertTrue(stack.overrides[-1].endswith("compose.community-rollback.yaml"))
         for action in ("setup", "migrate"):
             stack = RecordingStack(SCDC_ROLLBACK="1")

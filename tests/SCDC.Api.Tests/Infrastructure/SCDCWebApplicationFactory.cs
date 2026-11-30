@@ -47,7 +47,9 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
                 var messaging = options.CustomizeProblemDetails;
                 options.CustomizeProblemDetails = context =>
                 {
-                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers"))
+                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers")
+                        || context.HttpContext.Request.Path.StartsWithSegments("/api/v1/invites")
+                        || context.HttpContext.Request.Path.StartsWithSegments("/api/v1/member-invitations"))
                         CommunityApi::SCDC.Community.Api.Errors.ApiProblemDetailsFactory.Enrich(context.ProblemDetails, context.HttpContext);
                     else messaging?.Invoke(context);
                 };
@@ -73,7 +75,8 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
             foreach (var descriptor in services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
                 && (d.ImplementationType == typeof(SCDC.Modules.Community.Infrastructure.ChannelProvisionWorker)
                     || d.ImplementationType == typeof(SCDC.Modules.Identity.Infrastructure.Email.IdentityEmailWorker)
-                    || d.ImplementationType == typeof(SCDC.Modules.Identity.Infrastructure.Retention.IdentityRetentionWorker))).ToArray())
+                    || d.ImplementationType == typeof(SCDC.Modules.Identity.Infrastructure.Retention.IdentityRetentionWorker)
+                    || d.ImplementationType == typeof(SCDC.Modules.Community.Infrastructure.Invitations.InvitationCleanupWorker))).ToArray())
                 services.Remove(descriptor);
             services
                 .AddControllers()

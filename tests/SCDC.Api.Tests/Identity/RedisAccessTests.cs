@@ -41,6 +41,7 @@ public sealed class RedisAccessDatabase : IAsyncLifetime
         var roles = await File.ReadAllTextAsync(Path.Combine(Repo(), "database/postgres/module-roles.sql"));
         await Sql("BEGIN;\n" + roles[roles.IndexOf("REVOKE CREATE ON SCHEMA public FROM PUBLIC;", StringComparison.Ordinal)..]);
         await IdentityEmailTestDatabase.UpgradeAsync(Admin);
+        await CommunityAdmissionTestDatabase.UpgradeAsync(Admin);
         foreach (var owner in new[] { "Identity", "Community", "Messaging" })
         {
             var original = settings.GetConnectionString(owner) ?? root;
@@ -439,11 +440,13 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
             client.Dispose(); await app.DisposeAsync();
             await InitializeAsync(); // Same DB/Redis; fresh coordinator and healthy fence owners.
             await Wait(async () => (await database.Sql("SELECT status FROM identity.users WHERE id=@id", actor.UserId)) is short value && value == 2);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await Me(auth)).StatusCode);
             using var restarted = app.Services.CreateScope();
             var serviceAfterRestart = restarted.ServiceProvider.GetRequiredService<IAccountOperator>();
             var replay = await serviceAfterRestart.ExecuteAsync(credential, command, default);
             Assert.True(replay.IsSuccess); Assert.Equal("committed", replay.Value.Phase);
+            // DB commit precedes the final Redis snapshot. The original-command
+            // replay waits for that publication before asserting its final deny reason.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Me(auth)).StatusCode);
             Assert.Equal(1L, await database.Sql("SELECT count(*) FROM identity.security_events WHERE user_id=@id AND event_type='account_locked'", actor.UserId));
         }
         finally

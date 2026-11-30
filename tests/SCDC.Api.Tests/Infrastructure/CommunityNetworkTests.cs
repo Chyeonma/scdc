@@ -35,6 +35,28 @@ namespace SCDC.Api.Tests.Infrastructure;
 public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : IClassFixture<CommunityNetworkFixture>
 {
     [Fact]
+    public async Task Approval_and_direct_invitation_use_target_account_permits_across_real_owner_hosts()
+    {
+        var room = await fixture.Room(); var applicant = await fixture.Actor();
+        var current = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}", null, room.Owner.Token, 200);
+        var changed = await fixture.Send(fixture.Community, HttpMethod.Patch, $"/api/v1/servers/{room.Server}/join-mode",
+            new { expectedVersion = current!["version"]!.GetValue<string>(), joinMode = "approval" }, room.Owner.Token, 200, room.Membership);
+        var request = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, applicant.Token, 202);
+        var approved = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join-requests/{request!["id"]}/approve",
+            new { expectedVersion = "1" }, room.Owner.Token, 200, room.Membership);
+        Assert.Equal("approved", approved!["status"]!.GetValue<string>());
+        current = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Patch, $"/api/v1/servers/{room.Server}",
+            new { expectedVersion = current!["version"]!.GetValue<string>(), visibility = "private" }, room.Owner.Token, 200, room.Membership);
+        var recipient = await fixture.Actor();
+        var invitation = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/member-invitations",
+            new { clientOperationId = Guid.NewGuid(), recipientUserId = recipient.Session.UserId }, room.Owner.Token, 201, room.Membership);
+        var membership = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/member-invitations/{invitation!["id"]}/accept", null, recipient.Token, 200);
+        Assert.Equal("active", membership!["status"]!.GetValue<string>());
+        Assert.Equal(0L, await fixture.Sql("Community", "SELECT count(*) FROM pg_namespace WHERE nspname IN('identity','messaging')"));
+    }
+
+    [Fact]
     public async Task Community_REST_requires_bearer_header_and_does_not_accept_query_credentials()
     {
         var room = await fixture.Room();
@@ -344,6 +366,7 @@ public sealed class CommunityNetworkFixture : IAsyncLifetime
             {
                 foreach (var file in new[] { "schema.sql", "baseline.sql", "runtime-grants.sql" })
                     await Execute(databases[owner], await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/community", file)));
+                await CommunityAdmissionTestDatabase.UpgradeAsync(databases[owner]);
             }
             else if (owner == "Identity")
             {

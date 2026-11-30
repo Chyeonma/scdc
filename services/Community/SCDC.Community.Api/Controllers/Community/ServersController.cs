@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,10 @@ namespace SCDC.Community.Api.Controllers.Community;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateServerRequest(Guid ClientOperationId, string? Name, string? Description, string? Visibility = "public");
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateServerRequest(string? ExpectedVersion, JsonElement Name, JsonElement Description, JsonElement Visibility);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateJoinModeRequest(string? ExpectedVersion, string? JoinMode);
 
 [Authorize]
 [Route("api/v1/servers")]
@@ -47,4 +52,27 @@ public sealed class ServersController(IServerService servers) : ApiControllerBas
     [HttpGet("{serverId:guid}/membership/me")]
     public async Task<ActionResult<MembershipView>> Membership(Guid serverId, CancellationToken ct)
         => FromResult(await servers.GetMembershipAsync(Actor, serverId, ct));
+
+    [HttpPatch("{serverId:guid}")]
+    [RequestSizeLimit(16_384)]
+    public async Task<ActionResult<ServerDetail>> Update(Guid serverId, UpdateServerRequest request, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var hasName = request.Name.ValueKind != JsonValueKind.Undefined;
+        var hasDescription = request.Description.ValueKind != JsonValueKind.Undefined;
+        var hasVisibility = request.Visibility.ValueKind != JsonValueKind.Undefined;
+        if (hasName && request.Name.ValueKind != JsonValueKind.String) errors["name"] = ["Name must be a string."];
+        if (hasDescription && request.Description.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) errors["description"] = ["Description must be a string or null."];
+        if (hasVisibility && request.Visibility.ValueKind != JsonValueKind.String) errors["visibility"] = ["Visibility must be a string."];
+        if (errors.Count != 0) return ApiErrorMapper.ToObjectResult(new SCDC.BuildingBlocks.Application.Results.ValidationError("VALIDATION_FAILED", "Invalid server data.", errors), HttpContext);
+        return FromResult(await servers.UpdateAsync(CommunityHttpActor.Read(this, true), serverId,
+            new(request.ExpectedVersion, hasName, hasName ? request.Name.GetString() : null,
+                hasDescription, hasDescription ? request.Description.GetString() : null,
+                hasVisibility, hasVisibility ? request.Visibility.GetString() : null), ct));
+    }
+    [HttpPatch("{serverId:guid}/join-mode")]
+    [RequestSizeLimit(4096)]
+    public async Task<ActionResult<ServerDetail>> JoinMode(Guid serverId, UpdateJoinModeRequest request, CancellationToken ct)
+        => FromResult(await servers.UpdateJoinModeAsync(CommunityHttpActor.Read(this, true), serverId,
+            new(request.ExpectedVersion, request.JoinMode), ct));
 }

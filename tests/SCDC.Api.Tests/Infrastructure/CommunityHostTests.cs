@@ -41,6 +41,10 @@ public sealed class CommunityHostTests(CommunityHostFixture fixture) : IClassFix
     [InlineData("GET", "/api/v1/servers")]
     [InlineData("POST", "/api/v1/servers")]
     [InlineData("GET", "/API/V1/SERVERS/search?q=test")]
+    [InlineData("GET", "/api/v1/member-invitations")]
+    [InlineData("POST", "/api/v1/invites/preview")]
+    [InlineData("POST", "/api/v1/%69nvites/join")]
+    [InlineData("POST", "/api/v1/member-invitations/11111111-1111-4111-8111-111111111111/accept")]
     [InlineData("POST", "/api/v1/servers/11111111-1111-4111-8111-111111111111/channels")]
     [InlineData("PUT", "/api/v1/servers/11111111-1111-4111-8111-111111111111/channels/22222222-2222-4222-8222-222222222222/access")]
     public async Task Business_requests_are_blocked_before_authentication_or_owner_mutation(string method, string path)
@@ -71,19 +75,23 @@ public sealed class CommunityHostTests(CommunityHostFixture fixture) : IClassFix
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var paths = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("paths");
         Assert.NotEmpty(paths.EnumerateObject());
-        Assert.All(paths.EnumerateObject(), path => Assert.StartsWith("/api/v1/servers", path.Name));
+        var roots = new[] { "/api/v1/servers", "/api/v1/invites", "/api/v1/member-invitations" };
+        Assert.All(paths.EnumerateObject(), path => Assert.Contains(roots,
+            root => path.Name == root || path.Name.StartsWith(root + "/", StringComparison.Ordinal)));
+        Assert.True(paths.TryGetProperty("/api/v1/invites/preview", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/member-invitations", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.PostAsync("/hubs/chat/negotiate?negotiateVersion=1", null)).StatusCode);
     }
 
     [Fact]
-    public async Task Fresh_baseline_matches_source_columns_and_contains_no_foreign_owner_dependencies()
+    public async Task Upgraded_owner_schema_matches_source_columns_and_contains_no_foreign_owner_dependencies()
     {
         var source = """
             SELECT table_name||':'||column_name||':'||data_type||':'||is_nullable
             FROM information_schema.columns WHERE table_schema='community' ORDER BY table_name,ordinal_position
             """;
         Assert.Equal(await fixture.Rows(fixture.AdminSource, source), await fixture.Rows(fixture.AdminTarget, source));
-        Assert.Equal(21L, await fixture.Scalar("SELECT count(*) FROM pg_tables WHERE schemaname='community'"));
+        Assert.Equal(23L, await fixture.Scalar("SELECT count(*) FROM pg_tables WHERE schemaname='community'"));
         Assert.Equal(0L, await fixture.Scalar("""
             SELECT count(*) FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
             JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_class r ON r.oid=c.confrelid
@@ -154,6 +162,7 @@ public sealed class CommunityHostFixture : IAsyncLifetime
             await Execute(AdminTarget, await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/community", name)));
         var runtime = Environment.GetEnvironmentVariable("ConnectionStrings__Community")
             ?? throw new InvalidOperationException("Community runtime test role is required.");
+        await CommunityAdmissionTestDatabase.UpgradeAsync(AdminTarget);
         Factory = CreateFactory(new NpgsqlConnectionStringBuilder(runtime) { Database = database, Pooling = false }.ConnectionString);
         Client = Factory.CreateClient();
     }

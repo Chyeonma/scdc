@@ -117,6 +117,10 @@ jobs:
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261129_acc-w06_operator.sql
       - name: Upgrade Identity retention test schema
         run: ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/identity/20261130_acc-w07_retention.sql
+      - name: Upgrade Community admission and invitations test schema
+        run: |
+          ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/community/20261130_com-w09_admission.sql
+          ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll database/postgres/community/20261130_com-w10_invitations.sql
       - name: Build backend test runtime
         run: docker build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
       - name: Test backend
