@@ -21,7 +21,7 @@ Mỗi trang gồm quy tắc, luồng, giao diện, API, dữ liệu, tiêu chí 
 
 ## Hiện trạng và bằng chứng
 
-- ACC-W01–05 đã merge ở PR #68: xác minh/khôi phục qua email trên WebClient, hồ sơ, giao diện phiên/bảo mật và validation. [ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md) bổ sung khóa/mở khóa qua CLI có phân quyền, chờ review/merge. Còn W07 (dọn dữ liệu), W08 (khóa/cấu hình email), W09 (hồi quy và nghiệm thu tích hợp); chưa xác nhận hoàn tất toàn bộ Identity.
+- ACC-W01–05 đã merge ở PR #68: xác minh/khôi phục qua email trên WebClient, hồ sơ, giao diện phiên/bảo mật và validation. [ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md) đã merge qua PR #69. [ACC-W07](../../records/verification/authentication/acc-w07-2026-11-30.md) (dọn dữ liệu) và [ACC-W08](../../records/verification/authentication/acc-w08-2026-11-30.md) (khóa/cấu hình email) đã kiểm chứng cục bộ, chờ review/merge. Còn ACC-W09 và phần nghiệm thu xuyên service; chưa xác nhận hoàn tất toàn bộ Identity.
 - Các bảng ghi nền MVP là snapshot lịch sử. Hiện trạng host/database và email cập nhật theo S3-02/S3-03, E4-01 và S3-04; xem hồ sơ tương ứng.
 - Kết quả kiểm thử được ghi trong hồ sơ của từng gói, kèm commit và môi trường. Danh sách ca kiểm thử hay fixture không tự có nghĩa là đã đạt.
 - [Hồ sơ tích hợp](../../records/verification/messaging/merge-2026-10-13.md) không thay cho nghiệm thu toàn bộ tài khoản hoặc gửi email thật.

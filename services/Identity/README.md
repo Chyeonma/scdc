@@ -83,6 +83,21 @@ qua API trong môi trường phát triển cô lập. Giao diện xác minh đã
 trang reset đã có [ACC-W02](../../docs/records/verification/authentication/acc-w02-2026-11-29.md). [Hồ sơ tích hợp E4-01](../../docs/records/verification/authentication/e4-01-2026-11-26.md)
 ghi các ca đồng thời, retry và restart với sender giả.
 
+ACC-W08 bổ sung [cấu hình và runbook xoay khóa email](../../docs/guides/email-key-rotation.md).
+Ngoài Development bắt buộc HTTPS origin, secret qua file tuyệt đối, active PFX
+có RSA private key còn hạn và ring riêng được mã hóa. Startup từ chối ring
+plaintext từ Development, thiếu certificate giải mã key cũ hoặc cấu hình sai;
+không tự xóa/thay ring. Mảng `DecryptionCertificates` giữ certificate cũ chỉ để
+giải mã, kể cả khi chúng đã hết hạn. Sample env ở
+[compose.email-secure.env.example](compose.email-secure.env.example), không tự nạp.
+
+Chế độ `dotnet SCDC.Identity.Api.dll --rotate-email-key` chạy một lần với config/
+ring email, trước khi dựng runtime; không mở listener, kết nối DB/SMTP, sửa JWT
+hoặc cursor. Nó tạo Data Protection key mới bọc bằng active certificate; phải
+dừng mọi writer, giữ certificate cũ và restart toàn bộ Identity theo runbook.
+Không tự revoke/xóa key. [Hồ sơ ACC-W08](../../docs/records/verification/authentication/acc-w08-2026-11-30.md)
+phân biệt kiểm chứng Staging/sender thử với Gmail thật đã có ở S3-04.
+
 ## Khóa và mở khóa tài khoản — ACC-W06
 
 [CLI operator](SCDC.Identity.Operator/README.md) gọi RPC nội bộ bằng chứng thư

@@ -10,6 +10,15 @@ Luồng người dùng xem [đăng ký và xác minh](registration-verification.
 
 Backup key ring và khôi phục từ backup để [sau v1](../../project/overview.md#backup-scope). v1 vẫn phải giữ key ring qua khởi động lại, bảo vệ và xoay khóa, và worker tiếp tục được sau khi khởi động lại.
 
+[ACC-W08](../../records/verification/authentication/acc-w08-2026-11-30.md) đã kiểm
+chứng Identity ngoài Development với HTTPS origin, token Development bị cưỡng
+chế tắt, secret file và ring mã hóa; hỗ trợ nhiều certificate giải mã và chế độ
+xoay key riêng. Có bằng chứng restart/rotation với sender thử, envelope cũ/mới
+và không phát lại link đã dùng/hết hạn; code chờ review/merge. Đây không phải
+kiểm chứng gửi Gmail thật ở Staging hoặc nghiệm thu toàn bộ Identity/v1.
+Xem [runbook](../../guides/email-key-rotation.md); phần dọn metadata do
+[ACC-W07](../../records/verification/authentication/acc-w07-2026-11-30.md) xử lý.
+
 <a id="rules"></a>
 
 ## Quy tắc

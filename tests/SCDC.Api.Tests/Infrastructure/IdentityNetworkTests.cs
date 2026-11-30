@@ -217,6 +217,9 @@ public sealed class NetworkFaults : Interceptor
 public sealed class IdentityNetworkFixture : IAsyncLifetime
 {
     internal SCDC.Modules.Identity.Infrastructure.Email.IAccountEmailSender? EmailSender { get; init; }
+    internal string IdentityEnvironment { get; init; }="Development";
+    internal IReadOnlyDictionary<string,string?> IdentityOverrides { get; init; }=new Dictionary<string,string?>();
+    private Dictionary<string,string?> identitySettings=[];
     public WebApplicationFactory<ApiProgram> Monolith { get; private set; }=null!;
     public WebApplicationFactory<IdentityProgram> IdentityHost { get; private set; }=null!;
     public WebApplicationFactory<CommunityProgram> CommunityHost { get; private set; }=null!;
@@ -350,8 +353,18 @@ public sealed class IdentityNetworkFixture : IAsyncLifetime
         identity["ConnectionStrings:Identity"]=identityDatabase.ConnectionString;
         identity["ConnectionStrings:IdentityPasswordFile"]=databasePasswordFile;
         identity["InternalRpc:Community:Endpoint"]=CommunityRpc;identity["InternalRpc:Messaging:Endpoint"]=MonolithRpc;
+        identitySettings=identity;
+        foreach(var (key,value) in IdentityOverrides)identitySettings[key]=value;
+        StartIdentityHost();
+        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Identity,"/api/v1/health/identity/access");
+        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Chat);
+        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Community,"/health/ready");
+    }
+
+    private void StartIdentityHost()
+    {
         IdentityHost=new WebApplicationFactory<IdentityProgram>().WithWebHostBuilder(builder=>
-        { builder.UseEnvironment("Development");builder.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(identity));
+        { builder.UseEnvironment(IdentityEnvironment);builder.ConfigureAppConfiguration((_,config)=>config.AddInMemoryCollection(identitySettings));
           builder.ConfigureServices(services =>
           {
               services.AddSingleton(IdentityFaults);
@@ -362,9 +375,14 @@ public sealed class IdentityNetworkFixture : IAsyncLifetime
         IdentityRpc=Address(IdentityHost.Services,"https");Identity=new HttpClient{BaseAddress=new Uri(Address(IdentityHost.Services,"http"))};
         Monolith.Services.GetRequiredService<IConfiguration>()["InternalRpc:Identity:Endpoint"]=IdentityRpc;
         CommunityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Identity:Endpoint"]=IdentityRpc;
+    }
+
+    internal async Task RestartIdentityAsync(IReadOnlyDictionary<string,string?> overrides)
+    {
+        Identity.Dispose();await IdentityHost.DisposeAsync();
+        foreach(var (key,value) in overrides)identitySettings[key]=value;
+        StartIdentityHost();
         await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Identity,"/api/v1/health/identity/access");
-        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Chat);
-        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Community,"/health/ready");
     }
     private static string Address(IServiceProvider services,string scheme)=>services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses
         .First(value=>value.StartsWith(scheme+":",StringComparison.Ordinal)).Replace("[::]","127.0.0.1").TrimEnd('/')+"/";
