@@ -26,6 +26,11 @@ E4-01 đã tích hợp và kiểm thử; S3-04 đã kiểm chứng worker/Gmail 
 
 ## Nhánh tính năng chưa tích hợp
 
+`feat/community-w09-w10` bổ sung thông tin server/join mode, duyệt yêu cầu và
+hai loại lời mời, có UI/API/migration và [hồ sơ kiểm chứng](../../records/verification/community/admission-invitations.md).
+Chờ review/merge; không tự chuyển cột Trello hay xác nhận review của Sáng.
+ACC-W09 vẫn do người dùng thực hiện, các task Messaging/Media giữ nguyên.
+
 S3-09/S3-10 đã hoàn tất và vào main qua [PR #50](https://github.com/Chyeonma/scdc/pull/50) và [PR #52](https://github.com/Chyeonma/scdc/pull/52). [Community](../../../services/Community/README.md) đang chạy host/database riêng trên dev, nối Identity/Messaging qua gRPC/mTLS; [hồ sơ bước 3](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu, gateway, browser và rollback. S3-07/S3-08 đã triển khai, kiểm chứng và chuyển dev ngày 2026-11-29; [PR #64](https://github.com/Chyeonma/scdc/pull/64) đã merge vào main. [Hồ sơ](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md) ghi 20 bảng/262 dòng, cursor/phiên/khóa cũ và realtime sau chuyển.
 
 | Nhánh | Bằng chứng đang có | Phần còn lại |

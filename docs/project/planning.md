@@ -398,6 +398,10 @@ Các gói PREP thuộc giai đoạn chuẩn bị MVP, giữ lại để tham kh�
 
 <a id="community-work-items"></a>
 
+Ngày 2026-11-30, COM-W09/W10 có triển khai API/UI/migration trên nhánh
+`feat/community-w09-w10`, chờ review/merge theo [kiểm chứng](../records/verification/community/admission-invitations.md).
+Các gói tin/realtime, chuyển chủ/rời và Media giữ phạm vi riêng.
+
 ## Công việc Community
 
 **Trạng thái:** danh sách phần việc theo ca sử dụng, làm ở [STEP-4](#step-4); thẻ Trello tương ứng ở [step-4.md](tasks/step-4.md) (cùng mã), trạng thái theo dõi trên Trello. Thẻ task hiện hành dùng permit, fence và transaction cục bộ theo [STEP-2](#step-2); bảng gói phía dưới là phân rã kế hoạch, cần đối chiếu với [task STEP-4](tasks/step-4.md) trước khi nhận việc.

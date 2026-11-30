@@ -7,6 +7,11 @@ Phạm vi là rà tài liệu và nguồn; không triển khai hoặc nghiệm t
 **Trạng thái:** đã hoàn thành bản rà và cập nhật đầu vào COM-W09, COM-W10;
 chờ Sáng review. Không đóng OQ-003, OQ-004 hoặc các task triển khai.
 
+**Sau bản rà:** nhánh `feat/community-w09-w10` đã triển khai Q01/Q02/Q03 và
+các luồng API/UI tương ứng, chờ review/merge theo [hồ sơ kiểm chứng](../verification/community/admission-invitations.md).
+Các nhận xét “chưa có” bên dưới là hiện trạng `main@7b6824c` lúc rà, không
+phải trạng thái của nhánh triển khai mới. Chưa xác nhận review của Sáng.
+
 ## Cách đọc bằng chứng
 
 - Các quyết định hiện hành là nguồn quy tắc; đặc tả tại

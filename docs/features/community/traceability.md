@@ -4,7 +4,7 @@
 
 Trang này là bảng tra cứu: mỗi quy tắc (COM), ca sử dụng (UC), API, tiêu chí chấp nhận (AC) và ca kiểm thử (TC) của Community được định nghĩa ở trang nào. Trang này không định nghĩa nội dung mới.
 
-Hành trình chính xem [Community](README.md#use-cases). Kết quả kiểm thử xem [hồ sơ kiểm thử](../../records/verification/community/README.md). Bảng API gồm cả mục tiêu, không phải danh sách endpoint đã chạy; [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) đối chiếu hiện trạng và đầu vào COM-W09/W10.
+Hành trình chính xem [Community](README.md#use-cases). Kết quả kiểm thử xem [hồ sơ kiểm thử](../../records/verification/community/README.md). Bảng API gồm cả mục tiêu, không phải danh sách endpoint đã chạy; [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) đối chiếu hiện trạng và đầu vào COM-W09/W10. Nhánh triển khai có [kiểm chứng mới](../../records/verification/community/admission-invitations.md) và trạng thái từng operation trong OpenAPI; chuyển chủ/rời, xóa phòng và tin/realtime vẫn là phạm vi khác.
 
 <a id="use-case-rules"></a>
 

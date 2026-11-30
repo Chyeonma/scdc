@@ -2,6 +2,10 @@
 
 # SCDC — Đối chiếu UC/AC/TC với bằng chứng Community
 
+**Cập nhật 2026-11-30:** [COM-W09/W10](admission-invitations.md) bổ sung API/UI
+thông tin server, join mode, yêu cầu tham gia và lời mời trên nhánh triển khai,
+chờ review/merge. Các kết quả MVP cũ bên dưới giữ nguyên theo revision lịch sử.
+
 Cập nhật: 2026-10-08. Bảng này nối [truy vết đặc tả đầy đủ](../../../features/community/traceability.md#use-case-coverage) với test thực tế của các gói đã nghiệm thu. Trạng thái theo khả năng ghi tại các chủ đề trong [Community](../../../features/community/README.md); gate cho mốc đã chọn ở [MVP](../../../releases/mvp.md#community-acceptance). “Đạt phần” chỉ áp dụng assertion nêu trong hàng, không đóng toàn bộ UC/AC/TC có lịch sử/tin/Media/realtime.
 
 <a id="revision-và-cách-đọc-bằng-chứng"></a>
@@ -101,7 +105,7 @@ Các hàng browser dưới đây đạt tại `f8d582d` trong suite 50 Chromium;
 |---|---|---|
 | Lịch sử và gửi tin | UC-COM-17/23; AC-COM-12 phần gửi, 13/14/15/17/18/22/24; TC-COM-09/10/12/25 | Reader/writer Messaging thật, sequence/pagination/retry/lease/rollback và quyền hiện hành. Guard/space create không thay test tin |
 | Realtime và mất quyền | UC-COM-25; phần nhận/thu hồi của AC-COM-11/25/26/42; TC-ACL-07/11, TC-COM-25 | Dispatcher/Hub, registry/subscription/resume, dedup/reconnect/routing và đo từ commit đến cutoff chat ≤5 giây; proof session/account/role/ACL/fail-close |
-| Mutation quản lý mở rộng | UC-COM-04/05/07–15/19/24; AC/TC theo [traceability](../../../features/community/traceability.md#use-case-coverage) | Pending/invitation/leave/transfer/delete/edit tin và các race riêng. Fixture chỉnh DB/left không thay API lifecycle |
+| Mutation quản lý mở rộng | UC-COM-14/15/19/24; AC/TC theo [traceability](../../../features/community/traceability.md#use-case-coverage) | Leave/transfer/delete/edit tin và các race riêng. W09/W10 có [bằng chứng riêng](admission-invitations.md); fixture left chưa thay API leave thật |
 | Voice, retention/restore và vận hành | Phần Media của UC-COM-16/17/25 và DATA-GAP/RLS-GAP theo nguồn | Media admission/cutoff, worker/kho bảo vệ/restore, tải/RAM và môi trường phát hành cần thực thi theo gói; chưa có kết quả đo từ suite Community |
 
 Khi thêm gói, cập nhật test/commit/actual result và giới hạn từng hàng; giữ nguyên số ca và kết quả lịch sử ở hồ sơ cũ. Bổ sung hoặc bỏ assertion phải ghi lý do. Không đổi “chưa kiểm chứng” thành “đạt” chỉ từ schema/OpenAPI hoặc một mock.
