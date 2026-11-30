@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SCDC.Api.Tests.Infrastructure;
 using SCDC.Modules.Identity.Infrastructure.Persistence;
 using SCDC.Modules.Identity.Infrastructure.Transport;
+using SCDC.Modules.Identity.Application;
 using W = SCDC.Identity.Grpc.V1;
 
 namespace SCDC.Api.Tests.Identity;
@@ -196,6 +197,29 @@ public sealed class IdentityOperatorTests(IdentityNetworkFixture fixture) : ICla
             {Content=JsonContent.Create(new {clientMessageId=Guid.NewGuid(),content="After lock"})};
         after.Headers.Authorization=new("Bearer",actor.Token);
         Assert.Equal(HttpStatusCode.Unauthorized,(await fixture.Chat.SendAsync(after)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Retention_keeps_operator_status_and_idempotent_replay_after_terminal_command_payload_is_gone()
+    {
+        var actor=await fixture.Actor();Grant(actor.UserId);
+        using var transport=Transport();var client=Client(transport);
+        var state=await client.InspectAsync(Target(actor.UserId));var wire=Command(state,"lock");
+        var command=new AccountOperation(Guid.Parse(wire.OperationId),wire.Target.Environment,actor.UserId,wire.Action,
+            wire.ExpectedVersion,wire.ExpectedStatus,wire.Decision,wire.Reason);
+        var fingerprint=Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {operatorId="test-operator",command}))));
+        using(var scope=fixture.IdentityHost.Services.CreateScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<IdentityDbContext>();var ended=DateTimeOffset.UtcNow.AddDays(-8);
+            // Historical terminal fixture, rather than altering the timestamp of an immutable accepted command.
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO identity.access_changes(operation_id,user_id,routing_generation,owners,phase,payload,command_fingerprint,created_at,committed_at,terminal_at) VALUES({command.OperationId},{actor.UserId},1,ARRAY['Community','Messaging'],1,'{{\"fixture\":true}}',{fingerprint},{ended},{ended},{ended})");
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO identity.operator_requests(operation_id,user_id,fingerprint) VALUES({command.OperationId},{actor.UserId},{fingerprint})");
+            await db.Database.ExecuteSqlRawAsync("SELECT identity.purge_technical_data()");
+            Assert.Equal("{}",await db.Database.SqlQuery<string>($"SELECT payload::text AS \"Value\" FROM identity.access_changes WHERE operation_id={command.OperationId}").SingleAsync());
+        }
+        var status=await client.GetOperationAsync(new(){Target=wire.Target,OperationId=wire.OperationId});
+        Assert.Equal("committed",status.Phase);Assert.Equal(status,await client.ExecuteAsync(wire));
+        Assert.Equal("Active",(await client.InspectAsync(wire.Target)).Status); // Replay cannot perform a new lock.
     }
 
     [Fact]

@@ -127,7 +127,12 @@ Thời hạn gắn với **loại dữ liệu** và **sự kiện bắt đầu t
 
 <a id="5-worker-dọn-dữ-liệu-kỹ-thuật--thiết-kế-đề-xuất"></a>
 
-## 5. Worker dọn dữ liệu kỹ thuật (đề xuất)
+## 5. Worker dọn dữ liệu kỹ thuật
+
+Identity đã có migration và worker [ACC-W07](../records/verification/authentication/acc-w07-2026-11-30.md),
+code chờ review/merge; cấu hình tại [host](../../services/Identity/README.md).
+Các nguyên tắc bên dưới vẫn là thiết kế chung cho owner khác. Không suy từ việc
+dọn Identity thành đã hoàn tất Messaging, Community, Media hoặc log toàn hệ thống.
 
 **Nguyên tắc:**
 
@@ -147,7 +152,14 @@ Thời hạn gắn với **loại dữ liệu** và **sự kiện bắt đầu t
 
 **Tách nội dung khỏi dấu:** outbox, inbox, thao tác có thể bỏ phần nội dung lớn nhưng giữ `operationId, eventId, resourceId, version, fingerprint, keyVersion, terminal, revoked` để chống chạy lại. Các dấu này chưa có hạn riêng, không gộp vào hạn 90 ngày của audit. Muốn dọn dấu phải có cách từ chối mọi ID và thế hệ cũ, và phải có quyết định riêng.
 
-**Khóa ngoại:** nhiều bảng Messaging và Community tham chiếu `identity.users` với RESTRICT; refresh token tham chiếu chính nó với RESTRICT. Vì vậy worker không xóa cứng người dùng hay dọn chuỗi token bằng cascade. Dọn `identity.account_tokens` không đặt lại thời gian chờ. Schema, index, migration và job chưa làm.
+**Khóa ngoại:** nhiều bảng Messaging và Community tham chiếu `identity.users` với RESTRICT; refresh token tham chiếu chính nó với RESTRICT. Vì vậy worker không xóa cứng người dùng hay dọn chuỗi token bằng cascade. ACC-W07 cắt cạnh và xóa node theo lô **chỉ trên phiên đã kết thúc quá 7 ngày**; giữ nguyên toàn bộ chuỗi còn hoạt động. Session ID/mốc hết hạn/thu hồi giữ làm dấu tối thiểu; dọn `identity.account_tokens` chỉ xóa active token ID qua FK SET NULL, không đổi policy/last-issued/cooldown. Outbox và journal terminal bỏ payload, giữ fingerprint/biên nhận/phase/version; pending work và lease còn hiệu lực được giữ.
+
+Audit Identity đọc qua `identity.current_security_events`: hết 90 ngày không trả dòng,
+IP/user-agent quá 7 ngày trả null ngay khi đọc. Worker xóa vật lý cùng chính sách,
+runtime vẫn không có quyền sửa/xóa audit trực tiếp. Payload journal đã nhận vẫn
+bất biến đối với runtime; ngoại lệ purge chỉ chạy bằng function owner với điều
+kiện terminal/tới hạn và version tăng. Phase 2 legacy thiếu giờ kết thúc được giữ
+thêm 7 ngày từ migration. [Kiểm chứng](../records/verification/authentication/acc-w07-2026-11-30.md).
 
 <a id="restore"></a>
 
@@ -221,12 +233,12 @@ RPO cho phép mất một phần thay đổi sau mốc khôi phục, nhưng khô
 
 | Hiện có | Còn thiếu |
 |---|---|
-| `identity.users` có suspended, disabled, deleted; username duy nhất ở mọi trạng thái | Không có API tự xóa hay khóa; không có job xóa tài khoản theo tuổi |
+| `identity.users` có suspended, disabled, deleted; CLI có phân quyền ở ACC-W06; username duy nhất ở mọi trạng thái | Không có API tự xóa hoặc job xóa tài khoản theo tuổi; người vận hành thực tế chưa được cấp quyền |
 | `IUserDirectory` chỉ trả người đang hoạt động; nền đã có `IHistoricalUserSummaryReader` cho DM | DM đã dùng thông tin lịch sử và guard tách đọc, gửi. Tin phòng và v1 còn phải làm |
-| Audit có IP, user-agent, metadata, ghi chú chỉ thêm | Cần danh sách trường được phép, ẩn và xóa theo chính sách, chặn sửa tay |
-| Bảng tài khoản, phiên, refresh có hạn, thu hồi, khóa ngoại | Chưa có worker dọn, dọn chuỗi token, index, dấu kết thúc; chưa có bằng chứng phát hiện dùng lại và thời gian chờ sau khi dọn |
+| Audit Identity chỉ thêm, view ẩn đúng hạn và worker dọn ở ACC-W07 | Chờ review/merge; audit của owner khác và log toàn hệ thống còn riêng |
+| ACC-W07 dọn chi tiết Identity, bảo toàn chuỗi active/cooldown/stamp/fence và kiểm tra reuse sau dọn | Chờ review/merge; không tự đóng DATA-GAP-03 cho mọi owner |
 | `message_edits.previous_content` trong SQL và seed | Migration bỏ khỏi dữ liệu phục vụ (DEC-052) |
-| Outbox, inbox trong schema; DM có worker outbox | Chưa có worker dọn và bằng chứng chống chạy lại sau khi dọn |
+| ACC-W07 bỏ payload outbox/journal terminal của Identity, giữ biên nhận chống trùng; DM có worker outbox | Dọn Messaging/Community/Media và inbox thuộc owner khác chưa nằm trong ACC-W07 |
 | Media chưa có module | Kết thúc, đang thoát và chặn theo [Media](../features/media/participation-lifecycle.md); không dọn trước khi dừng hẳn |
 
 Code: [schema.sql](../../database/postgres/schema.sql), [IdentityEnums](../../services/Identity/SCDC.Identity.Domain/Accounts/IdentityEnums.cs), [IdentityData](../../services/Identity/SCDC.Identity.Application/Accounts/IdentityData.cs), [UserDirectory](../../services/Identity/SCDC.Identity.Infrastructure/Accounts/UserDirectory.cs), [HistoricalUserSummaryReader](../../services/Identity/SCDC.Identity.Infrastructure/Accounts/HistoricalUserSummaryReader.cs), [hồ sơ DM-MVP](../records/verification/messaging/DM-MVP.md).

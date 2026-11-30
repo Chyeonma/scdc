@@ -93,7 +93,10 @@ public sealed partial class CommunityApiTests : IAsyncLifetime
         var result = await command.ExecuteScalarAsync();
         // Administrative fixtures must publish their direct SQL changes explicitly.
         if (sql.Contains("identity.", StringComparison.Ordinal) && !sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
-            await _factory.Services.GetRequiredService<SCDC.Modules.Identity.Infrastructure.Services.SessionPublisher>().SynchronizeAsync(default);
+        {
+            using var publicationDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await _factory.Services.GetRequiredService<SCDC.Modules.Identity.Infrastructure.Services.SessionPublisher>().SynchronizeAsync(publicationDeadline.Token);
+        }
         return result;
     }
     private static async Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)

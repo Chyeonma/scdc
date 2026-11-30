@@ -100,6 +100,23 @@ public sealed class IdentityEmailWorkerTests(RedisAccessDatabase database) : ICl
     }
 
     [Fact]
+    public async Task Retention_of_old_email_metadata_keeps_the_current_link_and_60_second_cooldown()
+    {
+        _clock.Set(DateTimeOffset.UtcNow.AddDays(-8));
+        var account=await RegisterAsync();var oldToken=await TokenAsync(account.Id,AccountTokenPurpose.VerifyEmail);
+        _clock.Advance(TimeSpan.FromMinutes(31));await ProcessAsync(); // End the expired delivery at its original date.
+        _clock.Set(DateTimeOffset.UtcNow.AddSeconds(-30));await ResendAsync(account.Email);
+        var current=await TokenAsync(account.Id,AccountTokenPurpose.VerifyEmail);
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await database.Sql("SELECT identity.purge_technical_data()");
+        await WithDbAsync(async db=>Assert.Equal(1,await db.AccountTokens.CountAsync(t=>t.UserId==account.Id)));
+        await ResendAsync(account.Email);
+        Assert.Equal(current,await TokenAsync(account.Id,AccountTokenPurpose.VerifyEmail));
+        Assert.Equal(HttpStatusCode.BadRequest,(await VerifyAsync(oldToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await VerifyAsync(current)).StatusCode);
+    }
+
+    [Fact]
     public async Task Recovery_responses_match_for_unknown_cooldown_verified_and_unavailable_accounts()
     {
         var account = await RegisterAsync();

@@ -51,6 +51,9 @@ class ServiceEnvironmentTests(unittest.TestCase):
             self.assertEqual(environment["Authentication__Sessions__ReaderPasswordFile"], "/run/secrets/redis_reader_password")
         self.assertEqual(services["community-database-init"]["environment"],
                          services["community-cutover-gate"]["environment"])
+        email_rings = {name: mount["source"] for name, service in services.items()
+                       for mount in service.get("volumes", []) if mount.get("target") == "/app/email-keys"}
+        self.assertEqual(email_rings, {"identity-service": "scdc-identity-email-keys"})
 
     def test_operator_permissions_are_opt_in_and_only_reach_identity(self):
         base = self.resolve()

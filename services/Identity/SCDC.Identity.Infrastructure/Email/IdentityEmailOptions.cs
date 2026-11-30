@@ -11,6 +11,7 @@ internal sealed class IdentityEmailOptions
     public string KeyCertificatePath { get; init; } = "";
     public string KeyCertificatePassword { get; init; } = "";
     public string KeyCertificatePasswordFile { get; init; } = "";
+    public EmailDecryptionCertificate[] DecryptionCertificates { get; init; } = [];
     public string SenderAddress { get; init; } = "";
     public string AppPassword { get; init; } = "";
     public string AppPasswordFile { get; init; } = "";
@@ -28,14 +29,35 @@ internal sealed class IdentityEmailOptions
         && string.IsNullOrEmpty(origin.Fragment)
         && origin.AbsolutePath == "/";
 
-    public bool HasCredentials() => MailAddress.TryCreate(SenderAddress, out var address)
-        && address.Address == SenderAddress
-        && (!string.IsNullOrWhiteSpace(AppPassword) ^ !string.IsNullOrWhiteSpace(AppPasswordFile))
-        && (string.IsNullOrWhiteSpace(AppPasswordFile) || File.Exists(AppPasswordFile));
+    public bool HasCredentials()
+    {
+        try
+        {
+            return MailAddress.TryCreate(SenderAddress,out var address) && address.Address==SenderAddress
+                && (!string.IsNullOrWhiteSpace(AppPassword) ^ !string.IsNullOrWhiteSpace(AppPasswordFile))
+                && !string.IsNullOrWhiteSpace(ReadAppPassword());
+        }
+        catch(Exception error)when(error is IOException or UnauthorizedAccessException){return false;}
+    }
+
+    public bool UsesSecretFilesOutsideDevelopment() => string.IsNullOrEmpty(AppPassword)
+        && string.IsNullOrEmpty(KeyCertificatePassword) && Path.IsPathRooted(KeyCertificatePath)
+        && Path.IsPathRooted(KeyRingPath)
+        && (!Enabled || Path.IsPathRooted(AppPasswordFile))
+        && (KeyCertificatePasswordFile.Length==0 || Path.IsPathRooted(KeyCertificatePasswordFile))
+        && DecryptionCertificates.All(c=>Path.IsPathRooted(c.Path) && (c.PasswordFile.Length==0 || Path.IsPathRooted(c.PasswordFile)));
 
     public string ReadAppPassword() => string.IsNullOrWhiteSpace(AppPasswordFile)
         ? AppPassword : File.ReadAllText(AppPasswordFile).Trim();
 
     public string ReadCertificatePassword() => string.IsNullOrWhiteSpace(KeyCertificatePasswordFile)
-        ? KeyCertificatePassword : File.ReadAllText(KeyCertificatePasswordFile).Trim();
+        ? KeyCertificatePassword : ReadCertificatePasswordFile(KeyCertificatePasswordFile);
+
+    internal static string ReadCertificatePasswordFile(string path)=>path.Length==0 ? "" : File.ReadAllText(path).TrimEnd('\r','\n');
+}
+
+internal sealed class EmailDecryptionCertificate
+{
+    public string Path { get; init; }="";
+    public string PasswordFile { get; init; }="";
 }
