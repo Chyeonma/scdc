@@ -378,6 +378,36 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
     }
 
     [Fact]
+    public async Task Retention_keeps_used_ancestors_of_an_active_refresh_chain_and_reuse_still_revokes_it()
+    {
+        var auth=await Login();var actor=Actor(auth);
+        var refresh=await client.PostAsJsonAsync("/api/v1/auth/refresh",new {refreshToken=auth.GetProperty("refreshToken").GetString()});
+        Assert.Equal(HttpStatusCode.OK,refresh.StatusCode);
+        var next=await refresh.Content.ReadFromJsonAsync<JsonElement>();
+        await database.Sql("UPDATE identity.auth_sessions SET created_at=clock_timestamp()-interval '10 days' WHERE id=@id; UPDATE identity.refresh_tokens SET created_at=clock_timestamp()-interval '9 days',used_at=clock_timestamp()-interval '8 days' WHERE session_id=@id AND parent_token_id IS NULL",actor.SessionId);
+        await database.Sql("SELECT identity.purge_technical_data()");
+        Assert.Equal(2L,await database.Sql("SELECT count(*) FROM identity.refresh_tokens WHERE session_id=@id",actor.SessionId));
+        var reused=await client.PostAsJsonAsync("/api/v1/auth/refresh",new {refreshToken=auth.GetProperty("refreshToken").GetString()});
+        Assert.Equal(HttpStatusCode.Unauthorized,reused.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await Me(next)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Retention_removes_ended_refresh_details_without_reviving_old_JWT_or_refresh_token()
+    {
+        var auth=await Login();var actor=Actor(auth);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PostAsJsonAsync("/api/v1/auth/logout",new {refreshToken=auth.GetProperty("refreshToken").GetString()})).StatusCode);
+        await database.Sql("UPDATE identity.auth_sessions SET created_at=clock_timestamp()-interval '10 days',revoked_at=clock_timestamp()-interval '8 days' WHERE id=@id",actor.SessionId);
+        var stamp=await database.Sql("SELECT security_stamp FROM identity.user_security_states WHERE user_id=@id",actor.UserId);
+        await database.Sql("SELECT identity.purge_technical_data()");
+        Assert.Equal(0L,await database.Sql("SELECT count(*) FROM identity.refresh_tokens WHERE session_id=@id",actor.SessionId));
+        Assert.Equal(1L,await database.Sql("SELECT count(*) FROM identity.auth_sessions WHERE id=@id AND details_purged_at IS NOT NULL",actor.SessionId));
+        Assert.Equal(stamp,await database.Sql("SELECT security_stamp FROM identity.user_security_states WHERE user_id=@id",actor.UserId));
+        Assert.Equal(HttpStatusCode.Unauthorized,(await Me(auth)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await client.PostAsJsonAsync("/api/v1/auth/refresh",new {refreshToken=auth.GetProperty("refreshToken").GetString()})).StatusCode);
+    }
+
+    [Fact]
     public async Task Operator_lock_resumes_after_caller_timeout_and_Identity_restart_without_partial_state_or_duplicate_audit()
     {
         var auth = await Login(); var actor = Actor(auth); owner.Blocked = true;

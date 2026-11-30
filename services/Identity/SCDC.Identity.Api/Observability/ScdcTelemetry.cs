@@ -42,6 +42,7 @@ internal static class ScdcTelemetry
                 .AddProcessor(new SafeHttpTags())
                 .AddOtlpExporter(options => Export(options, "traces")))
             .WithMetrics(metrics => metrics
+                .AddMeter("SCDC.Identity.Retention")
                 .AddAspNetCoreInstrumentation()
                 .AddView("http.server.request.duration", new ExplicitBucketHistogramConfiguration
                 {

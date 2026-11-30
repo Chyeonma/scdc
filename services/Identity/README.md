@@ -99,6 +99,34 @@ host. Áp migration owner `2026112902` qua `make migrate` trước khi khởi đ
 Xem [RB-ACCOUNT](../../docs/guides/operations.md#account-support) và
 [hồ sơ ACC-W06](../../docs/records/verification/authentication/acc-w06-2026-11-29.md).
 
+## Dọn dữ liệu kỹ thuật — ACC-W07
+
+Worker chạy cùng Identity, mặc định mỗi 60 giây, tối đa 5 lô/chu kỳ; cấu hình
+`Modules:Identity:Retention` nằm trong appsettings của owner. Mỗi lô tối đa 25
+user và 25 dòng mỗi nhóm/user, refresh xử lý thêm cạnh FK của các node bị dọn.
+Có advisory lock giữa worker, khóa user cùng thứ tự với command bảo mật và bỏ
+qua user đang bận/có revocation pending. Timeout hoặc mất transaction rollback
+cả lô; lần sau xử lý tiếp, không dùng admin credential trong worker.
+
+Sau 7 ngày tính từ khi kết thúc: dọn chi tiết phiên/refresh/token/delivery,
+nội dung outbox đã xác nhận và journal terminal. Giữ đủ chuỗi refresh đang
+hoạt động, session ID/mốc kết thúc, policy/cooldown, stamp/fence/epoch và biên
+nhận chống trùng. Không xóa tài khoản, hồ sơ hay dữ liệu của owner khác. Audit
+giữ 90 ngày; IP/user-agent bỏ sau 7 ngày. Dùng view `identity.current_security_events`
+để đọc audit đúng thời hạn ngay cả khi worker chậm; không mở API audit công khai.
+
+Migration `2026113001` chạy sau ACC-W06 qua `make migrate`; runtime chỉ được gọi
+function `identity.purge_technical_data`, vẫn không DELETE/UPDATE trực tiếp audit
+hoặc sửa journal bất biến. Function có quyền owner nhưng SQL cố định, cutoff
+không được vượt giờ server và batch bị chặn trên; runtime không tự chọn bảng.
+
+Telemetry xuất `identity.retention.rows` theo loại và
+`identity.retention.last_success_age_seconds` (`-1` nếu chưa thành công).
+Theo dõi tuổi thành công lớn hơn 180 giây sau thời gian khởi động, dùng giá trị
+thành công mới nhất giữa các replica vì chỉ một worker giành lô; đồng thời xem
+số dòng và backlog đến hạn. Log chỉ số lượng/loại lỗi, không in dữ liệu hoặc
+exception message. Xem [hồ sơ ACC-W07](../../docs/records/verification/authentication/acc-w07-2026-11-30.md).
+
 ## Cấu hình container
 
 Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
