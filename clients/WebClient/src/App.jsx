@@ -19,15 +19,20 @@ import { CommunityList, CommunityDetail } from './community/CommunityViews.jsx';
 import { CommunityDiscovery } from './community/CommunityDiscovery.jsx';
 import { CommunityRoles } from './community/CommunityRoles.jsx';
 import { CommunityChannels } from './community/CommunityChannels.jsx';
+import { CommunityAdmission, CommunityInvitations } from './community/CommunityAdmission.jsx';
+import { InvitationLanding } from './community/InvitationLanding.jsx';
+import { readInvitationLink } from './community/invitationLink.js';
 import { readPending } from './community/pendingCreate.js';
 import './chat.css';
 import './community/community.css';
 
 const initialEmailLink = readEmailLink(window);
+const initialInvitationLink = readInvitationLink(window);
 
 export default function App() {
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   const [emailLink, setEmailLink] = useState(initialEmailLink);
+  const [invitationLink, setInvitationLink] = useState(initialInvitationLink);
   const [authEntry, setAuthEntry] = useState(null);
   const [linkRevision, setLinkRevision] = useState(0);
   const activeEmailLink = useRef(initialEmailLink);
@@ -37,6 +42,10 @@ export default function App() {
       // event already erased the fragment; never replace that token with an empty read.
       if (event.newURL && event.newURL !== window.location.href) return;
       const next = readEmailLink(window);
+      if (!next) {
+        const invitation = readInvitationLink(window);
+        if (invitation) setInvitationLink(previous => { if (previous) previous.token = null; return invitation; });
+      }
       if (!next) return;
       if (activeEmailLink.current) activeEmailLink.current.token = null;
       activeEmailLink.current = next;
@@ -58,6 +67,10 @@ export default function App() {
     setAuthEntry(entry);
     setEmailLink(null);
   }} />;
+  if (invitationLink) return <InvitationLanding session={session} link={invitationLink} onLeave={server => {
+    invitationLink.token = null; setInvitationLink(null);
+    window.history.replaceState(null, '', server ? `/#community/${server}` : '/#communities');
+  }} />;
   if (authEntry) return <AuthScreen entry={authEntry} onAuthenticated={() => setAuthEntry(null)} />;
   // Actor changes unmount private state and cancel pending requests.
   return <Application key={session?.user?.id || 'anonymous'} session={session} onAuthRequired={entry => {
@@ -75,10 +88,12 @@ function Application({ session, onAuthRequired }) {
   const refreshGroups = groupInbox.refreshInBackground;
   const loadedGroupCount = groupInbox.items.length;
   const [route, setRoute] = useState(window.location.hash);
-  const communityRoute = /^#community\/([^/]+)(\/(?:roles|channels))?$/.exec(route);
+  const communityRoute = /^#community\/([^/]+)(\/(?:roles|channels|settings))?$/.exec(route);
   const activeServerId = communityRoute?.[1] || null;
   const isRoleManagement = communityRoute?.[2] === '/roles';
   const isChannels = communityRoute?.[2] === '/channels';
+  const isAdmission = communityRoute?.[2] === '/settings';
+  const isInvitations = route === '#invitations';
   const isDiscovery = route === '#discover' || route.startsWith('#discover?');
   const discoveryQuery = isDiscovery ? new URLSearchParams(route.split('?')[1] || '').get('q') || '' : '';
   const [communityReturnTo, setCommunityReturnTo] = useState('#communities');
@@ -241,7 +256,7 @@ function Application({ session, onAuthRequired }) {
       {!isHomeActive && <div className="community-workspace">
         <div className="community-toolbar">
           <nav className="community-tabs" aria-label="Điều hướng cộng đồng">
-            <a href="#communities" aria-current={!isDiscovery ? 'page' : undefined}>Của tôi</a>
+            <a href="#communities" aria-current={!isDiscovery && !isInvitations ? 'page' : undefined}>Của tôi</a>
             <a href="#discover" aria-current={isDiscovery ? 'page' : undefined}>Khám phá</a>
           </nav>
           <button className="community-account" type="button" aria-label="Cài đặt tài khoản" title="Cài đặt tài khoản"
@@ -258,6 +273,9 @@ function Application({ session, onAuthRequired }) {
           ? isRoleManagement
             ? <CommunityRoles key={`${actorId}:${activeServerId}`} actorId={actorId} serverId={activeServerId}
               onBack={() => { window.location.hash = `community/${activeServerId}`; }} />
+            : isAdmission
+              ? <CommunityAdmission key={`${actorId}:${activeServerId}`} actorId={actorId} serverId={activeServerId}
+                onBack={() => { window.location.hash = `community/${activeServerId}`; }} />
             : isChannels
               ? <CommunityChannels key={`${actorId}:${activeServerId}`} actorId={actorId} serverId={activeServerId}
                 onBack={() => { window.location.hash = `community/${activeServerId}`; }} />
@@ -265,12 +283,16 @@ function Application({ session, onAuthRequired }) {
             onBack={() => { window.location.hash = communityReturnTo; }} onJoined={list.reload}
             onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
             onChannels={() => { window.location.hash = `community/${activeServerId}/channels`; }}
+            onSettings={() => { window.location.hash = `community/${activeServerId}/settings`; }}
             backLabel={communityReturnTo.startsWith('#discover') ? '← Kết quả tìm kiếm' : undefined} />
+          : isInvitations
+            ? <CommunityInvitations actorId={actorId} onBack={() => setIsHomeActive(false)} onSelect={id => { list.reload(); selectServer(id); }} />
           : isDiscovery
             ? <CommunityDiscovery key={`${actorId}:${discoveryQuery}`} actorId={actorId} query={discoveryQuery} onSelect={selectServer}
               onSearch={(query) => { window.location.hash = `discover?${new URLSearchParams({ q: query })}`; }}
               onBack={() => setIsHomeActive(false)} />
             : <CommunityList list={list} onSelect={selectServer} onCreate={() => setShowCreateServer(true)}
+              onInvitations={() => { window.location.hash = 'invitations'; }}
               onDiscover={() => { window.location.hash = 'discover'; }} />}
       </div>}
 

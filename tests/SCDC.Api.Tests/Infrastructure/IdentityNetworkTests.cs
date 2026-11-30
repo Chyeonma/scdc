@@ -261,6 +261,7 @@ public sealed class IdentityNetworkFixture : IAsyncLifetime
             {
                 foreach (var file in new[] { "schema.sql", "baseline.sql", "runtime-grants.sql" })
                     await Execute(await File.ReadAllTextAsync(Path.Combine(root, "database/postgres/community", file)));
+                await CommunityAdmissionTestDatabase.UpgradeAsync(target);
             }
             else if (owner == "Identity")
             {

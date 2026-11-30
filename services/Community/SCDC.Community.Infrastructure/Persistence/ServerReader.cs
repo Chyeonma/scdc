@@ -13,7 +13,7 @@ internal sealed class ServerReader
         jsonb_build_object('serverId',m.server_id,'userId',m.user_id,'membershipId',m.membership_id,
           'status',CASE m.status WHEN 1 THEN 'active' ELSE 'left' END,'joinedAt',m.joined_at,'leftAt',m.left_at,'version',m.version::text)
         """;
-    private const string SummaryJson = """
+    internal const string SummaryJson = """
         jsonb_build_object('id',s.id,'name',s.name,'description',s.description,
           'visibility',CASE s.visibility WHEN 1 THEN 'public' ELSE 'private' END,
           'joinMode',CASE s.join_mode WHEN 1 THEN 'immediate' ELSE 'approval' END,'version',s.version::text)

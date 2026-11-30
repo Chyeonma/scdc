@@ -73,14 +73,16 @@ public sealed partial class CommunityApiTests
     }
 
     [Fact]
-    public async Task Join_rejects_approval_and_body_supplied_actor_without_granting_access()
+    public async Task Join_rejects_body_supplied_actor_and_records_approval_without_granting_access()
     {
         var id = (await JsonAsync(await CreateAsync())).GetProperty("id").GetGuid();
         await AssertErrorAsync(await SendAsync(HttpMethod.Post, $"/api/v1/servers/{id}/join", _other,
             new { userId = _owner.UserId, roleId = Guid.CreateVersion7() }), HttpStatusCode.BadRequest, "VALIDATION_FAILED");
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.PostAsync($"/api/v1/servers/{id}/join", null)).StatusCode);
         await SqlAsync("UPDATE community.servers SET join_mode=2 WHERE id=@id", ("id", id));
-        await AssertErrorAsync(await JoinAsync(id), HttpStatusCode.Conflict, "JOIN_APPROVAL_REQUIRED");
+        var response = await JoinAsync(id);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("pending", (await JsonAsync(response)).GetProperty("status").GetString());
         Assert.Equal(0L, await OtherMembershipsAsync(id));
         Assert.Equal(0L, await JoinedEventsAsync(id));
         Assert.Equal(1, await SqlAsync("SELECT access_version FROM community.servers WHERE id=@id", ("id", id)));
@@ -206,7 +208,7 @@ public sealed partial class CommunityApiTests
 
     [Theory]
     [InlineData("visibility", HttpStatusCode.NotFound)]
-    [InlineData("join_mode", HttpStatusCode.Conflict)]
+    [InlineData("join_mode", HttpStatusCode.Accepted)]
     public async Task Join_reads_mode_and_visibility_after_waiting_for_a_concurrent_update(string field, HttpStatusCode status)
     {
         var id = (await JsonAsync(await CreateAsync())).GetProperty("id").GetGuid();

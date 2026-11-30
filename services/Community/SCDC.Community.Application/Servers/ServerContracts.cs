@@ -21,4 +21,6 @@ public interface IServerService
     Task<Result<ServerPage>> SearchAsync(AccountActor actor, string? query, int limit, string? cursor, CancellationToken cancellationToken);
     Task<Result<ServerSummary>> GetAsync(AccountActor actor, Guid serverId, CancellationToken cancellationToken);
     Task<Result<MembershipView>> GetMembershipAsync(AccountActor actor, Guid serverId, CancellationToken cancellationToken);
+    Task<Result<ServerDetail>> UpdateAsync(AccountActor actor, Guid serverId, UpdateServerCommand command, CancellationToken cancellationToken);
+    Task<Result<ServerDetail>> UpdateJoinModeAsync(AccountActor actor, Guid serverId, UpdateJoinModeCommand command, CancellationToken cancellationToken);
 }

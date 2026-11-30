@@ -13,9 +13,9 @@ internal sealed class CommunityIdentityAccess(
     [FromKeyedServices(AccessOwner.Community)] IIdentityPermitIssuer issuer, TimeProvider clock)
 {
     public async Task<IdentityPermit> AcquireAsync(AccountActor actor, IdentityPurpose purpose, Guid resource,
-        Guid operation, CancellationToken ct, bool resuming = false)
+        Guid operation, CancellationToken ct, bool resuming = false, Guid? peer = null)
     {
-        var request=new PermitRequest(new(actor.UserId,actor.SessionId,actor.SecurityStamp,actor.AccessExpiresAt),purpose,resource,operation,
+        var request=new PermitRequest(new(actor.UserId,actor.SessionId,actor.SecurityStamp,actor.AccessExpiresAt),purpose,resource,operation,peer,
             Context:resuming?IdentityAccessContext.ResumingAcceptedOperation:IdentityAccessContext.HttpCaller);
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(2));
         IdentityPermit permit;
@@ -32,16 +32,23 @@ internal sealed class CommunityIdentityAccess(
     public async Task<CommunityAccountLease> AdmitAsync(RelationalWorkScope scope, IdentityPermit permit, CancellationToken ct)
     {
         var actor = permit.Request.Actor;
-        var expected = new[] { (Kind: (short)1, User: actor.UserId, Session: Guid.Empty),
-            (Kind: (short)2, User: actor.UserId, Session: actor.SessionId) };
+        var admission = permit.Request.Purpose == IdentityPurpose.CommunityMemberAdmission;
+        var expected = new List<(short Kind, Guid User, Guid Session)> { (1, actor.UserId, Guid.Empty),
+            (2, actor.UserId, actor.SessionId) };
+        if (admission && permit.Request.PeerId is Guid peer && peer != Guid.Empty)
+            expected.Add((1, peer, Guid.Empty));
+        var targets = expected.ToHashSet();
         if (permit.Owner != AccessOwner.Community || permit.Request.RoutingGeneration != 1
-            || permit.Request.PeerId is not null || permit.Scopes.Count != 2
-            || !permit.Scopes.Select(s => (s.Kind, s.UserId, s.SessionId)).ToHashSet().SetEquals(expected)
+            || (admission ? permit.Request.PeerId is null || permit.Request.PeerId == Guid.Empty : permit.Request.PeerId is not null)
+            || permit.Scopes.Count != targets.Count
+            || !permit.Scopes.Select(s => (s.Kind, s.UserId, s.SessionId)).ToHashSet().SetEquals(targets)
             || permit.Scopes.Any(s => s.Epoch <= 0) || permit.ExpiresAt - clock.GetUtcNow() < TimeSpan.FromMilliseconds(1500))
             throw new AccessCheckException("ACCESS_CHANGED");
         await using (var budget = scope.CreateCommand("SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='1s'; SET LOCAL transaction_timeout='1s'"))
             await budget.ExecuteNonQueryAsync(ct);
-        foreach (var stamp in permit.Scopes.OrderBy(s => s.Kind))
+        foreach (var stamp in permit.Scopes.OrderBy(s => s.Kind)
+            .ThenBy(s => s.UserId.ToString("D"), StringComparer.Ordinal)
+            .ThenBy(s => s.SessionId.ToString("D"), StringComparer.Ordinal))
         {
             await using (var create = scope.CreateCommand("""
                 INSERT INTO community.access_fences(authority,scope_kind,user_id,session_id,min_epoch)

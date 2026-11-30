@@ -15,7 +15,7 @@ const community = {
   testMatch: ['community*.spec.js', 'mergeMvp.spec.js'],
   timeout: 30_000,
   outputDir: path.join(root, 'artifacts/community-step5'),
-  use: { baseURL: process.env.SCDC_E2E_URL, viewport: { width: 1280, height: 800 }, trace: 'retain-on-failure' },
+  use: { baseURL: process.env.SCDC_E2E_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
 // dm-mvp hiện chạy qua scripts/test_gateway.py trên ba host/database riêng. Các project DM cũ

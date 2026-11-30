@@ -4,7 +4,7 @@ Có hai cách mời người vào server: **link mời** (ai có link đều dù
 
 <a id="implementation"></a>
 
-**Trạng thái — 2026-11-30, `main@7b6824c`:** link mời (UC-COM-09, 10, 11) và mời đích danh (UC-COM-12, 13) chưa có controller hoặc use case. Bảng `invites` cũ và component giao diện tự sinh link không phải chức năng lời mời thật. [Rà E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) ghi căn cứ và đầu vào COM-W10. Bảng API và cách lưu token bên dưới là thiết kế mục tiêu; schema và fixture không thay được bằng chứng nhận, thu hồi hay tranh lượt cuối.
+**Trạng thái — 2026-11-30, nhánh `feat/community-w09-w10`:** đã có API/use case, migration owner và UI cho link mời, hộp lời mời đích danh và các quyết định nhận/từ chối/hủy. Xem [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md). Chờ review/merge; chưa triển khai dịch vụ thông báo hay API người tạo rời.
 
 Điều kiện chung: [cơ chế Community](mechanics.md#use-case-conditions). Cách chạy: [hướng dẫn Community](../../guides/development.md#community). Tổng quan: [Community](README.md).
 
@@ -202,7 +202,7 @@ Quy ước chung: [Community](mechanics.md#contracts). Hợp đồng đầy đ�
 |---|---|---|
 | `GET /servers/{id}/invites` | `cursor?, limit?` | 200 danh sách metadata, không có token; cần quyền mời |
 | `POST /servers/{id}/invites` | `{clientOperationId, expiresInSeconds?, maxUses?}` | 201 thông tin và link; retry hợp lệ 200. `expiresInSeconds` là 3600, 86400, 604800 hoặc null; bỏ trống thì 604800. Cần quyền mời |
-| `GET /servers/{id}/invites/{inviteId}/link` | ID link | 200 link còn dùng được; quyền mời hiện tại, `no-store`; thiết kế secret còn phải hoàn thiện trong COM-W10 |
+| `GET /servers/{id}/invites/{inviteId}/link` | ID link | 200 link còn dùng được; quyền mời hiện tại, `no-store`; envelope và key ring theo thiết kế bên dưới |
 | `DELETE /servers/{id}/invites/{inviteId}` | ID link, `expectedVersion` | 204; cần quyền; tham gia sau đó bị từ chối |
 | `POST /invites/preview` | `{token}` | 200 thông tin server khi link hợp lệ; không tạo thành viên, không tiêu lượt, không trả phòng hay tin |
 | `POST /invites/join` | `{token}` | 200 tư cách thành viên. Token nằm trong body; kiểm tra hạn, thu hồi, lượt dưới khóa; không ghi body hay token vào log |
@@ -244,15 +244,19 @@ Quy ước chung: [Community](mechanics.md#contracts). Hợp đồng đầy đ�
 - Xem trước chỉ trả thông tin server khi link hợp lệ; không có phòng hay tin, không tiêu lượt, không giữ chỗ. Xem trước thành công không đảm bảo còn lượt khi bấm tham gia.
 - Tham gia khóa server và link; kiểm tra `expiresAt > now`, chưa thu hồi, còn lượt; rồi mới tạo thành viên. Chỉ tăng lượt khi tạo mới hoặc kích hoạt lại. Rollback không tiêu lượt. Người đã là thành viên gọi lại không tiêu lượt. Hai người tranh lượt cuối chỉ một người vào.
 
-**Sao chép lại link (hợp đồng mục tiêu; envelope là đề xuất kỹ thuật):**
+**Sao chép lại link (triển khai trên nhánh COM-W09/W10):**
 
 - Ngoài hash, giữ token trong envelope Data Protection `Community.InviteSecret.v1` để người có quyền lấy lại link khi lỡ mất phản hồi tạo.
 - Danh sách không chứa token. `GET /servers/{id}/invites/{inviteId}/link` chỉ trả URL cho người có `manage_invites` khi link còn dùng được, kèm `Cache-Control: no-store`.
 - Xóa envelope khi thu hồi, hết hạn, hết lượt. Link không hết hạn cần giữ key ring qua khởi động lại và triển khai. Thiếu khóa: 503, không tự đổi token. Backup khóa để [sau v1](../../project/overview.md#backup-scope).
 
-OpenAPI đã mô tả sao chép lại link và trần kỹ thuật `maxUses`/`useCount` int32. COM-W10 phải thống nhất phương án secret và xử lý counter không giới hạn trước bàn giao; Q02/Q03 trong [hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task) ghi người theo dõi và điểm cần kiểm chứng. Không coi đề xuất envelope là code đã có hoặc trần counter là số lượt tối đa của sản phẩm.
+`use_count` dùng PostgreSQL `numeric` nguyên không âm; API `useCount` là **chuỗi thập phân** để không làm tròn ở JavaScript. `maxUses` hữu hạn vẫn là số nguyên dương int32 hoặc null. `version` của link dùng CAS thu hồi, không tăng theo lượt sử dụng; lượt và hạn được kiểm lại dưới khóa server/link. Link không giới hạn không hết lượt tại int32.
 
-Thay đổi schema: [COM-SQL-01 đến 10](mechanics.md#schema-migration). Chưa được coi là đã làm khi chưa có migration và bằng chứng.
+Envelope dùng key ring riêng của Community (`Modules:Community:KeyRingPath`, volume `scdc-community-keys`), purpose `Community.InviteSecret.v1` cộng serverId/inviteId. Hash SHA-256 dùng để tra cứu; chỉ create/copy trả URL `/invite#token=…`. Browser xóa fragment trước render, giữ token trong RAM. Worker dọn envelope hết hạn theo batch mỗi 30 giây; thu hồi/hết lượt dọn ngay cùng transaction. Không xóa metadata/lịch sử. Khóa thiếu, đã thu hồi hoặc envelope hỏng trả `503 INVITE_KEY_UNAVAILABLE`, kể cả provider còn cache; không thay token. Giữ key ring và khóa cũ qua deploy. Cấu hình `Modules:Community:Invitations:PublicOrigin` là origin WebClient thật, HTTPS ngoài localhost.
+
+API token sai, hết hạn hoặc thu hồi trả `400 INVITE_INVALID`; hết lượt trả `409 INVITE_EXHAUSTED`. Không trả metadata riêng trong các lỗi này. Inbox có thể chiếu `expired` trước lượt worker kế tiếp; quyết định hết hạn vẫn được ghi dưới khóa, không cấp membership.
+
+Thay đổi schema: [COM-SQL-01 đến 10](mechanics.md#schema-migration); migration và bằng chứng trong [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md). Baseline cutover giữ nguyên; áp migration owner sau cutover.
 
 <a id="acceptance"></a>
 
@@ -299,8 +303,8 @@ Dữ liệu và cách ghi bằng chứng: [dùng chung](../messaging/channel-mes
 
 Phụ thuộc chung: [kế hoạch](../../project/planning.md#community-work-items), [migration](mechanics.md#schema-migration), [vòng đời dữ liệu](../../system/data-lifecycle.md).
 
-- **Triển khai COM-W10:** hạn, lượt, hiệu lực theo người tạo và private-only của mời đích danh đã chốt (DEC-074, 075, 087, 097). Còn controller/use case, migration owner, token/kho khóa, inbox HTTP và UI E4-04, kiểm thử lượt cuối và các chuyển trạng thái cạnh tranh.
-- **Thiết kế kỹ thuật cần hoàn thiện:** Q01 kiểm tài khoản đích qua Identity; Q02 bảo vệ/lấy lại secret; Q03 counter không giới hạn. Theo dõi và review tại [hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task), gắn COM-W09/10; không hỏi lại quy tắc sản phẩm đã chốt.
+- **Review COM-W10:** API/UI/migration và kiểm thử đã được bổ sung trên nhánh; reviewer đối chiếu [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md). Luồng người tạo rời thật vẫn phối hợp COM-W11.
+- **Thiết kế đã triển khai, chờ review:** Q01 permit tài khoản đích qua Identity; Q02 envelope/key ring; Q03 counter thập phân. Theo dõi và review tại [hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task), gắn COM-W09/10; không hỏi lại quy tắc sản phẩm đã chốt.
 - **Phối hợp:** COM-W09 dùng chung hành vi tạo membership và kết thúc pending; COM-W11 bổ sung bằng chứng người tạo rời mà lời mời vẫn hiệu lực. Hộp lời mời HTTP không buộc chờ dịch vụ thông báo (OQ-015); Media và môi trường công khai không chặn backend lời mời.
 - **Giữ phạm vi:** v1 không có xóa server (DEC-094); giới hạn tần suất bổ sung vẫn là đề xuất, không thêm điều kiện nghiệm thu. OQ-003/OQ-004 còn mở do thiếu triển khai và bằng chứng.
 

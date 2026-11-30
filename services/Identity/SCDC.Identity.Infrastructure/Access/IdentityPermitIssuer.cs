@@ -9,8 +9,10 @@ internal sealed class IdentityPermitIssuer(IConfiguration configuration, AccessO
     public async Task<IdentityPermit> AcquireAsync(PermitRequest request, CancellationToken ct)
     {
         var dm = request.Purpose is >= IdentityPurpose.DmOpenNew and <= IdentityPurpose.DmDeleteOwn;
-        var community = request.Purpose is IdentityPurpose.CommunityWrite or IdentityPurpose.CommunityManage or IdentityPurpose.ChannelCreate;
-        var needsPeer = request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew;
+        var community = request.Purpose is IdentityPurpose.CommunityWrite or IdentityPurpose.CommunityManage
+            or IdentityPurpose.ChannelCreate or IdentityPurpose.CommunityMemberAdmission;
+        var needsPeer = request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew
+            or IdentityPurpose.CommunityMemberAdmission;
         var resuming = request.Context == IdentityAccessContext.ResumingAcceptedOperation;
         if (!Enum.IsDefined(request.Purpose) || request.Actor.UserId == Guid.Empty || request.Actor.SessionId == Guid.Empty
             || (!resuming && request.Actor.SecurityStamp == Guid.Empty) || !Enum.IsDefined(request.Context)
@@ -56,10 +58,11 @@ internal sealed class IdentityPermitIssuer(IConfiguration configuration, AccessO
             {
                 await using var peer = new NpgsqlCommand("""
                     SELECT EXISTS(SELECT 1 FROM identity.users u WHERE u.id=@peer AND u.status=1 AND u.deleted_at IS NULL
-                    AND EXISTS(SELECT 1 FROM identity.user_profiles p WHERE p.user_id=u.id)
+                    AND (NOT @require_profile OR EXISTS(SELECT 1 FROM identity.user_profiles p WHERE p.user_id=u.id))
                     AND EXISTS(SELECT 1 FROM identity.user_emails e WHERE e.user_id=u.id AND e.is_primary AND e.verified_at IS NOT NULL))
                     """, connection, transaction);
                 peer.Parameters.AddWithValue("peer", request.PeerId!.Value);
+                peer.Parameters.AddWithValue("require_profile", dm);
                 if (await peer.ExecuteScalarAsync(ct) is not true) throw new AccessCheckException("RESOURCE_NOT_FOUND");
             }
             var targets = new List<(short Kind, Guid User, Guid Session)> { (1, request.Actor.UserId, Guid.Empty), (2, request.Actor.UserId, request.Actor.SessionId) };

@@ -25,6 +25,9 @@ using SCDC.Modules.Community.Infrastructure.Servers;
 using SCDC.Modules.Community.Infrastructure.Channels;
 using SCDC.Modules.Community.Infrastructure.Permissions;
 using SCDC.Modules.Community.Infrastructure.Memberships;
+using SCDC.Modules.Community.Infrastructure.Admission;
+using SCDC.Modules.Community.Features.Invitations.Application;
+using SCDC.Modules.Community.Infrastructure.Invitations;
 
 namespace SCDC.Modules.Community;
 
@@ -42,6 +45,7 @@ public static class CommunityModule
         services.AddOptions<CommunityOptions>().Bind(section)
             .Validate(value => !string.IsNullOrWhiteSpace(value.KeyRingPath) && Path.IsPathFullyQualified(value.KeyRingPath), "Modules:Community:KeyRingPath must be an absolute persistent directory.")
             .Validate(value => value.Operations.IsValid(), "Community HMAC keys must be base64 secrets containing at least 32 bytes; configure an active key.")
+            .Validate(value => value.Invitations.IsValid(), "Community invitation public origin must be HTTPS or loopback HTTP, with no path/query/user info.")
             .ValidateOnStart();
         services.AddDataProtection().SetApplicationName($"SCDC.Community.{environmentName}");
         services.AddOptions<KeyManagementOptions>().Configure<IOptions<CommunityOptions>, ILoggerFactory>((keys, settings, logging) =>
@@ -56,6 +60,22 @@ public static class CommunityModule
         services.AddSingleton<ConfigurationCursorCodec>();
         services.AddSingleton<RoleReader>();
         services.AddSingleton<ChannelReader>();
+        services.AddScoped<AdmissionSessions>();
+        services.AddSingleton<MembershipPersistence>();
+        services.AddSingleton<MemberInvitationPersistence>();
+        services.AddSingleton<JoinRequestPersistence>();
+        services.AddSingleton<IInvitationFingerprints, InvitationFingerprints>();
+        services.AddSingleton<IInviteSecrets, InviteSecrets>();
+        services.AddScoped<IInvitationTransactions, InvitationTransactions>();
+        services.AddScoped<IInvitationQueries, InvitationQueries>();
+        services.AddScoped<ILinkInvitationService, LinkInvitationService>();
+        services.AddScoped<IMemberInvitationService, MemberInvitationService>();
+        if (runWorkers) services.AddHostedService<InvitationCleanupWorker>();
+        services.AddScoped<IServerUpdateTransactions, ServerUpdateTransactions>();
+        services.AddScoped<ServerUpdateUseCase>();
+        services.AddScoped<IJoinRequestQueries, JoinRequestQueries>();
+        services.AddScoped<IJoinRequestTransactions, JoinRequestTransactions>();
+        services.AddScoped<IJoinRequestService, JoinRequestService>();
         services.AddScoped<CommunityChannelGuard>();
         services.AddScoped<IChannelQueries, ChannelQueries>();
         services.AddScoped<IChannelUpdateTransactions, ChannelUpdateTransactions>();

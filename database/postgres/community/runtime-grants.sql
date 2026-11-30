@@ -14,5 +14,14 @@ DO $$ BEGIN
   REVOKE ALL ON community.legacy_schema_migrations FROM scdc_community;
  END IF;
 END $$;
+DO $$ BEGIN
+ IF to_regclass('community.join_requests') IS NOT NULL THEN
+  REVOKE DELETE ON community.join_requests FROM scdc_community;
+ END IF;
+ IF to_regclass('community.member_invitations') IS NOT NULL THEN
+  REVOKE DELETE ON community.member_invitations FROM scdc_community;
+ END IF;
+END $$;
+REVOKE DELETE ON community.invites FROM scdc_community;
 REVOKE DELETE ON community.access_fences,community.access_scopes,community.access_changes,community.channel_provisions FROM scdc_community;
 REVOKE UPDATE,DELETE ON community.fence_receipts,community.access_change_acks FROM scdc_community;

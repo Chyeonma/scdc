@@ -289,6 +289,19 @@ services:
     depends_on:
       community-database-init:
         condition: service_completed_successfully
+  community-admission-migration:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: [/bin/sh, /opt/scdc/community/migrate-admission.sh]
+    environment:
+      PGHOST: postgres
+      PGUSER: scdc_gateway_test
+      PGPASSWORD: gateway-test-only
+      COMMUNITY_DATABASE_NAME: scdc_community_gateway_test
+    volumes:
+    - ../../database/postgres/community:/opt/scdc/community:ro,z
+    depends_on:
+      community-cutover-gate:
+        condition: service_completed_successfully
   community-service:
     build:
       context: ../..
@@ -305,6 +318,7 @@ services:
       ConnectionStrings__CommunityPasswordFile: /run/secrets/community_database_password
       Modules__Community__Operations__ActiveKeyId: gateway-test
       Modules__Community__KeyRingPath: /app/community-keys
+      Modules__Community__Invitations__PublicOrigin: http://127.0.0.1:${GATEWAY_WEB_PORT:-15310}
       InternalRpc__CaPath: /run/secrets/rpc_ca
       InternalRpc__CertificatePath: /run/secrets/rpc_community_certificate
       InternalRpc__PrivateKeyPath: /run/secrets/rpc_community_private_key
@@ -322,6 +336,8 @@ services:
     - gateway-community-keys:/app/community-keys
     - gateway-public-keys:/app/auth-public:ro
     depends_on:
+      community-admission-migration:
+        condition: service_completed_successfully
       community-cutover-gate:
         condition: service_completed_successfully
       postgres:

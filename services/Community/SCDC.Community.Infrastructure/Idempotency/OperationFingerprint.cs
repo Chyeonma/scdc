@@ -7,6 +7,21 @@ namespace SCDC.Modules.Community.Infrastructure.Idempotency;
 
 internal static class OperationFingerprint
 {
+    public static byte[] ComputeInvitation(byte[] key, Guid actor, Guid server,
+        SCDC.Modules.Community.Features.Invitations.Application.InvitationCreationInput value, short version = 1)
+    {
+        if (version != 1) throw new FingerprintKeyUnavailableException();
+        using var input = new MemoryStream();
+        input.Write(Encoding.ASCII.GetBytes("SCDC.Community.Write.v1\0" + value.Kind + "\0"));
+        WriteGuid(input, actor); WriteGuid(input, server); WriteGuid(input, value.Operation);
+        input.WriteByte(value.ExpiresInSeconds is null ? (byte)0 : (byte)1);
+        if (value.ExpiresInSeconds is int expiry) WriteInt(input, expiry);
+        input.WriteByte(value.MaxUses is null ? (byte)0 : (byte)1);
+        if (value.MaxUses is int max) WriteInt(input, max);
+        input.WriteByte(value.Recipient is null ? (byte)0 : (byte)1);
+        if (value.Recipient is Guid recipient) WriteGuid(input, recipient);
+        return HMACSHA256.HashData(key, input.ToArray());
+    }
     public static byte[] ComputeChannel(byte[] key, Guid actor, Guid server, Guid operation, string name,
         string? topic, short kind, short version = 1)
     {

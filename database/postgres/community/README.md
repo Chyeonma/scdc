@@ -58,6 +58,31 @@ Nếu đích đã ghi hoặc sequence/generation thay đổi, CLI rollback từ 
 
 ## Kiểm chứng
 
+### Nâng cấp chức năng W09/W10 sau cutover
+
+Giữ nguyên baseline `schema.sql`/`baseline.sql`; chúng là đầu vào chuyển dữ liệu.
+Sau khi cutover đã đạt, dừng/drain Community và áp hai migration owner theo thứ tự
+`20261130_com-w09_admission.sql`, `20261130_com-w10_invitations.sql`.
+`make migrate` chạy job `community-admission-migration` riêng; `make up` kiểm
+checksum bằng `--check`, không tự nâng schema. Lỗi để các writer dừng.
+
+Có thể dùng `SCDC.DbMigrator` với `ConnectionStrings__Migration` của **owner DB
+Community đích** và từng file trên. Runner kiểm owner, kết nối runtime đã drain,
+advisory lock, thứ tự và ledger/checksum; SQL và ledger commit nguyên tử.
+Không áp trước snapshot/restore hoặc dùng source DB để thay đích.
+Preview/Gateway test nạp baseline rồi chạy cùng migration script.
+
+W09 thêm lịch sử yêu cầu tham gia. W10 thêm mời đích danh, envelope link,
+counter `numeric`; link legacy có custom role bị từ chối để review mapping,
+không tự đổi quyền. Runtime chỉ SELECT/INSERT/UPDATE các bảng lịch sử, không
+DELETE. Giữ volume `scdc-community-keys` qua restart và cấu hình
+`Modules:Community:Invitations:PublicOrigin` theo origin WebClient.
+Xem [kiểm chứng](../../../docs/records/verification/community/admission-invitations.md).
+
+Sau nâng schema, rollback S3 cũ có thể bị từ chối do manifest đã đổi; gói này
+không cung cấp down migration. Giữ writer dừng khi nâng cấp lỗi và sửa tiến
+hoặc chọn image tương thích sau khi đối chiếu dữ liệu/khóa.
+
 `python3 scripts/test_community_transfer.py` nhận container/port test rõ ràng, chỉ cho `POSTGRES_DB` kết thúc `_test`. CI dùng hai database trên cùng PostgreSQL để kiểm manifest, retry, gián đoạn, role/client, gate và hai nhánh rollback. [Hồ sơ dev](../../../docs/records/verification/architecture/s3-10-phase-3-2026-11-26.md) ghi dữ liệu thật đã chuyển, browser và giới hạn.
 
 Nguồn: [Community service](../../../services/Community/README.md), [D02/D48–D52](../../../docs/system/database.md), [checklist EX-00 đến EX-08](../../../docs/guides/operations.md#service-extraction).

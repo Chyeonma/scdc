@@ -47,7 +47,7 @@ internal sealed class CommunityManagementGuard(CommunityIdentityAccess accounts)
         IReadOnlyList<string> permissions = ManagementPermissions.Codes.Order(StringComparer.Ordinal).ToArray();
         if(owner!=actor.UserId)
         {
-            if(ownerOnly)throw new PermissionFailure(Error.Forbidden("PERMISSION_DENIED","Only the current owner can manage roles."));
+            if(ownerOnly)throw new PermissionFailure(Error.Forbidden("PERMISSION_DENIED","Only the current owner can perform this operation."));
             var grants=new List<RoleGrant>();
             await using var query=scope.CreateCommand("""
                 SELECT rp.permission_code FROM community.member_roles mr

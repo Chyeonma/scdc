@@ -136,6 +136,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Phụ thuộc: COM-W06.
 
 ## COM-W09 · Thông tin server, cách tham gia, duyệt
+- Kết quả 2026-11-30: đã triển khai trên `feat/community-w09-w10`, chờ review/merge; [kiểm chứng API/UI, migration và ranh giới service](../../records/verification/community/admission-invitations.md). Không tự xác nhận reviewer hoặc chuyển cột Trello. ACC-W09 giữ riêng cho người dùng.
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
 - Đầu ra: use case/API sửa metadata và visibility chỉ chủ; đổi join mode theo quyền riêng; tạo/xem trạng thái/list duyệt/approve/reject/cancel yêu cầu (UC-COM-04, 05, 07, 08); migration owner và nối giao diện E4-04. Dùng [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w09), giữ quy tắc DEC-072/073/096, không coi API mục tiêu là code đã có.
@@ -144,6 +145,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Phụ thuộc: host/database Community và Identity từ S3-02/S3-03/S3-04/S3-09/S3-10 đã có; E4-06 cung cấp bản rà chờ review. Backend có thể bắt đầu độc lập Media; nối UI cần E4-04 được review. Nghiệm thu tin/realtime, Media và bốn service vẫn ở các task tương ứng.
 
 ## COM-W10 · Lời mời
+- Kết quả 2026-11-30: đã triển khai trên `feat/community-w09-w10`, chờ review/merge; [kiểm chứng](../../records/verification/community/admission-invitations.md) ghi envelope/key ring, counter chính xác, race, retry và giao diện thật. Ca người tạo rời thật vẫn phối hợp COM-W11; không đóng task tin/realtime/thông báo.
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
 - Đầu ra: create/list/copy/revoke link, preview/join, mời đích danh private-only, inbox HTTP và accept/reject/cancel (UC-COM-09 đến 13); migration, chống trùng và nối UI E4-04 theo [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w10). Hạn/lượt/hiệu lực theo DEC-074/075/087/097 giữ nguyên; component tự sinh link không phải triển khai.

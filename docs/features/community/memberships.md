@@ -4,13 +4,13 @@ Người dùng tham gia server công khai (vào ngay hoặc gửi yêu cầu ch�
 
 <a id="implementation"></a>
 
-**Trạng thái — 2026-11-30, `main@7b6824c`:** direct join/rejoin đã có trong host Community độc lập; xin duyệt và rời chưa có endpoint. [Rà E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) phân biệt source hiện tại với bằng chứng MVP `900e226` ngày 2026-10-13 bên dưới; lần rà không chạy lại chức năng.
+**Trạng thái — 2026-11-30, nhánh `feat/community-w09-w10`:** direct join/rejoin, xin duyệt, xem/hủy/duyệt/từ chối và kết thúc pending qua đường tham gia khác đã có API/UI. [Kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md) ghi kết quả, chờ review/merge; rời thật vẫn thuộc COM-W11. Bằng chứng MVP `900e226` bên dưới là lịch sử.
 
 | Chức năng | Trạng thái | Bằng chứng |
 |---|---|---|
 | Tham gia server công khai vào ngay (một phần UC-COM-06) | Đã có API và giao diện; tham gia lặp hay đồng thời giữ cùng epoch | [Tham gia trực tiếp](../../records/verification/community/direct-join.md) |
 | Tham gia lại sau khi rời | Đã kiểm thử qua fixture: epoch mới, dọn vai trò và ngoại lệ cũ. Chưa có API rời | [Tham gia trực tiếp](../../records/verification/community/direct-join.md) |
-| Xin duyệt, duyệt (UC-COM-07, 08; nhánh chờ duyệt của UC-COM-06) | Chưa có workflow hoặc schema trạng thái; join cần duyệt hiện trả 409, không tạo pending | [COM-W09](../../project/tasks/step-4.md#com-w09--thông-tin-server-cách-tham-gia-duyệt) |
+| Xin duyệt, duyệt (UC-COM-07, 08; nhánh chờ duyệt của UC-COM-06) | Nhánh COM-W09/W10 có workflow/schema trạng thái; join cần duyệt trả 202 pending, chưa cấp tư cách | [COM-W09](../../project/tasks/step-4.md#com-w09--thông-tin-server-cách-tham-gia-duyệt) |
 | Rời (UC-COM-15) | Chưa có use case hoặc endpoint; fixture đã rời không chứng minh luồng rời | [COM-W11](../../project/tasks/step-4.md#com-w11--chuyển-chủ-sở-hữu-và-rời-server) |
 
 Thông tin server và chủ sở hữu: [Servers](servers.md). Gán vai trò và ngoại lệ phải dùng đúng epoch: [quyền](access-control.md). Điều kiện chung: [cơ chế Community](mechanics.md#use-case-conditions). Cách chạy: [hướng dẫn](../../guides/development.md#community).
@@ -196,7 +196,7 @@ Quy ước chung: [Community](mechanics.md#contracts). Hợp đồng đầy đ�
 
 - **Tham gia công khai:** khóa server, đọc lại chế độ và cách tham gia, rồi mới tới tư cách và yêu cầu. Đã là thành viên thì trả tư cách hiện tại. Vào ngay: tạo hoặc kích hoạt lại tư cách, kết thúc yêu cầu đang chờ cũ. Chờ duyệt: tối đa một yêu cầu đang chờ mỗi server và người dùng (dùng [partial unique index](https://www.postgresql.org/docs/18/indexes-partial.html); service vẫn khóa); gọi lặp trả lại yêu cầu đó.
 - **Vào bằng cách khác:** yêu cầu đang chờ chuyển sang đã duyệt với lý do `joined_elsewhere` và `membershipId` hiện tại; giao diện ghi rõ đã vào bằng đường khác, không giả là có người duyệt.
-- **Duyệt, từ chối, hủy:** kiểm tra người thực hiện, người được duyệt, version; chỉ một thao tác thắng. Duyệt tạo tư cách cùng commit; đã vào bằng đường khác thì chỉ đóng yêu cầu, không tạo thêm tư cách. Yêu cầu mới có ID mới, không sửa lịch sử cũ. Kiểm tài khoản người được duyệt tới commit cần hoàn thiện permit/fence đích trong COM-W09 ([Q01 của E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task)); directory không thay được giấy phép này.
+- **Duyệt, từ chối, hủy:** kiểm tra người thực hiện, người được duyệt, version; chỉ một thao tác thắng. Duyệt tạo tư cách cùng commit; đã vào bằng đường khác thì chỉ đóng yêu cầu, không tạo thêm tư cách. Yêu cầu mới có ID mới, không sửa lịch sử cũ. Kiểm tài khoản người được duyệt tới commit dùng purpose `CommunityMemberAdmission` và permit/fence đích trong COM-W09 ([Q01 của E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task)); directory không thay được giấy phép này.
 
 Thay đổi schema: [COM-SQL-01 đến 10](mechanics.md#schema-migration).
 
@@ -230,13 +230,13 @@ Thay đổi schema: [COM-SQL-01 đến 10](mechanics.md#schema-migration).
 
 1. Lấy permit Identity trước khi mở transaction Community `READ COMMITTED`; trong transaction cục bộ khóa và kiểm fence Identity. Không giữ transaction xuyên database hoặc gọi RPC dưới khóa server.
 2. `SELECT ... FOR UPDATE` trên server; đọc lại trạng thái, đã xóa, chế độ, cách tham gia. Chặn khi server có policy change đang pending. Thứ tự khóa cục bộ là fence Identity → server → bản ghi con.
-3. Đọc tư cách của mình dưới khóa server. Đã là thành viên thì trả tư cách hiện tại; chưa là thành viên mà server cần duyệt thì báo xung đột.
+3. Đọc tư cách của mình dưới khóa server. Đã là thành viên thì trả tư cách hiện tại; chưa là thành viên mà server cần duyệt thì trả yêu cầu pending hiện có hoặc tạo mới (202), không cấp tư cách.
 4. Kiểm tra tràn số của version và `accessVersion`. Lần đầu: UUIDv7 mới, version 1. Tham gia lại: UUIDv7 mới, version +1, đặt lại thời điểm tham gia, rời, nickname, timeout, người mời.
 5. Tham gia lại thì xóa `member_roles` và `channel_user_overrides` của cặp server và người dùng trong cùng transaction. @everyone áp ngầm.
 6. Tăng `accessVersion` đúng một lần (version thông tin server do trigger tăng). Ghi một sự kiện `Community.MembershipJoined.v1` với `serverId, userId, membershipId, membershipVersion, accessVersion` trong outbox Community; chưa có Hub tin phòng để nghiệm thu luồng cập nhật này.
 7. Đọc tư cách, kiểm tra hạn lease lần nữa, rồi commit. Lỗi thì rollback tất cả; service không tự chạy lại.
 
-Direct join đã có bảng và cột từ migration 001; baseline và ledger owner hiện tại theo [runbook Community](../../../database/postgres/community/README.md). Khi làm UC-COM-07, 08 phải thêm schema cho yêu cầu và trạng thái `joined_elsewhere`, nối việc kết thúc pending vào direct join, rồi kiểm thử lại phần tham gia. Source hiện tại chưa thực hiện bước kết thúc pending trong luồng mục tiêu UC-COM-06.
+Direct join đã có bảng và cột từ migration 001; baseline và ledger owner hiện tại theo [runbook Community](../../../database/postgres/community/README.md). Migration W09 bổ sung yêu cầu tham gia; direct join và các đường lời mời dùng chung việc kết thúc pending: join request được approved với `joined_elsewhere`, mời đích danh pending được cancelled. Mọi thay đổi cùng transaction Community.
 
 Bằng chứng tham gia lại qua fixture không thay được bằng chứng của API rời hay việc hủy đăng ký realtime cũ.
 
@@ -247,7 +247,7 @@ Bằng chứng tham gia lại qua fixture không thay được bằng chứng c�
 - Điểm vào là thông tin server công khai (qua link chia sẻ hoặc tìm kiếm). Chưa là thành viên hoặc đã rời, server công khai vào ngay: hiện nút Tham gia. Đã là thành viên, server riêng tư, hay cần duyệt: không có nút này.
 - Thao tác dùng `retry:false`, gắn với người dùng hiện tại, có `AbortController`, timeout 15 giây, chặn bấm hai lần. Đổi trang hay đổi người dùng thì bỏ phản hồi cũ.
 - Thành công: tải chi tiết và danh sách bằng GET. Đọc lỗi sau commit thì không tự POST lại.
-- Mất mạng, 401, 503, 500: giữ trạng thái "cần kiểm tra". Nút Kiểm tra kết quả chỉ GET. Đã là thành viên thì mở chi tiết; chưa là thành viên và server vẫn công khai vào ngay thì mới cho bấm Tham gia lại. Tải lại trang chỉ GET; 404 thì bỏ thông tin cũ; xung đột chờ duyệt thì đọc lại cách tham gia rồi dừng.
+- Mất mạng, 401, 503, 500: giữ trạng thái "cần kiểm tra". Nút Kiểm tra kết quả chỉ GET. Đã là thành viên thì mở chi tiết; chưa là thành viên thì đọc thêm `join-requests/me`: pending cho xem/hủy, trạng thái kết thúc cho gửi yêu cầu mới khi server còn công khai. Tải lại trang chỉ GET; 404 thì bỏ metadata cũ nhưng vẫn có thể đọc lý do của yêu cầu riêng.
 - Không giả vờ đã vào phòng khi chưa có phòng và lịch sử.
 
 <a id="acceptance"></a>
@@ -292,7 +292,7 @@ Dữ liệu và cách ghi bằng chứng: [dùng chung](../messaging/channel-mes
 
 Phụ thuộc chung: [kế hoạch](../../project/planning.md#community-work-items), [migration](mechanics.md#schema-migration), [vòng đời dữ liệu](../../system/data-lifecycle.md).
 
-- **Triển khai:** COM-W09 làm migration, danh sách/trạng thái yêu cầu, duyệt, từ chối, hủy và đổi sang riêng tư; kiểm chứng CAS, tranh chấp và `joined_elsewhere`. Quy tắc đã chốt (DEC-073, 096), không hỏi lại như chính sách còn thiếu.
+- **Triển khai:** COM-W09 đã có migration, API/UI danh sách/trạng thái, duyệt/từ chối/hủy và đổi sang riêng tư trên nhánh; xem [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md). Có CAS, tranh chấp và `joined_elsewhere`. Quy tắc đã chốt (DEC-073, 096), không hỏi lại như chính sách còn thiếu.
 - **Thiết kế kỹ thuật cần hoàn thiện:** COM-W09 xử lý permit/fence cho người được duyệt theo Q01 trong [hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task); người theo dõi và reviewer ghi tại đó.
 - **Rời server:** COM-W11 làm API rời/chuyển chủ, epoch, dọn vai trò và ngoại lệ, thu hồi HTTP/realtime; Media cần bằng chứng riêng. Giữ tin và dấu thu hồi. Khôi phục DB để [sau v1](../../project/overview.md#backup-scope).
 - **Đề xuất:** giới hạn tần suất bổ sung chưa thành điều kiện nghiệm thu v1 ([câu hỏi v1](../../project/open-questions.md#v1-decisions)). OQ-003/OQ-004 vẫn mở vì thiếu chức năng và bằng chứng.

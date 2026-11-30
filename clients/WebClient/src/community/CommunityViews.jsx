@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getServer, getOwnMembership, joinServer } from './api.js';
+import { myJoinRequest, decideJoinRequest, admissionStatuses, admissionReasons } from './admissionApi.js';
 import { permissionLabels } from './permissionConfig.js';
 import { initials } from '../components/ServerRail.jsx';
 
@@ -22,11 +23,12 @@ export function CommunityCard({ server, onSelect }) {
   </article>;
 }
 
-export function CommunityList({ list, onSelect, onCreate, onDiscover }) {
+export function CommunityList({ list, onSelect, onCreate, onDiscover, onInvitations }) {
   return <main className="community-stage" aria-busy={list.loading}>
     <header className="community-heading">
       <div><h1>Cộng đồng của tôi</h1><p>Các cộng đồng bạn đang tham gia.</p></div>
       <div className="community-actions">
+        <button className="btn btn--secondary" onClick={onInvitations}>Hộp lời mời</button>
         <button className="btn btn--secondary community-discover-shortcut" onClick={onDiscover}>Khám phá cộng đồng</button>
         <button className="btn btn--secondary" onClick={list.reload} disabled={list.loading}>Tải lại danh sách</button>
         <button className="btn btn--primary" onClick={onCreate}>Tạo cộng đồng</button>
@@ -49,7 +51,7 @@ export function CommunityList({ list, onSelect, onCreate, onDiscover }) {
   </main>;
 }
 
-export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage, onChannels, backLabel = '← Cộng đồng của tôi' }) {
+export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage, onChannels, onSettings, backLabel = '← Cộng đồng của tôi' }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({ loading: true });
   const [join, setJoin] = useState({ busy: false, uncertain: false, error: null });
@@ -60,7 +62,10 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
     setState({ loading: true });
     async function load() {
       let server = null;
+      let request = null;
       try {
+        try { request = (await myJoinRequest(actorId, serverId, controller.signal)).request; }
+        catch (error) { if (error.status !== 404) throw error; }
         server = await getServer(actorId, serverId, controller.signal);
         let membership = server.myMembership;
         if (!membership) {
@@ -68,7 +73,7 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
           catch (error) { if (error.status !== 404) throw error; }
         }
         if (!controller.signal.aborted) {
-          setState({ server, membership, loading: false });
+          setState({ server, membership, request, loading: false });
           if (reconciling.current) {
             reconciling.current = false;
             setJoin({ busy: false, uncertain: false, error: null });
@@ -81,7 +86,7 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
           try {
             const membership = await getOwnMembership(actorId, serverId, controller.signal);
             if (!controller.signal.aborted) {
-              setState({ membership, unavailable: true, loading: false });
+              setState({ membership, request, unavailable: true, loading: false });
               reconciling.current = false;
               setJoin({ busy: false, uncertain: false, error: null });
             }
@@ -91,7 +96,12 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
             if (membershipError.status !== 404) error = membershipError;
           }
         }
-        if (!controller.signal.aborted) setState({ error, loading: false });
+        if (!controller.signal.aborted) {
+          setState({ error, request, loading: false });
+          if (reconciling.current && error.status === 404) {
+            reconciling.current = false; setJoin({ busy: false, uncertain: false, error: null });
+          }
+        }
       }
     }
     load();
@@ -99,20 +109,21 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
   }, [actorId, serverId, attempt, onJoined]);
   const { server, membership, loading, error } = state;
   const isDetail = server?.myMembership != null;
-  const canJoin = !loading && !error && server?.visibility === 'public' && server.joinMode === 'immediate' && membership?.status !== 'active';
+  const canJoin = !loading && !error && server?.visibility === 'public' && membership?.status !== 'active' && state.request?.status !== 'pending';
   function reload() {
     setState({ loading: true });
     setAttempt((value) => value + 1);
   }
-  async function participate() {
-    if (!canJoin || join.busy || join.uncertain || mutation.current && !mutation.current.signal.aborted) return;
+  async function participate(cancel = false) {
+    if ((!canJoin && !cancel) || join.busy || join.uncertain || mutation.current && !mutation.current.signal.aborted) return;
     const controller = new AbortController();
     mutation.current = controller;
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
     setJoin({ busy: true, uncertain: false, error: null });
     try {
-      await joinServer(actorId, serverId, controller.signal);
+      if (cancel) await decideJoinRequest(actorId, serverId, state.request, 'cancel', controller.signal);
+      else await joinServer(actorId, serverId, controller.signal);
       if (controller.signal.aborted) return;
       reconciling.current = true;
       setJoin({ busy: false, uncertain: true, error: null });
@@ -143,6 +154,11 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
       <p>Chưa xác nhận được kết quả tham gia. Hãy kiểm tra tư cách hiện tại trước khi thử lại.</p>
       <button className="btn btn--secondary" onClick={reload}>Kiểm tra kết quả</button>
     </div>}
+    {!loading && state.request && membership?.status !== 'active' && <section className="community-section">
+      <h2>Yêu cầu tham gia của bạn</h2><p>{admissionStatuses[state.request.status]}</p>
+      {state.request.reason && <p>{admissionReasons[state.request.reason] || state.request.reason}</p>}
+      {state.request.status === 'pending' && <button className="btn btn--secondary" disabled={join.busy || join.uncertain} onClick={() => participate(true)}>Hủy yêu cầu tham gia</button>}
+    </section>}
     {server && <>
       <header className="community-heading">
         <div className="community-card__identity">
@@ -155,8 +171,8 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
     {!loading && !error && <section className="community-section">
       <h2>Tư cách của bạn</h2>
       <p>{membership?.status === 'active' ? 'Đang tham gia' : membership?.status === 'left' ? 'Đã rời cộng đồng' : 'Bạn chưa tham gia cộng đồng này.'}</p>
-      {canJoin && !join.uncertain && <button className="btn btn--primary" onClick={participate} disabled={join.busy}>
-        {join.busy ? 'Đang tham gia…' : 'Tham gia cộng đồng'}
+      {canJoin && !join.uncertain && <button className="btn btn--primary" onClick={() => participate()} disabled={join.busy}>
+        {join.busy ? 'Đang tham gia…' : server.joinMode === 'approval' ? 'Gửi yêu cầu tham gia' : 'Tham gia cộng đồng'}
       </button>}
       {server?.visibility === 'public' && server.joinMode === 'approval' && membership?.status !== 'active' &&
         <p>Cộng đồng này cần duyệt yêu cầu trước khi bạn trở thành thành viên.</p>}
@@ -164,6 +180,8 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
       {isDetail && <>
         <p>{server.ownerUserId === actorId ? 'Bạn là chủ sở hữu.' : 'Bạn là thành viên.'}</p>
         <button className="btn btn--secondary" onClick={onChannels}>Xem phòng cộng đồng</button>
+        {(server.ownerUserId === actorId || server.effectivePermissions.some(code => ['manage_join_mode', 'review_join_requests', 'manage_invites'].includes(code))) &&
+          <button className="btn btn--secondary" onClick={onSettings}>Thiết lập và tiếp nhận thành viên</button>}
         {server.ownerUserId === actorId && <button className="btn btn--secondary" onClick={onManage}>Quản lý vai trò và thành viên</button>}
         <h3>Quyền quản lý hiện tại</h3>
         {server.effectivePermissions.length ? <ul>{server.effectivePermissions.map((code) =>

@@ -72,6 +72,15 @@ services:
     - ./database/postgres/identity:/opt/scdc/identity:ro,z
     profiles:
     - tools
+  community-admission-migration:
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: [/bin/sh, /opt/scdc/community/migrate-admission.sh]
+    env_file:
+    - ./database/postgres/community/compose.admin.env
+    volumes:
+    - ./database/postgres/community:/opt/scdc/community:ro,z
+    profiles:
+    - tools
   community-database-init:
     image: docker.io/library/postgres:18-alpine
     entrypoint:
