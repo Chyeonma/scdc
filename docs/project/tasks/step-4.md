@@ -4,7 +4,7 @@ Thẻ Trello của [STEP-4](../planning.md#step-4). Cách đồng bộ xem [READ
 
 Đã công bố 15 thẻ Community/Media theo yêu cầu ngày 2026-11-25. Bổ sung 9 thẻ Identity `ACC-W01` đến `ACC-W09` ngày 2026-11-29 theo [hồ sơ rà soát](../../records/planning/identity-step-4-audit-2026-11-29.md); tổng cộng 24 thẻ. Nội dung được đồng bộ lên Trello sau khi merge vào main; chưa tự chuyển trạng thái thẻ.
 
-Mã `COM-W` và `V1-MEDIA` dùng lại trong [kế hoạch](../planning.md#community-work-items); `ACC-W` theo [đặc tả tài khoản](../../features/accounts/README.md). Community/Media giữ các phụ thuộc STEP-3 hiện có. Các thẻ Identity ghi phụ thuộc riêng: phần đủ đầu vào có thể làm ngay sau S3-02/S3-03, không chờ Media; nghiệm thu xuyên bốn service nằm ở ACC-W09. Giao diện với dữ liệu giả và rà hợp đồng Community/Media nằm ở [việc làm sớm](step-4-early.md). Mobile, thông báo, gửi file và AI chưa có task triển khai trong file này.
+Mã `COM-W` và `V1-MEDIA` dùng lại trong [kế hoạch](../planning.md#community-work-items); `ACC-W` theo [đặc tả tài khoản](../../features/accounts/README.md). Community/Media áp dụng phụ thuộc ghi trên từng thẻ; [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) làm rõ backend COM-W09/W10 không phải chờ tích hợp Media. Các thẻ Identity ghi phụ thuộc riêng: phần đủ đầu vào có thể làm ngay sau S3-02/S3-03, không chờ Media; nghiệm thu xuyên bốn service nằm ở ACC-W09, người dùng tự thực hiện theo yêu cầu riêng. Giao diện với dữ liệu giả và rà hợp đồng Community/Media nằm ở [việc làm sớm](step-4-early.md). Mobile, thông báo, gửi file và AI chưa có task triển khai trong file này.
 
 Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](../planning.md#step-4) với các task hiện hành, dùng permit, fence và transaction cục bộ theo STEP-2; không khôi phục transaction xuyên service.
 
@@ -138,16 +138,18 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 ## COM-W09 · Thông tin server, cách tham gia, duyệt
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
-- Đầu ra: sửa thông tin server, đổi riêng tư, yêu cầu tham gia và duyệt (UC-COM-04, 05, 07, 08); nối giao diện E4-04.
-- Xong khi: chứng minh duyệt, hủy, tham gia đồng thời; đổi sang riêng tư kết thúc yêu cầu đang chờ.
-- Phụ thuộc: STEP-3, E4-04.
+- Đầu ra: use case/API sửa metadata và visibility chỉ chủ; đổi join mode theo quyền riêng; tạo/xem trạng thái/list duyệt/approve/reject/cancel yêu cầu (UC-COM-04, 05, 07, 08); migration owner và nối giao diện E4-04. Dùng [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w09), giữ quy tắc DEC-072/073/096, không coi API mục tiêu là code đã có.
+- Thiết kế cần xử lý: Vg theo dõi Q01, Sáng review permit/fence tài khoản đích qua Identity trước khi bàn giao approve; không dùng RPC dưới transaction hoặc đọc DB Identity. Dùng chung hành vi membership với direct join và COM-W10, gồm `joined_elsewhere`; không viết lại quyền/epoch đã có.
+- Xong khi: chỉ một chuyển trạng thái pending thắng khi duyệt/từ chối/hủy/join đồng thời; người đích hợp lệ tới commit, version cũ không ghi đè; đổi sang riêng tư hủy pending cùng commit, sender đọc được lý do, giữ thành viên và lời mời hợp lệ. API/UI có bằng chứng cho AC-COM-03/08/10/29/30/40 và TC-COM-02/04/05/20, hồi quy tìm kiếm/direct join. Không thêm limiter thành gate v1.
+- Phụ thuộc: host/database Community và Identity từ S3-02/S3-03/S3-04/S3-09/S3-10 đã có; E4-06 cung cấp bản rà chờ review. Backend có thể bắt đầu độc lập Media; nối UI cần E4-04 được review. Nghiệm thu tin/realtime, Media và bốn service vẫn ở các task tương ứng.
 
 ## COM-W10 · Lời mời
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
-- Đầu ra: link mời, lượt dùng, hạn, mời đích danh (UC-COM-09 đến 13); nối giao diện E4-04.
-- Xong khi: chứng minh lượt cuối, thu hồi và nhận đồng thời.
-- Phụ thuộc: STEP-3, E4-04.
+- Đầu ra: create/list/copy/revoke link, preview/join, mời đích danh private-only, inbox HTTP và accept/reject/cancel (UC-COM-09 đến 13); migration, chống trùng và nối UI E4-04 theo [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w10). Hạn/lượt/hiệu lực theo DEC-074/075/087/097 giữ nguyên; component tự sinh link không phải triển khai.
+- Thiết kế cần xử lý: Vg theo dõi Q02 bảo vệ/lấy lại secret và Q03 counter không giới hạn, Sáng review; dùng permit/fence đích Q01 từ COM-W09 cho gửi mời đích danh. Thống nhất contract, migration, adapter và kiểm thử trước bàn giao, không mượn purpose DM hoặc biến trần counter thành giới hạn lượt mới.
+- Xong khi: chứng minh tranh lượt cuối, revoke/join và accept/reject/cancel chỉ có kết quả hợp lệ; membership/lượt/trạng thái/outbox cùng commit Community; rollback không tiêu lượt, preview không giữ chỗ, retry không hồi sinh epoch cũ. Lời mời vẫn hiệu lực khi người tạo rời/mất quyền; token không vào log, storage trình duyệt hoặc danh sách, thiếu khóa không tự đổi token, restart giữ link cũ. Đối chiếu AC-COM-04/05/09/19/20/31/32/35/41 và TC-COM-06/07/08/13/17/21/23/24; giới hạn tần suất bổ sung vẫn là đề xuất.
+- Phụ thuộc: host/database Community và Identity từ S3-02/S3-03/S3-04/S3-09/S3-10 đã có; E4-06 cung cấp bản rà chờ review. Phối hợp hành vi membership/Q01 với COM-W09; nối UI cần E4-04 được review. Không chờ Media hoặc dịch vụ thông báo để làm backend/inbox HTTP; ca người tạo rời thật phối hợp COM-W11.
 
 ## COM-W11 · Chuyển chủ sở hữu và rời server
 - Nhãn: feat

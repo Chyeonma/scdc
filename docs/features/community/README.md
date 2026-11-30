@@ -6,6 +6,8 @@ Người dùng tạo hoặc tham gia cộng đồng (server), mời thành viên
 
 **Người phụ trách:** Vg; Sáng làm phần tin phòng, Thái làm Media và file (xem [phân công](../../project/planning.md#team)).
 
+**Rà E4-06 — 2026-11-30:** [hồ sơ đối chiếu](../../records/planning/community-e4-06-audit-2026-11-30.md) đã tách quy tắc đã chốt, phần chưa triển khai và ba đầu việc thiết kế kỹ thuật cho COM-W09/W10; chờ Sáng review. Chưa có API xin duyệt, lời mời, sửa server, chuyển chủ/rời hoặc xóa phòng. DEC-105 giữ nội dung phòng đã xóa online, chưa đặt hạn xóa; giới hạn tần suất bổ sung vẫn là đề xuất. OQ-003/OQ-004 còn mở, không đóng theo kết quả rà tài liệu.
+
 <a id="mục-lục"></a>
 
 ## Các trang
