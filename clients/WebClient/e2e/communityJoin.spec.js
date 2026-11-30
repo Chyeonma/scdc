@@ -28,7 +28,7 @@ async function preview(page, request, name = 'Cộng đồng để tham gia', vi
   const server = await response.json();
   const user = await signIn(page, request);
   await page.goto(`/#community/${server.id}`);
-  return { server, user };
+  return { server, user, owner };
 }
 const joinButton = (page) => page.getByRole('button', { name: 'Tham gia cộng đồng', exact: true });
 
@@ -168,20 +168,22 @@ test('private preview offers no join or metadata', async ({ page, request }) => 
   await expect(page.getByText('Riêng tư không lộ tên')).toHaveCount(0);
 });
 
-test('a changed approval mode stops direct join without creating a pending request', async ({ page, request }) => {
-  const { server } = await preview(page, request);
-  let posts = 0;
-  await page.route(`**/api/v1/servers/${server.id}`, (route) => route.fulfill({ json: {
-    id: server.id, name: server.name, description: null, visibility: 'public', joinMode: 'approval', version: '2',
-  } }));
-  await page.route('**/join', (route) => {
-    posts++;
-    return route.fulfill({ status: 409, json: { errorCode: 'JOIN_APPROVAL_REQUIRED' } });
+test('a changed approval mode records one pending request without early membership', async ({ page, request }) => {
+  const { server, owner, user } = await preview(page, request);
+  await expect(joinButton(page)).toBeEnabled();
+  const changed = await request.patch(`/api/v1/servers/${server.id}/join-mode`, {
+    headers: { Authorization: `Bearer ${owner.session.accessToken}`, 'X-SCDC-Membership-Id': server.myMembership.membershipId },
+    data: { expectedVersion: server.version, joinMode: 'approval' },
   });
+  expect(changed.status()).toBe(200);
+  let posts = 0;
+  page.on('request', event => { if (event.url().endsWith('/join') && event.method() === 'POST') posts++; });
   await joinButton(page).click();
-  await expect(page.getByText('Cộng đồng này cần duyệt yêu cầu trước khi bạn trở thành thành viên.')).toBeVisible();
-  await expect(joinButton(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Yêu cầu tham gia của bạn' })).toBeVisible();
+  await expect(page.getByText('Đang chờ', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hủy yêu cầu tham gia' })).toBeVisible();
   expect(posts).toBe(1);
+  expect((await request.get(`/api/v1/servers/${server.id}/membership/me`, { headers: { Authorization: `Bearer ${user.session.accessToken}` } })).status()).toBe(404);
 });
 
 test('join timeout leaves a readable reconciliation action and does not retry the POST', async ({ page, request }) => {

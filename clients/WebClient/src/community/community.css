@@ -112,3 +112,12 @@
   .community-shell .community-heading .community-actions button { flex: 1 1 auto; }
   .community-shell .community-discover-shortcut { display: none; }
 }
+.admission-form { display: grid; gap: 1rem; max-width: 48rem; }
+.admission-form label { display: grid; gap: .4rem; }
+.admission-form input, .admission-form textarea, .admission-form select,
+.admission-page select { width: 100%; min-width: 0; border: 1px solid var(--border, #41434b); border-radius: .4rem; padding: .65rem; color: inherit; background: var(--surface, #22242c); font: inherit; }
+.admission-form textarea { min-height: 7rem; resize: vertical; }
+.admission-row { padding: 1rem 0; border-bottom: 1px solid var(--border, #41434b); overflow-wrap: anywhere; }
+.admission-row p { margin: .5rem 0; }
+.invitation-landing { max-width: 60rem; margin: 2rem auto; }
+.invitation-signin { margin: 1rem; text-align: center; }
