@@ -4,6 +4,8 @@ Trang này mô tả phần kỹ thuật dùng chung của module Community: ai c
 
 **Trạng thái cập nhật 2026-11-28:** Community có host/database riêng và giao tiếp liên service qua gRPC/mTLS. Đã có: tạo, xem, tìm server; tham gia công khai; vai trò; phòng chữ; ACL; permit/fence và journal provision. Yêu cầu tham gia, lời mời, xóa phòng, tin/realtime phòng còn ở STEP-4. Các mục MVP ghi rõ lịch sử; baseline và chuyển database theo [runbook Community](../../../database/postgres/community/README.md).
 
+[Rà E4-06 ngày 2026-11-30](../../records/planning/community-e4-06-audit-2026-11-30.md) bổ sung đầu vào COM-W09/W10 và các thiết kế còn thiếu. Tạo membership từ duyệt/lời mời là mục tiêu dùng chung, chưa là các đường ghi đã triển khai; permit Community hiện tại mới bảo vệ actor, chưa hỗ trợ tài khoản đích của các luồng này.
+
 <a id="responsibilities"></a>
 
 <a id="module-phụ-trách-và-nguồn-chuẩn"></a>
@@ -324,8 +326,8 @@ Bảng dưới so sánh schema **trước** chuỗi migration Community với th
 | <a id="com-sql-03"></a> COM-SQL-03 | Tên vai trò 50; unique theo chữ thường; index mặc định chỉ đảm bảo "tối đa một" | Tên 64, khóa chuẩn hóa giống service; đúng một @everyone tạo cùng server; giới hạn hệ thống và tối đa 20 vai trò dưới khóa server |
 | <a id="com-sql-04"></a> COM-SQL-04 | Gán vai trò và ngoại lệ cá nhân gắn với người dùng, chưa có epoch | Thêm membership_id, version, khóa ngoại theo epoch; xóa gán và ngoại lệ khi rời; tránh lỗi tham gia lại dùng cấu hình cũ |
 | <a id="com-sql-05"></a> COM-SQL-05 | Chưa có bảng yêu cầu tham gia và mời đích danh | Thêm trạng thái, version, lý do, hạn; unique có điều kiện cho yêu cầu đang chờ; lưu membershipId đã tạo; chuyển trạng thái có khóa và CAS |
-| <a id="com-sql-06"></a> COM-SQL-06 | `invites` có hash, lượt, hạn; vai trò mặc định có thể khác @everyone | Thêm version, protected_token; link không cấp vai trò tùy chỉnh; tăng lượt và tạo thành viên trong cùng transaction |
-| <a id="com-sql-07"></a> COM-SQL-07 | `channels` có khóa ngoại sang không gian Messaging; chưa có writer | MVP: tạo và xóa qua `IChatSpaceLifecycle` trong transaction chung (tạo đã có, xóa chưa). v1 theo [D14](channels.md#v1-channel-provisioning); Community không đọc ghi DB Messaging |
+| <a id="com-sql-06"></a> COM-SQL-06 | `invites` có hash, lượt, hạn; vai trò mặc định có thể khác @everyone | COM-W10 thêm version, cơ chế secret theo thiết kế Q02 của E4-06; link không cấp vai trò tùy chỉnh; tăng lượt và tạo thành viên trong cùng transaction Community. `protected_token` là phương án đề xuất, chưa có trong schema runtime |
+| <a id="com-sql-07"></a> COM-SQL-07 | `channels` có khóa ngoại sang không gian Messaging; chưa có writer | FK và `IChatSpaceLifecycle` chung transaction đã bỏ ở STEP-2; tạo phòng có journal và RPC giữa owner riêng ở STEP-3 theo [D14](channels.md#v1-channel-provisioning). Xóa phòng còn COM-W08; Community không đọc ghi DB Messaging |
 | <a id="com-sql-08"></a> COM-SQL-08 | Trigger tự tăng version cho servers, spaces; channels, roles chỉ cập nhật thời gian | Mỗi tài nguyên chỉ một nơi tăng version (không để cả trigger và service cùng tăng); API gửi chuỗi số; accessVersion tăng đúng khi quyền đổi |
 | <a id="com-sql-09"></a> COM-SQL-09 | Danh mục quyền và ngoại lệ có thể chứa quyền ngoài v1 | Chuyển sang 5 mã quản lý + `channel_view`; chỉ `channel_view` có ngoại lệ allow hay deny; không coi quyền trong seed là tính năng |
 | <a id="com-sql-10"></a> COM-SQL-10 | Chưa có chống trùng thao tác hay worker realtime cho Community | Thêm khóa thao tác `(actor, kind, scope, client_id)` với scope không null (tạo server dùng UUID 0), fingerprint, khóa, version, ID tài nguyên; outbox có lease; bộ thu hồi, guard; key ring bền và thử khởi động lại |

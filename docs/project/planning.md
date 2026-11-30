@@ -425,8 +425,8 @@ COM-W01 đến 07 là phần tin phòng và realtime còn thiếu, chuyển từ
 | Mã | Ca sử dụng | Điều kiện xong | Phụ trách |
 |---|---|---|---|
 | COM-W08 | UC-COM-19 xóa phòng | Community điều phối xóa phòng qua hợp đồng với Messaging; mỗi owner giữ transaction, journal/outbox và chống trùng; chặn HTTP và Hub; chứng minh tranh gửi và xóa ([phòng](../features/community/channels.md)) | Vg + Sáng |
-| COM-W09 | UC-COM-04, 05, 07, 08 thông tin server, cách tham gia, duyệt | Ghi server và yêu cầu nguyên tử; chuyển sang riêng tư kết thúc yêu cầu đang chờ; quyền người duyệt; chứng minh CAS, duyệt, hủy, tham gia đồng thời | Vg |
-| COM-W10 | UC-COM-09 đến 13 lời mời | Token, lượt dùng, hiệu lực theo người tạo, mời đích danh, epoch; chứng minh lượt cuối, thu hồi và nhận đồng thời | Vg |
+| COM-W09 | UC-COM-04, 05, 07, 08 thông tin server, cách tham gia, duyệt | Transaction Community giữ server/yêu cầu/membership nhất quán; private hủy pending; đúng quyền, CAS và tranh chấp; Q01 permit/fence tài khoản đích theo [E4-06](../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w09). Backend không chờ Media; nối UI theo E4-04 | Vg |
+| COM-W10 | UC-COM-09 đến 13 lời mời | Token, lượt dùng, hiệu lực độc lập người tạo, mời đích danh private-only và epoch; kiểm chứng lượt cuối/thu hồi/nhận đồng thời; Q02 secret và Q03 counter, dùng chung Q01/membership với W09 theo [E4-06](../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w10) | Vg |
 | COM-W11 | UC-COM-14, 15 chuyển chủ và rời | Chủ, tư cách, epoch, dọn ACL nguyên tử; chủ không tự rời; epoch cũ; thu hồi HTTP và realtime | Vg + Sáng |
 | COM-W12 | UC-COM-24 sửa, xóa tin | Ghi tin, quyền tác giả, placeholder, version, outbox; chứng minh CAS, tranh chấp, quyền hiện tại | Sáng; Vg phối hợp |
 | COM-W13 | Phần thoại của UC-COM-16, 17, 25 | Module Media, kiểm soát vào, LiveKit, ngắt ([Media](../features/media/README.md)) | Thái: Media; Vg: vòng đời và quyền phòng |

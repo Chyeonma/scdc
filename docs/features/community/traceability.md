@@ -4,7 +4,7 @@
 
 Trang này là bảng tra cứu: mỗi quy tắc (COM), ca sử dụng (UC), API, tiêu chí chấp nhận (AC) và ca kiểm thử (TC) của Community được định nghĩa ở trang nào. Trang này không định nghĩa nội dung mới.
 
-Hành trình chính xem [Community](README.md#use-cases). Kết quả kiểm thử xem [hồ sơ kiểm thử](../../records/verification/community/README.md).
+Hành trình chính xem [Community](README.md#use-cases). Kết quả kiểm thử xem [hồ sơ kiểm thử](../../records/verification/community/README.md). Bảng API gồm cả mục tiêu, không phải danh sách endpoint đã chạy; [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) đối chiếu hiện trạng và đầu vào COM-W09/W10.
 
 <a id="use-case-rules"></a>
 
@@ -100,7 +100,7 @@ Bảng dưới cho biết mỗi quy tắc áp dụng cho ca sử dụng nào. N�
 **Độ phủ:** cả 42 quy tắc COM và 42 tiêu chí AC-COM đều có trong bảng.
 
 - Mỗi gói phải có test cho endpoint và nhánh mà nó làm.
-- Đã có test thật: xem danh sách và chi tiết, sửa thông tin server.
+- Đã có test thật cho tạo, tìm, đọc server, direct join/rejoin, vai trò và metadata/ACL phòng chữ. Sửa metadata server chưa có endpoint; không lấy test sửa phòng hoặc test tạo/đọc server làm bằng chứng cho thao tác đó.
 - Còn thiếu bằng chứng: lịch sử và đối chiếu khi rời của [UC-COM-03](servers.md#uc-com-03), đổi cách tham gia [UC-COM-05](servers.md#uc-com-05), định tuyến realtime [UC-COM-25](../messaging/channel-messaging.md#uc-com-25).
 - [TC-COM-23](mechanics.md#tc-com-23), [TC-COM-26](mechanics.md#tc-com-26) và fixture kiểm tra cơ chế dùng chung; fixture khớp không chứng minh ca sử dụng đã đạt.
 - Cách ghi kết quả, đo tải và đo thu hồi xem [nghiệm thu](../../releases/acceptance.md#testing).
