@@ -10,6 +10,7 @@ Thư mục `docs/` mô tả sản phẩm SCDC, thiết kế hệ thống và cá
 - [Tổng quan dự án](project/overview.md): sản phẩm phục vụ ai và gồm những gì.
 - [Tóm tắt kiến trúc v1](system/architecture.md#summary): mười điểm chính, kèm link tới sơ đồ.
 - [Hướng dẫn phát triển](guides/development.md): chuẩn bị môi trường, chạy ứng dụng và kiểm thử.
+- [Kế hoạch kiểm thử](testing/test-plan.md): chiến lược, thiết kế ca, truy vết Must, DoD, UAT và số lượng ca theo phạm vi.
 - [Thuật ngữ](glossary.md): giải thích các từ kỹ thuật dùng trong tài liệu.
 - [Quy ước viết tài liệu](guides/writing.md): đọc trước khi sửa hoặc thêm trang.
 
@@ -30,6 +31,7 @@ docs/
 │   ├── notifications/       # Thông báo (đang thiết kế)
 │   └── files/               # Gửi file (đang thiết kế)
 ├── releases/                # Các mốc bàn giao và điều kiện nghiệm thu
+├── testing/                 # Kế hoạch kiểm thử tổng hợp và truy vết tới ca gốc
 ├── guides/                  # Hướng dẫn phát triển, vận hành và viết tài liệu
 ├── contracts/               # Hợp đồng API và cấu trúc dữ liệu trao đổi
 ├── fixtures/                # Dữ liệu mẫu để kiểm thử

@@ -262,7 +262,7 @@ Code: [schema.sql](../../database/postgres/schema.sql), [IdentityEnums](../../se
 
 **Phạm vi:**
 
-- v1: các ca online (quyền, tombstone, chống trùng, dọn dữ liệu, bảo vệ log).
+- v1: các ca online (quyền, tombstone, chống trùng, dọn dữ liệu, bảo vệ log): TC-DATA-01 đến 06, 13 và 14. Hai ca 13/14 bổ sung trong [kế hoạch kiểm thử](../testing/test-plan.md) ngày 2026-11-30, chưa phải kết quả chạy.
 - Sau v1: AC-DATA-10 đến 13, 15, 16 và TC-DATA-07 đến 12. AC-DATA-14 tách: thời hạn log và audit (v1), đo backup và RPO, RTO (sau v1). TC-DATA-03 trong v1 chỉ chạy phần xóa, gửi lại, dọn.
 - Dùng tài khoản và tin giả. [data-lifecycle.json](../fixtures/data-lifecycle.json) có 22 trường hợp thời hạn, 12 truy cập, 15 khôi phục, 10 schema tin, 6 kịch bản lỗi; hash và chữ ký trong bản ghi mẫu là giả.
 
@@ -299,6 +299,8 @@ Code: [schema.sql](../../database/postgres/schema.sql), [IdentityEnums](../../se
 | TC-DATA-10 | Diễn tập base, WAL, phụ thuộc catalogue, thời hạn; ghi RPO, RTO, mốc | AC-DATA-14 |
 | TC-DATA-11 | Mất bản sửa F; khôi phục version thấp hơn, bằng, cao hơn F; áp hai lần; thử giao diện | AC-DATA-15 |
 | TC-DATA-12 | Tác giả PATCH, DELETE tin unavailable; người ngoài thử; worker áp mốc cũ sau khi đã sửa mới | AC-DATA-16 |
+| TC-DATA-13 | Trên build candidate, đối chiếu route HTTP, thao tác UI và danh mục job của các owner: không có tự xóa tài khoản hoặc xóa toàn server trong v1, không có job xóa tài khoản/server theo thời hạn chưa chọn. Xóa phòng và chuyển chủ vẫn là chức năng riêng theo phạm vi | AC-DATA-01 |
+| TC-DATA-14 | Tạo log/audit tổng hợp theo owner ở trước, đúng và sau mốc giữ đã chốt; kiểm thời gian nguồn UTC, khả năng tra cứu và việc dọn/ẩn theo chính sách. Chạy lại sau lỗi lô/restart; không xóa dữ liệu nghiệp vụ hoặc dấu chặn cần giữ; không có payload/token nhạy cảm. Chỉ kiểm phần log/audit online, không đo backup/RPO/RTO | AC-DATA-06, 08, 09, phần v1 của 14 |
 
 <a id="gaps"></a>
 
