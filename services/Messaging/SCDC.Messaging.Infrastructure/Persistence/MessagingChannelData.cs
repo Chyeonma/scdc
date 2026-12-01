@@ -9,7 +9,7 @@ using SCDC.Messaging.Infrastructure.Access;
 
 namespace SCDC.Messaging.Infrastructure.Persistence;
 
-internal sealed partial class MessagingData : IChannelHistoryData
+internal sealed partial class MessagingData : IChannelHistoryData, IChannelMessageData
 {
     public Task<IMessagingTransaction> BeginChannelAsync(
         IdentityPermit identityPermit,

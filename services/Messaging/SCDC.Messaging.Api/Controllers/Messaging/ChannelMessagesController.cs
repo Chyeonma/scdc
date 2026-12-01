@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SCDC.Messaging.Api.Authentication;
@@ -8,7 +9,9 @@ namespace SCDC.Messaging.Api.Controllers.Messaging;
 
 [Authorize]
 [Route("api/v1/servers/{serverId:guid}/channels/{channelId:guid}/messages")]
-public sealed class ChannelMessagesController(IChannelMessageHistory history) : ApiControllerBase
+public sealed class ChannelMessagesController(
+    IChannelMessageHistory history,
+    IChannelMessageSender sender) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType<ChannelMessagePage>(StatusCodes.Status200OK)]
@@ -39,5 +42,30 @@ public sealed class ChannelMessagesController(IChannelMessageHistory history) : 
                 User.GetAccessExpiresAt()),
             cancellationToken));
     }
+
+    [HttpPost]
+    [ProducesResponseType<ChannelMessageResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ChannelMessageResponse>> Send(
+        Guid serverId,
+        Guid channelId,
+        SendChannelMessageRequest request,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await sender.SendAsync(
+            new(
+                User.GetUserId(),
+                User.GetSessionId(),
+                Guid.Parse(User.FindFirst("sst")!.Value),
+                serverId,
+                channelId,
+                request.ClientMessageId!.Value,
+                request.Content,
+                User.GetAccessExpiresAt(),
+                request.ReplyToMessageId),
+            cancellationToken));
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SendChannelMessageRequest(
+    [Required] Guid? ClientMessageId,
+    [property: JsonConverter(typeof(DmContentConverter))] string? Content,
+    Guid? ReplyToMessageId = null);

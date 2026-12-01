@@ -37,6 +37,7 @@ public static class MessagingModule
         services.AddScoped<IDirectConversationData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IHistoryData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IChannelHistoryData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IChannelMessageData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IInboxData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IMessagingProfiles>(p => p.GetRequiredService<MessagingProfiles>());
         services.AddSingleton<IMessagingCursorProtection, MessagingCursorProtection>();
@@ -54,6 +55,7 @@ public static class MessagingModule
         services.AddScoped<ITextMessageSender, TextMessageSender>();
         services.AddScoped<IMessageHistory, MessageHistory>();
         services.AddScoped<IChannelMessageHistory, ChannelMessageHistory>();
+        services.AddScoped<IChannelMessageSender, ChannelMessageSender>();
         services.AddScoped<IMessageMutator, MessageMutator>();
         services.AddSingleton<SCDC.Messaging.Infrastructure.Security.MessageFingerprint>();
         services.AddScoped<OutboxStore>();

@@ -277,16 +277,31 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
         await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
         var channel = await fixture.Channel(room);
 
-        // Seed 3 messages directly in Messaging's isolated database.
-        for (var i = 1; i <= 3; i++)
-        {
-            var msgId = Guid.CreateVersion7();
-            await fixture.Sql("Messaging", """
-                INSERT INTO messaging.messages(id, space_id, author_user_id, client_message_id, message_type, conversation_sequence, version, content)
-                VALUES(@id, @space, @author, @client, 1, @seq, 1, @body);
-                UPDATE messaging.spaces SET last_message_sequence = @seq, last_message_id = @id, last_activity_at = clock_timestamp() WHERE id = @space;
-                """, ("id", msgId), ("space", channel), ("author", room.Owner.Session.UserId), ("client", Guid.NewGuid()), ("seq", (long)i), ("body", $"rpc-msg-{i}"));
-        }
+        // Send 3 messages via real POST /api/v1/servers/{serverId}/channels/{channelId}/messages over 3-host mTLS gRPC!
+        var firstClientId = Guid.NewGuid();
+        var sent1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal("1", sent1!["sequence"]!.GetValue<string>());
+
+        // Idempotent replay with same clientMessageId returns the same message ID; conflicting content returns 409 OPERATION_CONFLICT.
+        var replay1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal(sent1["id"]!.GetValue<Guid>(), replay1!["id"]!.GetValue<Guid>());
+        var conflict1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "tampered" }, room.Owner.Token, 409);
+        Assert.Equal("OPERATION_CONFLICT", conflict1!["errorCode"]!.GetValue<string>());
+
+        // Restart Messaging host and verify replay + monotonic sequence continuation (sequences 2 and 3)!
+        await fixture.StopMessaging();
+        await fixture.StartMessaging();
+        var replayAfterRestart = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal(sent1["id"]!.GetValue<Guid>(), replayAfterRestart!["id"]!.GetValue<Guid>());
+
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "rpc-msg-2" }, member.Token, 200);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "rpc-msg-3" }, room.Owner.Token, 200);
 
         // Member reads page 1 + page 2 over Messaging host -> calls Identity & Community over mTLS gRPC!
         var p1 = await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2", null, member.Token, 200);
@@ -301,9 +316,13 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
         Assert.Single(p2!["items"]!.AsArray());
         Assert.Equal("rpc-msg-1", p2["items"]![0]!["content"]!.GetValue<string>());
 
-        // Wrong server ID and outsider both receive 404.
+        // Wrong server ID and outsider both receive 404 on both GET and POST.
         await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{Guid.NewGuid()}/channels/{channel}/messages", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{Guid.NewGuid()}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "wrong-srv" }, member.Token, 404);
         await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, outsider.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "outsider" }, outsider.Token, 404);
 
         // Unauthorized mTLS peer (`identity-service`) cannot call CommunityAccess.AcquirePermit.
         using (var wrongPeer = new RpcTransport(fixture.Peer("identity-service")))
@@ -313,19 +332,23 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
             Assert.Equal(StatusCode.PermissionDenied, denied.StatusCode);
         }
 
-        // Revoking member's view permission via Community ACL denies subsequent Messaging history reads (404), even with old cursor!
+        // Revoking member's view permission via Community ACL denies both subsequent Messaging history reads AND sends (404)!
         await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
             new { expectedAccessVersion = "1", defaultView = "deny", roleOverrides = Array.Empty<object>(), memberOverrides = Array.Empty<object>() },
             room.Owner.Token, [200, 202], room.Membership);
         await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
         await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2&after={Uri.EscapeDataString(resume)}", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "revoked-acl" }, member.Token, 404);
         await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 200);
 
-        // Community outage fails closed with 503 on Messaging channel history without crashing Messaging DM/health.
+        // Community outage fails closed with 503 on both Messaging channel GET and POST without writing or crashing Messaging health.
         await fixture.StopCommunity();
         try
         {
             await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 503);
+            await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+                new { clientMessageId = Guid.NewGuid(), content = "community-down" }, room.Owner.Token, 503);
             Assert.Equal(HttpStatusCode.OK, (await fixture.Messaging.GetAsync("/api/v1/health")).StatusCode);
         }
         finally
