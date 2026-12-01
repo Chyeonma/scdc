@@ -72,4 +72,108 @@ public static class CommunityWire
     public static ChannelReadyPermit Read(C.ChannelReadyPermit value) => new(Guid.Parse(value.OperationId), Guid.Parse(value.ChannelId), Guid.Parse(value.ServerId),
         value.Fingerprint.ToByteArray(), IdentityWire.Read(value.Identity ?? throw new FormatException()), value.Scopes.Select(Read).ToArray(),
         (value.IssuedAt ?? throw new FormatException()).ToDateTimeOffset(), (value.ExpiresAt ?? throw new FormatException()).ToDateTimeOffset());
+    public static SCDC.Identity.Grpc.V1.AccessRequest Write(ChannelAccessRequest request, AccessOwner owner) => new()
+    {
+        Actor = new SCDC.Identity.Grpc.V1.Actor
+        {
+            UserId = request.Actor.UserId.ToString("D"),
+            SessionId = request.Actor.SessionId.ToString("D"),
+            SecurityStamp = request.Actor.SecurityStamp.ToString("D")
+        },
+        Owner = (SCDC.Identity.Grpc.V1.Owner)(int)owner,
+        Purpose = (SCDC.Identity.Grpc.V1.Purpose)(int)request.Purpose,
+        ResourceId = request.ChannelId.ToString("D"),
+        ServerId = request.ServerId.ToString("D"),
+        ChannelId = request.ChannelId.ToString("D"),
+        OperationId = request.OperationId.ToString("D"),
+        ExpectedMembershipId = request.ExpectedMembershipId?.ToString("D") ?? "",
+        RoutingGeneration = checked((ulong)request.RoutingGeneration),
+        Context = (SCDC.Identity.Grpc.V1.AccessContext)(int)request.Context,
+        AccessExpiresAt = Timestamp.FromDateTimeOffset(request.Actor.AccessExpiresAt)
+    };
+    public static ChannelAccessRequest ReadChannelAccessRequest(SCDC.Identity.Grpc.V1.AccessRequest request)
+    {
+        if (request.Actor is null || request.AccessExpiresAt is null
+            || request.PeerId.Length != 0 || request.PermissionCode.Length != 0 || request.PeerSessionId.Length != 0)
+            throw new FormatException();
+        var serverId = Guid.Parse(request.ServerId);
+        var channelId = Guid.Parse(request.ChannelId);
+        var resourceId = Guid.Parse(request.ResourceId);
+        if (resourceId != channelId) throw new FormatException();
+        return new(
+            new(Guid.Parse(request.Actor.UserId), Guid.Parse(request.Actor.SessionId), Guid.Parse(request.Actor.SecurityStamp), request.AccessExpiresAt.ToDateTimeOffset()),
+            (IdentityPurpose)(int)request.Purpose,
+            serverId,
+            channelId,
+            Guid.Parse(request.OperationId),
+            request.ExpectedMembershipId.Length == 0 ? null : Guid.Parse(request.ExpectedMembershipId),
+            checked((long)request.RoutingGeneration),
+            (IdentityAccessContext)(int)request.Context);
+    }
+    public static SCDC.Identity.Grpc.V1.ScopeStamp WriteStamp(CommunityScope scope) => new()
+    {
+        Scope = new SCDC.Identity.Grpc.V1.ScopeRef
+        {
+            Authority = SCDC.Identity.Grpc.V1.Authority.Community,
+            Kind = (SCDC.Identity.Grpc.V1.ScopeKind)scope.Kind,
+            UserId = scope.UserId == Guid.Empty ? "" : scope.UserId.ToString("D"),
+            ServerId = scope.ServerId.ToString("D"),
+            ChannelId = scope.ChannelId == Guid.Empty ? "" : scope.ChannelId.ToString("D"),
+            MembershipId = scope.MembershipId == Guid.Empty ? "" : scope.MembershipId.ToString("D"),
+            PermissionCode = scope.Permission
+        },
+        Epoch = checked((ulong)scope.Epoch)
+    };
+    public static CommunityScope ReadStamp(SCDC.Identity.Grpc.V1.ScopeStamp stamp)
+    {
+        var scope = stamp.Scope ?? throw new FormatException();
+        if (scope.Authority != SCDC.Identity.Grpc.V1.Authority.Community || scope.SessionId.Length != 0 || stamp.Epoch == 0)
+            throw new FormatException();
+        var serverId = Guid.Parse(scope.ServerId);
+        return scope.Kind switch
+        {
+            SCDC.Identity.Grpc.V1.ScopeKind.Membership when scope.ChannelId.Length == 0 && scope.PermissionCode.Length == 0 =>
+                new(3, Guid.Parse(scope.UserId), serverId, Guid.Empty, Guid.Parse(scope.MembershipId), "", checked((long)stamp.Epoch)),
+            SCDC.Identity.Grpc.V1.ScopeKind.ChannelAccess when scope.PermissionCode.Length == 0 =>
+                new(4, Guid.Parse(scope.UserId), serverId, Guid.Parse(scope.ChannelId), Guid.Parse(scope.MembershipId), "", checked((long)stamp.Epoch)),
+            SCDC.Identity.Grpc.V1.ScopeKind.ChannelLifecycle when scope.UserId.Length == 0 && scope.MembershipId.Length == 0 && scope.PermissionCode.Length == 0 =>
+                new(6, Guid.Empty, serverId, Guid.Parse(scope.ChannelId), Guid.Empty, "", checked((long)stamp.Epoch)),
+            _ => throw new FormatException()
+        };
+    }
+    public static SCDC.Identity.Grpc.V1.Permit Write(ChannelAccessPermit permit)
+    {
+        var req = Write(permit.Request, permit.Owner);
+        var wire = new SCDC.Identity.Grpc.V1.Permit
+        {
+            PermitId = permit.Id.ToString("D"),
+            Issuer = SCDC.Identity.Grpc.V1.Authority.Community,
+            Owner = req.Owner,
+            Actor = req.Actor,
+            Purpose = req.Purpose,
+            ResourceId = req.ResourceId,
+            OperationId = req.OperationId,
+            RoutingGeneration = req.RoutingGeneration,
+            IssuedAt = Timestamp.FromDateTimeOffset(permit.IssuedAt),
+            ExpiresAt = Timestamp.FromDateTimeOffset(permit.ExpiresAt),
+            Request = req
+        };
+        wire.Scopes.AddRange(permit.Scopes.Select(WriteStamp));
+        return wire;
+    }
+    public static ChannelAccessPermit ReadChannelAccessPermit(SCDC.Identity.Grpc.V1.Permit wire)
+    {
+        if (wire.Issuer != SCDC.Identity.Grpc.V1.Authority.Community || wire.Request is null || wire.IssuedAt is null || wire.ExpiresAt is null
+            || wire.Owner != wire.Request.Owner || !Equals(wire.Actor, wire.Request.Actor) || wire.Purpose != wire.Request.Purpose
+            || wire.ResourceId != wire.Request.ResourceId || wire.PeerId.Length != 0
+            || wire.OperationId != wire.Request.OperationId || wire.RoutingGeneration != wire.Request.RoutingGeneration)
+            throw new FormatException();
+        return new(
+            Guid.Parse(wire.PermitId),
+            (AccessOwner)(int)wire.Owner,
+            ReadChannelAccessRequest(wire.Request),
+            wire.Scopes.Select(ReadStamp).ToArray(),
+            wire.IssuedAt.ToDateTimeOffset(),
+            wire.ExpiresAt.ToDateTimeOffset());
+    }
 }

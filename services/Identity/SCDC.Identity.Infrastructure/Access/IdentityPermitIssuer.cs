@@ -9,6 +9,7 @@ internal sealed class IdentityPermitIssuer(IConfiguration configuration, AccessO
     public async Task<IdentityPermit> AcquireAsync(PermitRequest request, CancellationToken ct)
     {
         var dm = request.Purpose is >= IdentityPurpose.DmOpenNew and <= IdentityPurpose.DmDeleteOwn;
+        var channel = request.Purpose is >= IdentityPurpose.ChannelRead and <= IdentityPurpose.ChannelDeleteOwn;
         var community = request.Purpose is IdentityPurpose.CommunityWrite or IdentityPurpose.CommunityManage or IdentityPurpose.ChannelCreate;
         var needsPeer = request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew;
         var resuming = request.Context == IdentityAccessContext.ResumingAcceptedOperation;
@@ -16,7 +17,7 @@ internal sealed class IdentityPermitIssuer(IConfiguration configuration, AccessO
             || (!resuming && request.Actor.SecurityStamp == Guid.Empty) || !Enum.IsDefined(request.Context)
             || (resuming && (owner != AccessOwner.Community || request.Purpose is not (IdentityPurpose.CommunityManage or IdentityPurpose.ChannelCreate)))
             || request.ResourceId == Guid.Empty || request.OperationId == Guid.Empty
-            || request.RoutingGeneration != 1 || (dm && owner != AccessOwner.Messaging) || (community && owner != AccessOwner.Community)
+            || request.RoutingGeneration != 1 || ((dm || channel) && owner != AccessOwner.Messaging) || (community && owner != AccessOwner.Community)
             || needsPeer != (request.PeerId is not null) || request.PeerId == Guid.Empty)
             throw new AccessCheckException("INVALID_PERMIT_REQUEST");
         await using var connection = new NpgsqlConnection(ModuleDatabaseConnection.Get(configuration, "Identity"));

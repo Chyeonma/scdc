@@ -64,8 +64,10 @@ internal sealed class MessagingIdentityAccess([FromKeyedServices(AccessOwner.Mes
         var expected = new HashSet<(short Kind, Guid User, Guid Session)> { (1, actor.UserId, Guid.Empty), (2, actor.UserId, actor.SessionId) };
         var needsPeer = permit.Request.Purpose is IdentityPurpose.DmOpenNew or IdentityPurpose.DmSendNew;
         if (needsPeer && permit.Request.PeerId is Guid peer) expected.Add((1, peer, Guid.Empty));
+        var isDm = permit.Request.Purpose is >= IdentityPurpose.DmOpenNew and <= IdentityPurpose.DmDeleteOwn;
+        var isChannel = permit.Request.Purpose is >= IdentityPurpose.ChannelRead and <= IdentityPurpose.ChannelDeleteOwn;
         if (permit.Owner != AccessOwner.Messaging || permit.Request.RoutingGeneration != 1
-            || permit.Request.Purpose is < IdentityPurpose.DmOpenNew or > IdentityPurpose.DmDeleteOwn
+            || (!isDm && !isChannel)
             || needsPeer != (permit.Request.PeerId is not null) || permit.Scopes.Count != expected.Count
             || !permit.Scopes.Select(s => (s.Kind, s.UserId, s.SessionId)).ToHashSet().SetEquals(expected)
             || permit.Scopes.Any(s => s.Epoch <= 0) || permit.ExpiresAt - clock.GetUtcNow() < TimeSpan.FromMilliseconds(1500))

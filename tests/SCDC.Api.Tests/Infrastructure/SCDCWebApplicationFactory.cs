@@ -47,7 +47,14 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
                 var messaging = options.CustomizeProblemDetails;
                 options.CustomizeProblemDetails = context =>
                 {
-                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers"))
+                    var segments = context.HttpContext.Request.Path.Value?.Trim('/').Split('/');
+                    var isChannelMessages = segments is { Length: >= 7 }
+                        && segments[0].Equals("api", StringComparison.OrdinalIgnoreCase)
+                        && segments[1].Equals("v1", StringComparison.OrdinalIgnoreCase)
+                        && segments[2].Equals("servers", StringComparison.OrdinalIgnoreCase)
+                        && segments[4].Equals("channels", StringComparison.OrdinalIgnoreCase)
+                        && segments[6].Equals("messages", StringComparison.OrdinalIgnoreCase);
+                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers") && !isChannelMessages)
                         CommunityApi::SCDC.Community.Api.Errors.ApiProblemDetailsFactory.Enrich(context.ProblemDetails, context.HttpContext);
                     else messaging?.Invoke(context);
                 };

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using SCDC.Contracts.Identity;
 using SCDC.Messaging.Application;
@@ -7,7 +8,7 @@ using SCDC.Messaging.Infrastructure.Access;
 
 namespace SCDC.Messaging.Infrastructure.Persistence;
 
-internal sealed partial class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access) : IMessageData, IDirectConversationData, IHistoryData, IInboxData, IConversationData, IGroupData, IGroupMessageData
+internal sealed partial class MessagingData(MessagingDbContext db, MessagingSession session, MessagingIdentityAccess access, MessagingChannelAccess channelAccess) : IMessageData, IDirectConversationData, IHistoryData, IInboxData, IConversationData, IGroupData, IGroupMessageData
 {
     public Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct) => BeginAsync([permit], ct);
     public Task<IMessagingTransaction> BeginAsync(IReadOnlyList<IdentityPermit> permits, CancellationToken ct) => MessagingPersistenceErrors.RunAsync(async () =>
@@ -110,13 +111,59 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
     public Task<List<HistoryRow>> ReadHistoryRowsAsync(Guid space, long frontier, long position, bool forward, bool hasCursor, int limit, CancellationToken cancellationToken)
         => MessagingPersistenceErrors.RunAsync(async () =>
     {
-        var query = db.Messages.AsNoTracking().Where(m => m.SpaceId == space && m.ConversationSequence <= frontier);
-        if (forward) query = query.Where(m => m.ConversationSequence > position);
-        else if (hasCursor) query = query.Where(m => m.ConversationSequence < position);
-        query = forward ? query.OrderBy(m => m.ConversationSequence) : query.OrderByDescending(m => m.ConversationSequence);
-        // Nullable projections fail closed for incompatible legacy rows rather than silently skipping them.
-        return await query.Take(limit + 1).Select(m => new HistoryRow(m.Id, m.SpaceId, (Guid?)m.AuthorUserId, (Guid?)m.ClientMessageId,
-            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt, m.ReplyToMessageId)).ToListAsync(cancellationToken);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        var transaction = (NpgsqlTransaction)(db.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException("A local Messaging transaction is required."));
+
+        var sql = forward
+            ? """
+              SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+              FROM messaging.messages
+              WHERE space_id = @space AND conversation_sequence <= @frontier AND conversation_sequence > @position
+              ORDER BY conversation_sequence ASC
+              LIMIT @take
+              """
+            : hasCursor
+                ? """
+                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+                  FROM messaging.messages
+                  WHERE space_id = @space AND conversation_sequence <= @frontier AND conversation_sequence < @position
+                  ORDER BY conversation_sequence DESC
+                  LIMIT @take
+                  """
+                : """
+                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+                  FROM messaging.messages
+                  WHERE space_id = @space AND conversation_sequence <= @frontier
+                  ORDER BY conversation_sequence DESC
+                  LIMIT @take
+                  """;
+
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("space", space);
+        command.Parameters.AddWithValue("frontier", frontier);
+        if (forward || hasCursor) command.Parameters.AddWithValue("position", position);
+        command.Parameters.AddWithValue("take", limit + 1);
+
+        // Nullable column reads fail closed in Application for incompatible legacy/system rows rather than throwing InvalidCastException.
+        var rows = new List<HistoryRow>(Math.Min(limit + 1, 101));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new HistoryRow(
+                reader.GetGuid(0),
+                reader.GetGuid(1),
+                reader.IsDBNull(2) ? null : reader.GetGuid(2),
+                reader.IsDBNull(3) ? null : reader.GetGuid(3),
+                reader.GetInt64(4),
+                reader.GetInt32(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.GetFieldValue<DateTimeOffset>(7),
+                reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
+                reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),
+                reader.IsDBNull(10) ? null : reader.GetGuid(10)));
+        }
+        return rows;
     });
     private sealed class Work(MessagingDbContext db, MessagingSession.Owner owner, MessagingIdentityAccess access, IReadOnlyList<IdentityPermit> permits) : IMessagingTransaction
     {

@@ -267,6 +267,73 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
             Assert.True((long)(await fixture.Sql(owner, $"SELECT count(*) FROM {owner.ToLowerInvariant()}.fence_receipts WHERE authority=1"))! > 0);
         await fixture.Send(fixture.Community, HttpMethod.Get, "/api/v1/servers", null, actor.Token, 401);
     }
+
+    [Fact]
+    public async Task Channel_history_reads_over_three_separate_hosts_enforce_mTLS_peers_ACL_revocation_and_authority_outages()
+    {
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        var outsider = await fixture.Actor();
+        await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var channel = await fixture.Channel(room);
+
+        // Seed 3 messages directly in Messaging's isolated database.
+        for (var i = 1; i <= 3; i++)
+        {
+            var msgId = Guid.CreateVersion7();
+            await fixture.Sql("Messaging", """
+                INSERT INTO messaging.messages(id, space_id, author_user_id, client_message_id, message_type, conversation_sequence, version, content)
+                VALUES(@id, @space, @author, @client, 1, @seq, 1, @body);
+                UPDATE messaging.spaces SET last_message_sequence = @seq, last_message_id = @id, last_activity_at = clock_timestamp() WHERE id = @space;
+                """, ("id", msgId), ("space", channel), ("author", room.Owner.Session.UserId), ("client", Guid.NewGuid()), ("seq", (long)i), ("body", $"rpc-msg-{i}"));
+        }
+
+        // Member reads page 1 + page 2 over Messaging host -> calls Identity & Community over mTLS gRPC!
+        var p1 = await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2", null, member.Token, 200);
+        Assert.Equal(2, p1!["items"]!.AsArray().Count);
+        Assert.Equal("rpc-msg-2", p1["items"]![0]!["content"]!.GetValue<string>());
+        Assert.Equal("rpc-msg-3", p1["items"]![1]!["content"]!.GetValue<string>());
+        Assert.Equal("3", p1["throughSequence"]!.GetValue<string>());
+        var next = p1["nextCursor"]!.GetValue<string>();
+        var resume = p1["resumeCursor"]!.GetValue<string>();
+
+        var p2 = await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2&before={Uri.EscapeDataString(next)}", null, member.Token, 200);
+        Assert.Single(p2!["items"]!.AsArray());
+        Assert.Equal("rpc-msg-1", p2["items"]![0]!["content"]!.GetValue<string>());
+
+        // Wrong server ID and outsider both receive 404.
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{Guid.NewGuid()}/channels/{channel}/messages", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, outsider.Token, 404);
+
+        // Unauthorized mTLS peer (`identity-service`) cannot call CommunityAccess.AcquirePermit.
+        using (var wrongPeer = new RpcTransport(fixture.Peer("identity-service")))
+        {
+            var accessClient = new C.CommunityAccess.CommunityAccessClient(wrongPeer.Channel(fixture.CommunityRpc, "community-service"));
+            var denied = await Assert.ThrowsAsync<RpcException>(async () => await accessClient.AcquirePermitAsync(new W.AccessRequest(), deadline: DateTime.UtcNow.AddSeconds(2)));
+            Assert.Equal(StatusCode.PermissionDenied, denied.StatusCode);
+        }
+
+        // Revoking member's view permission via Community ACL denies subsequent Messaging history reads (404), even with old cursor!
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new { expectedAccessVersion = "1", defaultView = "deny", roleOverrides = Array.Empty<object>(), memberOverrides = Array.Empty<object>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2&after={Uri.EscapeDataString(resume)}", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 200);
+
+        // Community outage fails closed with 503 on Messaging channel history without crashing Messaging DM/health.
+        await fixture.StopCommunity();
+        try
+        {
+            await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 503);
+            Assert.Equal(HttpStatusCode.OK, (await fixture.Messaging.GetAsync("/api/v1/health")).StatusCode);
+        }
+        finally
+        {
+            await fixture.StartCommunityAsync();
+            await fixture.Ready();
+        }
+    }
 }
 
 public sealed class CommunityRpcFaults : Interceptor
@@ -446,7 +513,16 @@ public sealed class CommunityNetworkFixture : IAsyncLifetime
         CommunityRpc = Address(CommunityHost.Services, "https");
         Community = new HttpClient { BaseAddress = new Uri(Address(CommunityHost.Services, "http")) };
         IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
     }
+    public async Task StopCommunity()
+    {
+        Community.Dispose(); await CommunityHost.DisposeAsync();
+        CommunityRpc = "https://127.0.0.1:1/";
+        IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+    }
+    public Task StartCommunityAsync() { StartCommunity(); return Task.CompletedTask; }
     public async Task RestartCommunity()
     {
         Community.Dispose(); await CommunityHost.DisposeAsync(); StartCommunity();

@@ -76,6 +76,7 @@ public static class CommunityModule
         if (runWorkers) services.AddHostedService<CommunityAccessWorker>();
         services.AddSingleton<ChannelProvisionCoordinator>();
         services.AddScoped<IChannelReadyPermitIssuer, ChannelReadyPermitIssuer>();
+        services.AddKeyedScoped<IChannelAccessPermitIssuer, ChannelAccessPermitIssuer>(AccessOwner.Messaging);
         if (runWorkers) services.AddHostedService<ChannelProvisionWorker>();
         services.AddScoped<IRoleQueries, RoleQueries>();
         services.AddScoped<IRoleCreationTransactions, RoleCreationTransactions>();

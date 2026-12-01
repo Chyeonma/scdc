@@ -89,6 +89,8 @@ services:
       InternalRpc__PrivateKeyPath: /run/secrets/rpc_monolith_private_key
       InternalRpc__AllowedPeers__0: identity-service
       InternalRpc__Identity__Endpoint: https://identity-service:8443
+      InternalRpc__Community__Endpoint: https://community-service:8443
+      InternalRpc__Community__Peer: community-service
       Modules__Messaging__CursorKeyRingPath: /app/messaging-cursor-keys
       Modules__Messaging__CursorApplicationName: SCDC.GatewayTest
       Hosting__CommunityEnabled: 'false'

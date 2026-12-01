@@ -30,10 +30,13 @@ public static class MessagingModule
             options.UseNpgsql(provider.GetRequiredService<MessagingSession>().Connection));
         services.AddScoped<MessagingIdentityAccess>();
         services.AddScoped<IMessagingAuthority>(p => p.GetRequiredService<MessagingIdentityAccess>());
+        services.AddScoped<MessagingChannelAccess>();
+        services.AddScoped<IMessagingChannelAuthority>(p => p.GetRequiredService<MessagingChannelAccess>());
         services.AddScoped<MessagingData>();
         services.AddScoped<IMessageData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IDirectConversationData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IHistoryData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IChannelHistoryData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IInboxData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IMessagingProfiles>(p => p.GetRequiredService<MessagingProfiles>());
         services.AddSingleton<IMessagingCursorProtection, MessagingCursorProtection>();
@@ -50,6 +53,7 @@ public static class MessagingModule
         services.AddScoped<IConversationInbox, ConversationInbox>();
         services.AddScoped<ITextMessageSender, TextMessageSender>();
         services.AddScoped<IMessageHistory, MessageHistory>();
+        services.AddScoped<IChannelMessageHistory, ChannelMessageHistory>();
         services.AddScoped<IMessageMutator, MessageMutator>();
         services.AddSingleton<SCDC.Messaging.Infrastructure.Security.MessageFingerprint>();
         services.AddScoped<OutboxStore>();

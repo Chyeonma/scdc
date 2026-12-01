@@ -11,7 +11,12 @@ internal sealed class ComponentOwnerExceptionHandler : IExceptionHandler
 {
     public ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken token)
     {
-        if (!context.Request.Path.StartsWithSegments("/api/v1/servers")) return ValueTask.FromResult(false);
+        if (!context.Request.Path.StartsWithSegments("/api/v1/servers", out var remaining)) return ValueTask.FromResult(false);
+        var parts = remaining.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts is { Length: >= 4 }
+            && string.Equals(parts[1], "channels", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parts[3], "messages", StringComparison.OrdinalIgnoreCase))
+            return ValueTask.FromResult(false);
         var handler = ActivatorUtilities.CreateInstance<CommunityApi::SCDC.Community.Api.Errors.GlobalExceptionHandler>(context.RequestServices);
         return handler.TryHandleAsync(context, exception, token);
     }

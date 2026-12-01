@@ -96,6 +96,7 @@ if (integrated)
 {
     app.MapGrpcService<CommunityIdentityFenceEndpoint>();
     app.MapGrpcService<ChannelReadinessEndpoint>();
+    app.MapGrpcService<CommunityAccessEndpoint>();
     app.MapGet("/health/ready", async (HttpContext context) =>
     {
         var services = context.RequestServices;
