@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { THEME_PRESETS } from '../src/theme/palette.js';
 
 const password = 'MediaCall!Test123';
 async function account(request) {
@@ -321,5 +322,45 @@ test('revoking the real session ends the call and Cloud rejects the stale partic
       } catch (error) { return error.status === 401 || error.status === 403; }
       finally { await room.disconnect(true); }
     }, { url: grant.body.serverUrl, token: grant.body.token }), { timeout: 15000 }).toBeTruthy();
+  } finally { await a.close(); await b.close(); }
+});
+
+test('switching all ten PDF palettes during a Cloud call keeps the call, video, microphone and speaker state', async ({ browser, request }) => {
+  test.setTimeout(180000);
+  const { a, b } = await pair(browser, request);
+  try {
+    await start(a, b); await accept(a, b);
+    const callId = (await a.state()).id;
+    await dialog(b).getByRole('button', { name: 'Bật micro', exact: true }).click();
+    await expect(dialog(b).getByRole('button', { name: 'Tắt micro', exact: true })).toBeEnabled();
+    await dialog(b).getByRole('button', { name: 'Bật camera', exact: true }).click();
+    await expect(dialog(a).locator('[data-testid=remote-track][data-kind=video] video')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => received(a.page, 'video'), { timeout: 20000 }).toBeGreaterThan(0);
+    await dialog(a).getByRole('button', { name: 'Tắt loa', exact: true }).click();
+    const before = await received(a.page, 'video');
+    const sockets = a.cloudSockets.length;
+    for (const preset of THEME_PRESETS) {
+      await a.page.getByRole('button', { name: /^(Cài đặt|Cài đặt tài khoản)$/ }).click();
+      const settings = a.page.getByRole('dialog', { name: 'Cài đặt tài khoản', exact: true });
+      await settings.getByRole('button', { name: 'Giao diện' }).click();
+      await settings.getByRole('radio', { name: preset.name, exact: true }).check();
+      await settings.getByRole('button', { name: 'Đóng cài đặt', exact: true }).click();
+      await expect(a.page.locator('html')).toHaveAttribute('data-theme', preset.id);
+      await expect(a.page.getByTestId('media-connection')).toHaveText('Đã kết nối');
+      await expect(dialog(a).getByRole('button', { name: 'Bật loa', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect(dialog(a).locator('[data-testid=remote-track][data-kind=video] video')).toBeVisible();
+      await expect(dialog(b).getByRole('button', { name: 'Tắt micro', exact: true })).toBeEnabled();
+      expect((await a.state()).id).toBe(callId);
+    }
+    await expect.poll(() => received(a.page, 'video')).toBeGreaterThan(before);
+    expect(a.cloudSockets.length).toBe(sockets);
+    const audio = dialog(a).locator('[data-testid=remote-track][data-kind=audio] audio');
+    await expect(audio).toHaveCount(1);
+    expect(await audio.evaluate(element => element.volume)).toBe(0);
+    await a.page.screenshot({ path: '../../artifacts/theme/ten-palettes-live-call.png' });
+    await dialog(a).getByRole('button', { name: 'Bật loa', exact: true }).click();
+    await expect.poll(() => audio.evaluate(element => element.volume)).toBe(1);
+    await dialog(a).getByRole('button', { name: 'Kết thúc', exact: true }).click();
+    await expect(dialog(b).getByText('Cuộc gọi đã kết thúc.', { exact: true })).toBeVisible();
   } finally { await a.close(); await b.close(); }
 });

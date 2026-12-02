@@ -21,6 +21,7 @@ import { CommunityRoles } from './community/CommunityRoles.jsx';
 import { CommunityChannels } from './community/CommunityChannels.jsx';
 import { readPending } from './community/pendingCreate.js';
 import { mediaEnabled, useMediaCall } from './media/useMediaCall.js';
+import { ThemeBackdrop } from './theme/ThemeBackdrop.jsx';
 const MediaCall = lazy(() => import('./media/MediaCall.jsx').then(module => ({ default: module.MediaCall })));
 import './chat.css';
 import './community/community.css';
@@ -230,7 +231,7 @@ function Application({ session, onAuthRequired }) {
   </div>;
   if (!session) return <><AuthScreen notify={notify} />{toastView}</>;
 
-  return <div className={`app-shell ${isHomeActive ? 'chat-shell' : 'community-shell'}${isHomeActive && threadOpen && conversation ? ' is-thread-open' : ''}`}
+  return <div className="app-stage"><ThemeBackdrop /><div className={`app-shell ${isHomeActive ? 'chat-shell' : 'community-shell'}${isHomeActive && threadOpen && conversation ? ' is-thread-open' : ''}`}
     style={isHomeActive ? { '--chat-inbox-width': `${inboxWidth}px` } : undefined}>
     <ServerRail servers={list.items} activeServerId={activeServerId} isHomeActive={isHomeActive}
       onSelectHome={() => { setThreadOpen(false); setIsHomeActive(true); }} onSelectOverview={() => setIsHomeActive(false)}
@@ -324,5 +325,5 @@ function Application({ session, onAuthRequired }) {
       }} />}
     {toastView}
     {mediaEnabled && <Suspense fallback={null}><MediaCall media={media} actorId={actorId} /></Suspense>}
-  </div>;
+  </div></div>;
 }

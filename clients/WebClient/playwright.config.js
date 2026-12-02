@@ -72,7 +72,12 @@ const identity = {
   use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
-const PROJECTS = [community, ...dm, gateway, identity, media];
+const theme = {
+  ...media, name: 'theme', testMatch: ['theme.spec.js'], timeout: 90_000,
+  outputDir: path.join(root, 'artifacts/theme/browser'),
+  use: { ...media.use, viewport: { width: 1440, height: 1000 } },
+};
+const PROJECTS = [community, ...dm, gateway, identity, media, theme];
 
 // Đọc project được chọn từ dòng lệnh để kiểm tra môi trường và đặt file kết quả JSON.
 function selectedProjects(argv) {
@@ -101,7 +106,7 @@ if (selected[0] === 'community') {
   }
 }
 
-if (selected[0] === 'media' && !isListing) {
+if (['media', 'theme'].includes(selected[0]) && !isListing) {
   const url = process.env.SCDC_MEDIA_URL;
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)
       || !/^scdc-media-cloud-[a-z0-9-]+$/.test(process.env.SCDC_MEDIA_TEST_PROJECT || ''))

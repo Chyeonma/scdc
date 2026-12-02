@@ -1,0 +1,101 @@
+/* Shared depth/compositing layer. No animation loop, canvas, video or pointer handlers. */
+.app-stage {
+  --scene-gutter: 22px;
+  position: relative; isolation: isolate; width: 100%; height: 100dvh;
+  padding: var(--scene-gutter); box-sizing: border-box; overflow: hidden;
+  background: var(--theme-canvas);
+}
+.theme-backdrop { position: absolute; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; user-select: none; }
+.theme-backdrop > div { position: absolute; pointer-events: none; }
+.theme-backdrop__art {
+  inset: -3%; background: var(--theme-canvas) var(--theme-scene-image) center / cover no-repeat;
+  /* Fixed scale lets software renderers reuse the rasterized SVG. Eight updates/second
+     suffice for this slow drift; no full-scene zoom or continuously repainted glow. */
+  transform: scale(1.05); animation: scene-drift 30s steps(240, end) infinite alternate;
+}
+.theme-backdrop__light {
+  inset: -15%; opacity: .48;
+  background: radial-gradient(ellipse at 86% 9%, color-mix(in srgb, var(--theme-scene-light) 40%, transparent), transparent 43%),
+    radial-gradient(ellipse at 5% 94%, color-mix(in srgb, var(--theme-scene-secondary) 32%, transparent), transparent 45%);
+}
+.theme-backdrop__dust {
+  inset: -2%; opacity: .15;
+  background: radial-gradient(circle at 15% 17%, #ffffffb0 0 1px, transparent 2px),
+    radial-gradient(circle at 76% 32%, #ffffff80 0 1px, transparent 2px),
+    radial-gradient(circle at 59% 81%, #ffffff70 0 1px, transparent 2px);
+  background-size: 263px 239px, 407px 331px, 307px 283px;
+}
+.theme-backdrop__shade { inset: 0; background: radial-gradient(ellipse at 50% 46%, transparent 32%, #00000040 100%); }
+.app-stage > .app-shell:is(.chat-shell, .community-shell) {
+  position: relative; z-index: 1; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--theme-scene-light) 47%, var(--theme-border));
+  border-radius: 17px; overflow: hidden;
+  background: color-mix(in srgb, var(--theme-canvas) 50%, transparent);
+  box-shadow: 0 30px 80px #00000090, 0 9px 24px #00000070,
+    0 0 35px color-mix(in srgb, var(--theme-scene-light) 13%, transparent), inset 0 1px 0 #ffffff18;
+}
+.app-stage .app-shell .server-rail { background: color-mix(in srgb, var(--theme-sidebar) 90%, transparent); }
+.app-stage .chat-shell .chat-inbox { background: color-mix(in srgb, var(--theme-sidebar) 86%, transparent); }
+.app-stage .chat-shell .main-chat { background: color-mix(in srgb, var(--theme-canvas) 64%, transparent); }
+.app-stage .chat-shell .chat-header { background: color-mix(in srgb, var(--theme-canvas) 90%, transparent); }
+.app-stage .dm-history-actions { background: color-mix(in srgb, var(--theme-canvas) 86%, transparent); }
+.app-stage .chat-sidebar-resize { background: color-mix(in srgb, var(--theme-canvas) 80%, transparent); }
+.app-stage .app-shell .community-workspace { background: color-mix(in srgb, var(--theme-canvas) 68%, transparent); }
+.app-stage .community-toolbar { background: color-mix(in srgb, var(--theme-panel) 90%, transparent); }
+.app-stage :is(.community-card, .modal-card, .appearance-colour) {
+  box-shadow: inset 0 1px 0 #ffffff0c, 0 7px 20px #00000024;
+}
+.app-stage .app-shell .settings-overlay {
+  inset: var(--scene-gutter); border-radius: 17px; overflow: hidden;
+  border: 1px solid var(--theme-border-strong); background: var(--theme-canvas);
+  box-shadow: 0 25px 80px #00000080;
+}
+.theme-backdrop--inside .theme-backdrop__shade { background: color-mix(in srgb, var(--theme-canvas) 44%, transparent); }
+.app-stage .settings-layout { position: relative; z-index: 1; }
+.app-stage .app-shell .settings-sidebar { background: color-mix(in srgb, var(--theme-sidebar) 91%, transparent); }
+.app-stage .settings-content { background: color-mix(in srgb, var(--theme-canvas) 74%, transparent); }
+.app-stage .media-panel {
+  background: linear-gradient(140deg, color-mix(in srgb, var(--theme-panel) 93%, transparent), var(--theme-panel));
+  border-color: color-mix(in srgb, var(--theme-scene-light) 50%, var(--theme-border-strong));
+  box-shadow: inset 0 1px 0 #ffffff12, 0 20px 60px #00000090;
+}
+.app-stage :is(.server-icon.is-active, .dm-item.is-active, .chat-primary, .btn--primary) {
+  box-shadow: inset 0 1px 0 #ffffff20, 0 3px 12px #00000030;
+}
+.app-stage .dm-text-content { box-shadow: inset 0 1px 0 #ffffff09, 0 3px 9px #00000020; }
+.appearance-preset__scene {
+  grid-column: 1 / -1; height: 58px; border-radius: 7px; border: 1px solid #ffffff16;
+  background: var(--preset-canvas) var(--preset-scene) center top / cover no-repeat;
+  box-shadow: inset 0 0 22px #00000020;
+}
+.appearance-preset { transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
+@media (hover: hover) {
+  .appearance-preset:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 #ffffff18, 0 8px 16px #00000040; }
+}
+.appearance-motion { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px; border: 1px solid var(--theme-border-strong); border-radius: 11px; background: var(--theme-panel); cursor: pointer; }
+.appearance-motion strong { display: block; color: var(--theme-text); font-size: .85rem; }
+.appearance-motion small { display: block; margin-top: 7px; color: var(--theme-muted); line-height: 1.5; font-size: .76rem; }
+.appearance-motion input { flex: 0 0 35px; width: 35px; height: 20px; accent-color: var(--theme-accent); cursor: pointer; }
+html[data-theme=graphite-inbox] .theme-backdrop__dust,
+html[data-theme=obsidian-minimal] .theme-backdrop__dust,
+html[data-theme=slate-focus] .theme-backdrop__dust { display: none; }
+html[data-theme=matrix-threads] .theme-backdrop__art { animation-name: scene-code; animation-duration: 24s; }
+@keyframes scene-drift { from { transform: scale(1.05) translate3d(-.5%, -.3%, 0); } to { transform: scale(1.05) translate3d(.8%, .6%, 0); } }
+@keyframes scene-code { from { transform: scale(1.05) translate3d(0, -1%, 0); } to { transform: scale(1.05) translate3d(0, 1%, 0); } }
+html[data-motion=off] .theme-backdrop > div { animation: none; }
+html[data-motion=off] .appearance-preset { transition: none; }
+.app-stage:has(.settings-overlay) > .theme-backdrop > div { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .theme-backdrop > div { animation: none !important; }
+  .appearance-preset { transition: none; }
+  .appearance-preset:hover { transform: none; }
+}
+@media (max-width: 1100px) { .app-stage { --scene-gutter: 12px; } }
+@media (max-width: 720px) {
+  .app-stage { --scene-gutter: 5px; }
+  .app-stage > .app-shell:is(.chat-shell, .community-shell), .app-stage .app-shell .settings-overlay { border-radius: 11px; }
+  .app-stage .app-shell .settings-overlay { overflow-y: auto; }
+  .theme-backdrop__dust { display: none; }
+  .theme-backdrop__light { opacity: .3; }
+  .theme-backdrop__art { animation-duration: 36s; animation-timing-function: steps(144, end); }
+}
