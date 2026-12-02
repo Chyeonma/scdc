@@ -8,6 +8,8 @@ namespace SCDC.Messaging.Api.Realtime;
 // SignalR groups are not an authorization source.
 public sealed class ConversationRegistry
 {
+    public sealed record ChannelSubscription(Guid ServerId, Guid ChannelId, Guid MembershipId, long ChannelAccessEpoch, int PendingTicks = 0);
+
     public sealed class Connection(string id, AuthenticatedSession actor, CancellationToken aborted, Action abort)
     {
         public string Id { get; } = id;
@@ -16,8 +18,15 @@ public sealed class ConversationRegistry
         public Action Abort { get; } = abort;
         public SemaphoreSlim Gate { get; } = new(1);
         public HashSet<Guid> Spaces { get; } = [];
+        public Dictionary<Guid, ChannelSubscription> Channels { get; } = [];
         public DateTimeOffset LastGroupTypingAt { get; set; }
         public bool Closed { get; set; }
+
+        public void ClearAll()
+        {
+            Spaces.Clear();
+            Channels.Clear();
+        }
     }
     private readonly ConcurrentDictionary<string, Connection> connections = new();
     public Connection? Find(string id) => connections.GetValueOrDefault(id);
@@ -27,7 +36,7 @@ public sealed class ConversationRegistry
     {
         if (!connections.TryRemove(id, out var entry)) return;
         await entry.Gate.WaitAsync();
-        try { entry.Closed = true; entry.Spaces.Clear(); }
+        try { entry.Closed = true; entry.ClearAll(); }
         finally { entry.Gate.Release(); }
     }
 }

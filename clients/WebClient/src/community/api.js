@@ -75,3 +75,22 @@ export function replaceChannelAccess(actorId, serverId, channelId, body, signal,
 export function getAccessChange(actorId, serverId, operationId, signal) {
   return api(`/servers/${encodeURIComponent(serverId)}/access-operations/${encodeURIComponent(operationId)}`, { actorId, signal });
 }
+
+export function getChannelMessages(actorId, serverId, channelId, { before = null, after = null, through = null, limit = 50, signal } = {}) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  for (const [key, value] of Object.entries({ before, after, through })) {
+    if (value !== null && value !== undefined) query.set(key, value);
+  }
+  return api(`${channelPath(serverId, channelId)}/messages?${query}`, { actorId, signal });
+}
+
+export function sendChannelMessage(actorId, serverId, channelId, clientMessageId, content, { signal } = {}) {
+  // Never automatically retry message POSTs; only explicit user retry reuses clientMessageId.
+  return api(`${channelPath(serverId, channelId)}/messages`, {
+    actorId,
+    method: 'POST',
+    body: { clientMessageId, content },
+    signal,
+    retry: false,
+  });
+}

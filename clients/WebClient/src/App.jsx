@@ -238,8 +238,8 @@ function Application({ session, onAuthRequired }) {
       currentUser={currentUser} onOpenUserSettings={() => setShowUserSettings(true)}
       userStatus={userStatus} onChangeStatus={setUserStatus} />}
     {isHomeActive && <ChatSidebarResize width={inboxWidth} onChange={setInboxWidth} />}
-      {!isHomeActive && <div className="community-workspace">
-        <div className="community-toolbar">
+      {!isHomeActive && <div className={`community-workspace${activeServerId && !isRoleManagement ? ' is-channels-fullscreen' : ''}`}>
+        {(!activeServerId || isRoleManagement) && <div className="community-toolbar">
           <nav className="community-tabs" aria-label="Điều hướng cộng đồng">
             <a href="#communities" aria-current={!isDiscovery ? 'page' : undefined}>Của tôi</a>
             <a href="#discover" aria-current={isDiscovery ? 'page' : undefined}>Khám phá</a>
@@ -249,7 +249,7 @@ function Application({ session, onAuthRequired }) {
             <span className="chat-avatar" aria-hidden="true">{initials(currentUser?.displayName || session.user.username)}</span>
             <span>{currentUser?.displayName || session.user.username}</span>
           </button>
-        </div>
+        </div>}
         {hasPending && <div className="community-pending" role="status">
           <span>Có yêu cầu tạo chưa được xác nhận.</span>
           <button className="btn btn--secondary" onClick={() => setShowCreateServer(true)}>Tiếp tục yêu cầu</button>
@@ -259,13 +259,21 @@ function Application({ session, onAuthRequired }) {
             ? <CommunityRoles key={`${actorId}:${activeServerId}`} actorId={actorId} serverId={activeServerId}
               onBack={() => { window.location.hash = `community/${activeServerId}`; }} />
             : isChannels
-              ? <CommunityChannels key={`${actorId}:${activeServerId}`} actorId={actorId} serverId={activeServerId}
-                onBack={() => { window.location.hash = `community/${activeServerId}`; }} />
-              : <CommunityDetail key={activeServerId} actorId={actorId} serverId={activeServerId}
-            onBack={() => { window.location.hash = communityReturnTo; }} onJoined={list.reload}
-            onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
-            onChannels={() => { window.location.hash = `community/${activeServerId}/channels`; }}
-            backLabel={communityReturnTo.startsWith('#discover') ? '← Kết quả tìm kiếm' : undefined} />
+              ? <CommunityChannels key={`${actorId}:${activeServerId}:channels`} actorId={actorId} author={currentUser || session.user}
+                serverId={activeServerId}
+                onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
+                onOpenProfile={setMemberProfile}
+                onOpenUserSettings={() => setShowUserSettings(true)}
+                onBack={() => { window.location.hash = communityReturnTo; }}
+                backLabel={communityReturnTo.startsWith('#discover') ? '← Kết quả tìm kiếm' : '← Cộng đồng của tôi'} />
+              : <CommunityDetail key={`${actorId}:${activeServerId}`} actorId={actorId} author={currentUser || session.user}
+                serverId={activeServerId}
+                onBack={() => { window.location.hash = communityReturnTo; }}
+                onJoined={list.reload}
+                onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
+                onOpenProfile={setMemberProfile}
+                onOpenUserSettings={() => setShowUserSettings(true)}
+                backLabel={communityReturnTo.startsWith('#discover') ? '← Kết quả tìm kiếm' : '← Cộng đồng của tôi'} />
           : isDiscovery
             ? <CommunityDiscovery key={`${actorId}:${discoveryQuery}`} actorId={actorId} query={discoveryQuery} onSelect={selectServer}
               onSearch={(query) => { window.location.hash = `discover?${new URLSearchParams({ q: query })}`; }}

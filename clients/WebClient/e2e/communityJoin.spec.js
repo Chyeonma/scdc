@@ -40,10 +40,13 @@ test('shared public URL → real join → default member detail/list/reload on m
   await joinButton(page).click();
   expect((await response).status()).toBe(200);
   expect((await response).request().postData()).toBeNull();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
+  await expect(joinButton(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
   await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
   await expect(page.getByText('Bạn chưa được cấp quyền quản lý.')).toBeVisible();
-  await expect(joinButton(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: '../../artifacts/community-step6-joined.png', fullPage: true });
   await page.getByRole('button', { name: '← Cộng đồng của tôi' }).click();
@@ -66,10 +69,12 @@ test('lost join response after commit is reconciled by GET with no replay POST',
   await expect(page.getByRole('alert')).toContainText('Chưa xác nhận được kết quả tham gia');
   await expect(joinButton(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Kiểm tra kết quả' }).click();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
   expect(posts).toBe(1);
   await page.reload();
-  await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
   expect(posts).toBe(1);
   const replay = await request.post(`/api/v1/servers/${server.id}/join`, { headers: { Authorization: `Bearer ${user.session.accessToken}` } });
   expect(replay.status()).toBe(200);
@@ -89,7 +94,7 @@ test('two clicks during a pending real join send one mutation', async ({ page, r
   await expect(page.getByRole('button', { name: 'Đang tham gia…', exact: true })).toBeDisabled();
   expect(posts).toBe(1);
   release();
-  await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
   expect(posts).toBe(1);
 });
 
@@ -108,7 +113,7 @@ for (const status of [401, 503]) {
     expect(posts).toBe(1);
     await page.unroute('**/join');
     await joinButton(page).click();
-    await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
     expect(posts).toBe(2);
   });
 }
@@ -130,7 +135,7 @@ test('a committed join with failed detail GET is recovered without another POST'
   expect(posts).toBe(1);
   failReads = false;
   await page.getByRole('button', { name: 'Kiểm tra kết quả' }).click();
-  await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
   expect(posts).toBe(1);
 });
 

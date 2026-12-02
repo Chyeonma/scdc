@@ -11,6 +11,7 @@ using SCDC.Messaging.Domain;
 namespace SCDC.Messaging.Api.Realtime;
 
 public sealed record SubscriptionAcknowledgement(Guid ConversationId, bool Subscribed);
+public sealed record ChannelSubscriptionAcknowledgement(Guid ServerId, Guid ChannelId, bool Subscribed);
 
 [Authorize]
 public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory scopes,
@@ -64,6 +65,53 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         finally { entry.Gate.Release(); }
     }
 
+    public async Task<ChannelSubscriptionAcknowledgement> SubscribeChannel(JsonElement payload)
+    {
+        var (serverId, channelId) = ParseChannel(payload);
+        var entry = Entry();
+        await entry.Gate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (entry.Closed) throw Problem(401, "Common.Unauthorized");
+            await CheckSession(entry.Actor);
+            await using var scope = scopes.CreateAsyncScope();
+            var access = await scope.ServiceProvider.GetRequiredService<ChannelRealtimeAccess>()
+                .AuthorizeAsync(entry.Actor, serverId, channelId, Context.ConnectionAborted);
+            if (access.IsFailure)
+            {
+                var status = access.Error.Code switch
+                {
+                    "Common.Unauthorized" => 401,
+                    "ACCOUNT_ACCESS_DENIED" => 403,
+                    "RESOURCE_NOT_FOUND" => 404,
+                    "ACCESS_CHANGED" => 409,
+                    _ => 503
+                };
+                throw Problem(status, access.Error.Code);
+            }
+            var grant = access.Value;
+            entry.Channels[channelId] = new(grant.ServerId, grant.ChannelId, grant.MembershipId, grant.ChannelAccessEpoch);
+            return new(serverId, channelId, true);
+        }
+        finally { entry.Gate.Release(); }
+    }
+
+    public async Task<ChannelSubscriptionAcknowledgement> UnsubscribeChannel(JsonElement payload)
+    {
+        var (serverId, channelId) = ParseChannel(payload);
+        var entry = Entry();
+        await entry.Gate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (entry.Closed) throw Problem(401, "Common.Unauthorized");
+            await CheckSession(entry.Actor);
+            if (entry.Channels.TryGetValue(channelId, out var current) && current.ServerId == serverId)
+                entry.Channels.Remove(channelId);
+            return new(serverId, channelId, false);
+        }
+        finally { entry.Gate.Release(); }
+    }
+
     public async Task ReportGroupTyping(JsonElement payload)
     {
         var space = Parse(payload);
@@ -103,10 +151,27 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
             throw Problem(400, "Common.ValidationFailed");
         return space;
     }
+    private static (Guid ServerId, Guid ChannelId) ParseChannel(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object
+            || p.EnumerateObject().Count() != 2
+            || !p.TryGetProperty("serverId", out var srv) || srv.ValueKind != JsonValueKind.String || !srv.TryGetGuid(out var serverId) || serverId == Guid.Empty
+            || !p.TryGetProperty("channelId", out var ch) || ch.ValueKind != JsonValueKind.String || !ch.TryGetGuid(out var channelId) || channelId == Guid.Empty)
+            throw Problem(400, "Common.ValidationFailed");
+        return (serverId, channelId);
+    }
     public static HubException Problem(int status, string code) => new(JsonSerializer.Serialize(new
     {
         type = "about:blank",
-        title = status == 401 ? "Unauthorized" : status == 404 ? "Not Found" : status == 400 ? "Bad Request" : "Service Unavailable",
+        title = status switch
+        {
+            400 => "Bad Request",
+            401 => "Unauthorized",
+            403 => "Forbidden",
+            404 => "Not Found",
+            409 => "Conflict",
+            _ => "Service Unavailable"
+        },
         status,
         detail = "The requested subscription is not available.",
         errorCode = code

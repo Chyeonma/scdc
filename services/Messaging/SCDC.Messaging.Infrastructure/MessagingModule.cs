@@ -38,6 +38,7 @@ public static class MessagingModule
         services.AddScoped<IHistoryData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IChannelHistoryData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IChannelMessageData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IChannelRealtimeData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IInboxData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped<IMessagingProfiles>(p => p.GetRequiredService<MessagingProfiles>());
         services.AddSingleton<IMessagingCursorProtection, MessagingCursorProtection>();
@@ -61,6 +62,7 @@ public static class MessagingModule
         services.AddScoped<OutboxStore>();
         services.AddScoped<IOutboxStore>(p => p.GetRequiredService<OutboxStore>());
         services.AddScoped<ConversationAccess>();
+        services.AddScoped<ChannelRealtimeAccess>();
         services.AddKeyedSingleton<IChannelProvisioning, ChannelProvisioning>(AccessOwner.Community);
         services.AddSingleton<IModuleDescriptor, MessagingModuleDescriptor>();
         return services;

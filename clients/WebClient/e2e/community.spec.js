@@ -50,18 +50,21 @@ test('real login → empty list → private create → detail → list → reloa
   expect((await response).status()).toBe(201);
   await expect(page.getByRole('heading', { name: 'Nhóm Việt 👩‍💻', exact: true })).toBeVisible();
   const detailURL = page.url();
+  expect(hubs).toEqual([]);
+  await expect(page.getByText('general', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Bạn là chủ sở hữu.', { exact: true })).toBeVisible();
   await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
   await expect(page.getByText('Quản lý phòng', { exact: true })).toBeVisible();
-  expect(hubs).toEqual([]);
-  await expect(page.getByText('general', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await page.getByRole('button', { name: '← Cộng đồng của tôi' }).click();
   await expect(page.locator('.community-card')).toHaveCount(1);
   await page.reload();
   await expect(page.locator('.community-card')).toHaveCount(1);
   await page.goto(detailURL);
   await expect(page.getByRole('heading', { name: 'Nhóm Việt 👩‍💻', exact: true })).toBeVisible();
-  await expect(page.locator('.community-description')).toHaveText('Hai chủ đề\nMột cộng đồng');
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true }).locator('.community-description')).toHaveText('Hai chủ đề\nMột cộng đồng');
   await page.screenshot({ path: '../../artifacts/community-step5-detail.png', fullPage: true });
 });
 
@@ -290,6 +293,7 @@ test('late detail cannot overwrite a new selection and a denied refresh removes 
   // Inject revocation responses; no leave route is implemented in this package.
   await page.route(`**/api/v1/servers/${first.id}`, (route) => route.fulfill({ status: 404, json: {} }));
   await page.route(`**/api/v1/servers/${first.id}/membership/me`, (route) => route.fulfill({ status: 200, json: { ...first.myMembership, status: 'left', leftAt: new Date().toISOString() } }));
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await page.getByRole('button', { name: 'Tải lại chi tiết' }).click();
   await expect(page.getByRole('heading', { name: 'Không thể xem cộng đồng này' })).toBeVisible();
   await expect(page.getByText('Đã rời cộng đồng', { exact: true })).toBeVisible();
@@ -320,6 +324,7 @@ test('UI registration waits for explicit link verification, then login and creat
   await dialog.getByLabel('Tên cộng đồng').fill('Public UI create');
   await dialog.getByRole('button', { name: 'Tạo cộng đồng', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Public UI create', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Công khai', { exact: true })).toBeVisible();
 });
 

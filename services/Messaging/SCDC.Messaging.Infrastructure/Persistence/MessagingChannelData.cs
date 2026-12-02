@@ -9,8 +9,15 @@ using SCDC.Messaging.Infrastructure.Access;
 
 namespace SCDC.Messaging.Infrastructure.Persistence;
 
-internal sealed partial class MessagingData : IChannelHistoryData, IChannelMessageData
+internal sealed partial class MessagingData : IChannelHistoryData, IChannelMessageData, IChannelRealtimeData
 {
+    public Task EnsureChannelAccessAsync(IdentityPermit identityPermit, ChannelAccessPermit communityPermit, CancellationToken ct) =>
+        MessagingPersistenceErrors.RunAsync(async () =>
+        {
+            await channelAccess.EnsureAsync(db, identityPermit, communityPermit, ct);
+            return true;
+        });
+
     public Task<IMessagingTransaction> BeginChannelAsync(
         IdentityPermit identityPermit,
         ChannelAccessPermit communityPermit,

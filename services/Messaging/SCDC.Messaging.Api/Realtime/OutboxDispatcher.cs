@@ -62,10 +62,19 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                 await entry.Gate.WaitAsync(token);
                 try
                 {
-                    if (entry.Closed || entry.Aborted.IsCancellationRequested || !entry.Spaces.Contains(claim.SpaceId)) continue;
+                    var isChannelEvent = claim.EventType == "Messaging.ChannelMessageChanged";
+                    ConversationRegistry.ChannelSubscription? channelSub = null;
+                    if (entry.Closed || entry.Aborted.IsCancellationRequested) continue;
+                    if (isChannelEvent)
+                    {
+                        if (!entry.Channels.TryGetValue(claim.SpaceId, out channelSub)) continue;
+                        if (claim.ServerId is Guid eventServerId && channelSub.ServerId != eventServerId) continue;
+                    }
+                    else if (!entry.Spaces.Contains(claim.SpaceId)) continue;
+
                     if (entry.Actor.AccessExpiresAt <= clock.GetUtcNow())
                     {
-                        entry.Spaces.Clear(); entry.Closed = true; entry.Abort(); continue;
+                        entry.ClearAll(); entry.Closed = true; entry.Abort(); continue;
                     }
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, entry.Aborted);
                     deadline.CancelAfter(TimeSpan.FromSeconds(2));
@@ -74,11 +83,47 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                     var currentSession = await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>().ReadAsync(entry.Actor, deadline.Token);
                     if (!currentSession.Allowed)
                     {
-                        entry.Spaces.Clear(); entry.Closed = true;
-                        try { await hub.Clients.Client(entry.Id).SendAsync("AccessRevoked", new { scope = currentSession.Reason == "account_unavailable" ? "user" : "session", conversationId = (Guid?)null, reason = currentSession.Reason }, deadline.Token); }
-                        finally { entry.Abort(); }
+                        await RevokeConnectionAsync(entry, currentSession.Reason, deadline.Token);
                         continue;
                     }
+
+                    if (isChannelEvent)
+                    {
+                        var sub = channelSub!;
+                        var channelAccess = await scope.ServiceProvider.GetRequiredService<ChannelRealtimeAccess>().DeliverAsync(
+                            entry.Actor,
+                            sub.ServerId,
+                            sub.ChannelId,
+                            sub.MembershipId,
+                            claim.MessageId,
+                            (message, deliveryToken) => hub.Clients.Client(entry.Id).SendAsync(
+                                "ChannelMessageChanged",
+                                new { eventId = claim.Id, serverId = sub.ServerId, channelId = sub.ChannelId, message },
+                                deliveryToken),
+                            deadline.Token);
+                        if (channelAccess.IsFailure)
+                        {
+                            if (channelAccess.Error.Code is "AUTHORITY_UNAVAILABLE" or "ACCESS_PENDING")
+                                throw new InvalidOperationException("DISPATCH_UNAVAILABLE");
+                            if (channelAccess.Error.Code == "Common.Unauthorized")
+                            {
+                                var session = await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>().ReadAsync(entry.Actor, deadline.Token);
+                                await RevokeConnectionAsync(entry, session.Reason, deadline.Token);
+                                continue;
+                            }
+                            entry.Channels.Remove(sub.ChannelId);
+                            await hub.Clients.Client(entry.Id).SendAsync("ChannelAccessRevoked", new
+                            {
+                                eventId = Guid.CreateVersion7(),
+                                serverId = sub.ServerId,
+                                channelId = (Guid?)sub.ChannelId,
+                                membershipId = sub.MembershipId,
+                                reason = "permission_changed"
+                            }, deadline.Token);
+                        }
+                        continue;
+                    }
+
                     var access = await scope.ServiceProvider.GetRequiredService<ConversationAccess>().DeliverAsync(
                         entry.Actor, claim.SpaceId, claim.MessageId, (message, deliveryToken) => hub.Clients.Client(entry.Id).SendAsync("MessageChanged",
                             new { eventId = claim.Id, conversationId = claim.SpaceId, message }, deliveryToken), deadline.Token);
@@ -88,9 +133,7 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                         if (access.Error.Code == "Common.Unauthorized")
                         {
                             var session = await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>().ReadAsync(entry.Actor, deadline.Token);
-                            entry.Spaces.Clear(); entry.Closed = true;
-                            try { await hub.Clients.Client(entry.Id).SendAsync("AccessRevoked", new { scope = session.Reason == "account_unavailable" ? "user" : "session", conversationId = (Guid?)null, reason = session.Reason ?? "session_revoked" }, deadline.Token); }
-                            finally { entry.Abort(); }
+                            await RevokeConnectionAsync(entry, session.Reason, deadline.Token);
                             continue;
                         }
                         entry.Spaces.Remove(claim.SpaceId);
@@ -111,5 +154,34 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
             await retry.ServiceProvider.GetRequiredService<IOutboxStore>().CompleteAsync(claim, "DISPATCH_UNAVAILABLE", token);
         }
         return true;
+    }
+
+    private async Task RevokeConnectionAsync(ConversationRegistry.Connection entry, string? reason, CancellationToken token)
+    {
+        var channels = entry.Channels.Values.ToArray();
+        entry.ClearAll();
+        entry.Closed = true;
+        var channelReason = reason == "account_unavailable" ? "account_unavailable" : "session_revoked";
+        try
+        {
+            foreach (var sub in channels)
+            {
+                await hub.Clients.Client(entry.Id).SendAsync("ChannelAccessRevoked", new
+                {
+                    eventId = Guid.CreateVersion7(),
+                    serverId = sub.ServerId,
+                    channelId = (Guid?)sub.ChannelId,
+                    membershipId = sub.MembershipId,
+                    reason = channelReason
+                }, token);
+            }
+            await hub.Clients.Client(entry.Id).SendAsync("AccessRevoked", new
+            {
+                scope = reason == "account_unavailable" ? "user" : "session",
+                conversationId = (Guid?)null,
+                reason = reason ?? "session_revoked"
+            }, token);
+        }
+        finally { entry.Abort(); }
     }
 }

@@ -2,59 +2,109 @@ import React, { useEffect, useRef, useState } from 'react';
 import { getServer, getOwnMembership, joinServer } from './api.js';
 import { permissionLabels } from './permissionConfig.js';
 import { initials } from '../components/ServerRail.jsx';
+import { CommunityChannels } from './CommunityChannels.jsx';
 
 export { permissionLabels } from './permissionConfig.js';
-function Badges({ server }) {
-  return <div className="community-badges">
-    <span>{server.visibility === 'private' ? 'Riêng tư' : 'Công khai'}</span>
-    {server.visibility === 'public' && <span>{server.joinMode === 'approval' ? 'Chờ duyệt tham gia' : 'Tham gia ngay'}</span>}
-  </div>;
-}
-export function CommunityCard({ server, onSelect }) {
-  return <article className="community-card">
-    <div className="community-card__identity">
-      <span className="community-emblem" aria-hidden="true">{initials(server.name)}</span>
-      <div><h2>{server.name}</h2><Badges server={server} /></div>
+
+export function ServerBadges({ server }) {
+  return (
+    <div className="community-badges">
+      <span>{server.visibility === 'private' ? 'Riêng tư' : 'Công khai'}</span>
+      {server.visibility === 'public' && (
+        <span>{server.joinMode === 'approval' ? 'Chờ duyệt tham gia' : 'Tham gia ngay'}</span>
+      )}
     </div>
-    <p className="community-description">{server.description || 'Chưa có mô tả.'}</p>
-    <button className="btn btn--secondary community-card__open" onClick={() => onSelect(server.id)}
-      aria-label={`Xem ${server.name}`}>Xem cộng đồng <span aria-hidden="true">→</span></button>
-  </article>;
+  );
+}
+
+export function CommunityCard({ server, onSelect }) {
+  return (
+    <article className="community-card">
+      <div className="community-card__identity">
+        <span className="community-emblem" aria-hidden="true">{initials(server.name)}</span>
+        <div>
+          <h2>{server.name}</h2>
+          <ServerBadges server={server} />
+        </div>
+      </div>
+      <p className="community-description">{server.description || 'Chưa có mô tả.'}</p>
+      <button
+        className="btn btn--secondary community-card__open"
+        onClick={() => onSelect(server.id)}
+        aria-label={`Xem ${server.name}`}
+      >
+        Vào cộng đồng <span aria-hidden="true">→</span>
+      </button>
+    </article>
+  );
 }
 
 export function CommunityList({ list, onSelect, onCreate, onDiscover }) {
-  return <main className="community-stage" aria-busy={list.loading}>
-    <header className="community-heading">
-      <div><h1>Cộng đồng của tôi</h1><p>Các cộng đồng bạn đang tham gia.</p></div>
-      <div className="community-actions">
-        <button className="btn btn--secondary community-discover-shortcut" onClick={onDiscover}>Khám phá cộng đồng</button>
-        <button className="btn btn--secondary" onClick={list.reload} disabled={list.loading}>Tải lại danh sách</button>
-        <button className="btn btn--primary" onClick={onCreate}>Tạo cộng đồng</button>
+  return (
+    <main className="community-stage" aria-busy={list.loading}>
+      <header className="community-heading">
+        <div>
+          <h1>Cộng đồng của tôi</h1>
+          <p>Chọn một cộng đồng để vào thẳng không gian phòng trò chuyện.</p>
+        </div>
+        <div className="community-actions">
+          <button className="btn btn--secondary community-discover-shortcut" onClick={onDiscover}>
+            Khám phá cộng đồng
+          </button>
+          <button className="btn btn--secondary" onClick={list.reload} disabled={list.loading}>
+            Tải lại danh sách
+          </button>
+          <button className="btn btn--primary" onClick={onCreate}>
+            Tạo cộng đồng
+          </button>
+        </div>
+      </header>
+      {list.loading && <p role="status">Đang tải cộng đồng…</p>}
+      {list.error && (
+        <div className="community-notice" role="alert">
+          <p>Không tải được danh sách. {list.error.message}</p>
+          <button className="btn btn--secondary" onClick={list.reload}>Tải lại từ đầu</button>
+        </div>
+      )}
+      {!list.loading && !list.error && !list.items.length && (
+        <div className="community-empty">
+          <span aria-hidden="true">◎</span>
+          <h2>Bạn chưa tham gia cộng đồng nào</h2>
+          <p>Khám phá cộng đồng công khai hoặc tạo không gian của bạn.</p>
+          <button className="btn btn--primary" onClick={onCreate}>Tạo cộng đồng đầu tiên</button>
+        </div>
+      )}
+      <div className="community-grid">
+        {list.items.map((server) => (
+          <CommunityCard key={server.id} server={server} onSelect={onSelect} />
+        ))}
       </div>
-    </header>
-    {list.loading && <p role="status">Đang tải cộng đồng…</p>}
-    {list.error && <div className="community-notice" role="alert">
-      <p>Không tải được danh sách. {list.error.message}</p>
-      <button className="btn btn--secondary" onClick={list.reload}>Tải lại từ đầu</button>
-    </div>}
-    {!list.loading && !list.error && !list.items.length && <div className="community-empty">
-      <span aria-hidden="true">◎</span><h2>Bạn chưa tham gia cộng đồng nào</h2>
-      <p>Khám phá cộng đồng công khai hoặc tạo không gian của bạn.</p>
-      <button className="btn btn--primary" onClick={onCreate}>Tạo cộng đồng đầu tiên</button>
-    </div>}
-    <div className="community-grid">
-      {list.items.map(server => <CommunityCard key={server.id} server={server} onSelect={onSelect} />)}
-    </div>
-    {list.nextCursor && <button className="btn btn--secondary community-more" onClick={list.loadMore} disabled={list.loading}>Xem thêm cộng đồng</button>}
-  </main>;
+      {list.nextCursor && (
+        <button className="btn btn--secondary community-more" onClick={list.loadMore} disabled={list.loading}>
+          Xem thêm cộng đồng
+        </button>
+      )}
+    </main>
+  );
 }
 
-export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage, onChannels, backLabel = '← Cộng đồng của tôi' }) {
+export function CommunityDetail({
+  actorId,
+  author,
+  serverId,
+  onBack,
+  onJoined,
+  onManage,
+  onOpenProfile,
+  onOpenUserSettings,
+  backLabel = '← Cộng đồng của tôi',
+}) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({ loading: true });
   const [join, setJoin] = useState({ busy: false, uncertain: false, error: null });
   const mutation = useRef(null);
   const reconciling = useRef(false);
+
   useEffect(() => {
     const controller = new AbortController();
     setState({ loading: true });
@@ -95,17 +145,23 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
       }
     }
     load();
-    return () => { controller.abort(); mutation.current?.abort(); };
+    return () => {
+      controller.abort();
+      mutation.current?.abort();
+    };
   }, [actorId, serverId, attempt, onJoined]);
+
   const { server, membership, loading, error } = state;
-  const isDetail = server?.myMembership != null;
+  const isActiveMember = Boolean(server && membership?.status === 'active');
   const canJoin = !loading && !error && server?.visibility === 'public' && server.joinMode === 'immediate' && membership?.status !== 'active';
+
   function reload() {
     setState({ loading: true });
     setAttempt((value) => value + 1);
   }
+
   async function participate() {
-    if (!canJoin || join.busy || join.uncertain || mutation.current && !mutation.current.signal.aborted) return;
+    if (!canJoin || join.busy || join.uncertain || (mutation.current && !mutation.current.signal.aborted)) return;
     const controller = new AbortController();
     mutation.current = controller;
     let timedOut = false;
@@ -121,54 +177,96 @@ export function CommunityDetail({ actorId, serverId, onBack, onJoined, onManage,
       if (controller.signal.aborted && !timedOut) return;
       reconciling.current = true;
       setJoin({ busy: false, uncertain: true, error: failure });
-      // A known state conflict reloads only reads; an unclear result waits for explicit reconciliation.
       if (failure.status === 404 || failure.status === 409) reload();
     } finally {
       clearTimeout(timeout);
       if (mutation.current === controller) mutation.current = null;
     }
   }
-  return <main className="community-stage" aria-busy={loading}>
-    <div className="community-actions">
-      <button className="btn btn--secondary" onClick={onBack}>{backLabel}</button>
-      <button className="btn btn--secondary" onClick={reload} disabled={loading || join.busy}>Tải lại chi tiết</button>
-    </div>
-    {loading && <p role="status">Đang tải chi tiết…</p>}
-    {error && <div className="community-notice" role="alert">
-      <h1>{error.status === 404 ? 'Không thể xem cộng đồng này' : 'Không tải được cộng đồng'}</h1>
-      <p>{error.status === 404 ? 'Cộng đồng không tồn tại hoặc bạn không có quyền xem.' : error.message}</p>
-    </div>}
-    {state.unavailable && <div className="community-notice"><h1>Không thể xem cộng đồng này</h1><p>Bạn không có quyền xem thông tin cộng đồng.</p></div>}
-    {join.uncertain && !loading && <div className="community-notice" role="alert">
-      <p>Chưa xác nhận được kết quả tham gia. Hãy kiểm tra tư cách hiện tại trước khi thử lại.</p>
-      <button className="btn btn--secondary" onClick={reload}>Kiểm tra kết quả</button>
-    </div>}
-    {server && <>
-      <header className="community-heading">
-        <div className="community-card__identity">
-          <span className="community-emblem community-emblem--large" aria-hidden="true">{initials(server.name)}</span>
-          <div><h1>{server.name}</h1><Badges server={server} /></div>
+
+  // Active members go STRAIGHT into the full-screen Discord channel workspace (no intermediate page!)
+  if (isActiveMember) {
+    return (
+      <CommunityChannels
+        actorId={actorId}
+        author={author}
+        serverId={serverId}
+        initialServer={server}
+        onReloadServer={reload}
+        onManage={onManage}
+        onBack={onBack}
+        backLabel={backLabel}
+        onOpenProfile={onOpenProfile}
+        onOpenUserSettings={onOpenUserSettings}
+      />
+    );
+  }
+
+  // Non-member invite / join preview or unavailable state
+  return (
+    <main className="community-stage community-join-stage" aria-busy={loading}>
+      <div className="community-actions">
+        <button className="btn btn--secondary" onClick={onBack}>{backLabel}</button>
+        <button className="btn btn--secondary" onClick={reload} disabled={loading || join.busy}>Tải lại chi tiết</button>
+      </div>
+      {loading && <p role="status">Đang tải cộng đồng…</p>}
+      {error && (
+        <div className="community-notice" role="alert">
+          <h1>{error.status === 404 ? 'Không thể xem cộng đồng này' : 'Không tải được cộng đồng'}</h1>
+          <p>{error.status === 404 ? 'Cộng đồng không tồn tại hoặc bạn không có quyền xem.' : error.message}</p>
         </div>
-      </header>
-      <section className="community-section"><h2>Giới thiệu</h2><p className="community-description">{server.description || 'Chưa có mô tả.'}</p></section>
-    </>}
-    {!loading && !error && <section className="community-section">
-      <h2>Tư cách của bạn</h2>
-      <p>{membership?.status === 'active' ? 'Đang tham gia' : membership?.status === 'left' ? 'Đã rời cộng đồng' : 'Bạn chưa tham gia cộng đồng này.'}</p>
-      {canJoin && !join.uncertain && <button className="btn btn--primary" onClick={participate} disabled={join.busy}>
-        {join.busy ? 'Đang tham gia…' : 'Tham gia cộng đồng'}
-      </button>}
-      {server?.visibility === 'public' && server.joinMode === 'approval' && membership?.status !== 'active' &&
-        <p>Cộng đồng này cần duyệt yêu cầu trước khi bạn trở thành thành viên.</p>}
-      {membership && <p>Tham gia từ {new Date(membership.joinedAt).toLocaleDateString('vi-VN')}</p>}
-      {isDetail && <>
-        <p>{server.ownerUserId === actorId ? 'Bạn là chủ sở hữu.' : 'Bạn là thành viên.'}</p>
-        <button className="btn btn--secondary" onClick={onChannels}>Xem phòng cộng đồng</button>
-        {server.ownerUserId === actorId && <button className="btn btn--secondary" onClick={onManage}>Quản lý vai trò và thành viên</button>}
-        <h3>Quyền quản lý hiện tại</h3>
-        {server.effectivePermissions.length ? <ul>{server.effectivePermissions.map((code) =>
-          <li key={code}>{permissionLabels[code] || 'Quyền quản lý khác'}</li>)}</ul> : <p>Bạn chưa được cấp quyền quản lý.</p>}
-      </>}
-    </section>}
-  </main>;
+      )}
+      {state.unavailable && (
+        <div className="community-notice">
+          <h1>Không thể xem cộng đồng này</h1>
+          <p>Bạn không có quyền xem thông tin cộng đồng.</p>
+        </div>
+      )}
+      {join.uncertain && !loading && (
+        <div className="community-notice" role="alert">
+          <p>Chưa xác nhận được kết quả tham gia. Hãy kiểm tra tư cách hiện tại trước khi thử lại.</p>
+          <button className="btn btn--secondary" onClick={reload}>Kiểm tra kết quả</button>
+        </div>
+      )}
+      {server && (
+        <header className="community-heading community-detail-hero">
+          <div className="community-card__identity">
+            <span className="community-emblem community-emblem--large" aria-hidden="true">{initials(server.name)}</span>
+            <div>
+              <h1>{server.name}</h1>
+              <ServerBadges server={server} />
+              <p className="community-description community-detail-summary">{server.description || 'Chưa có mô tả.'}</p>
+            </div>
+          </div>
+        </header>
+      )}
+      {!loading && !error && (
+        <section className="community-section community-membership-compact">
+          <div className="community-membership-row">
+            <div>
+              <h2>Tư cách của bạn</h2>
+              <div className="community-status-pills">
+                <span className="community-status-pill is-highlight">
+                  {membership?.status === 'left' ? 'Đã rời cộng đồng' : 'Bạn chưa tham gia cộng đồng này.'}
+                </span>
+                {membership && (
+                  <span className="community-status-pill is-muted">
+                    Tham gia từ {new Date(membership.joinedAt).toLocaleDateString('vi-VN')}
+                  </span>
+                )}
+              </div>
+            </div>
+            {canJoin && !join.uncertain && (
+              <button className="btn btn--primary" onClick={participate} disabled={join.busy}>
+                {join.busy ? 'Đang tham gia…' : 'Tham gia cộng đồng'}
+              </button>
+            )}
+          </div>
+          {server?.visibility === 'public' && server.joinMode === 'approval' && membership?.status !== 'active' && (
+            <p className="community-help">Cộng đồng này cần duyệt yêu cầu trước khi bạn trở thành thành viên.</p>
+          )}
+        </section>
+      )}
+    </main>
+  );
 }

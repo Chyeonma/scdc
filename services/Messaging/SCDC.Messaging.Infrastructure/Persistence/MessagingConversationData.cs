@@ -13,9 +13,9 @@ internal sealed partial class MessagingData
     public Task<bool> HasGroupAsync(Guid space, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>
         db.GroupConversations.AsNoTracking().AnyAsync(g => g.SpaceId == space, token));
     public Task<Guid?> ReadMessageAuthorAsync(Guid space, Guid message, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>
-        db.Messages.AsNoTracking().Where(m => m.Id == message && m.SpaceId == space).Select(m => (Guid?)m.AuthorUserId).SingleOrDefaultAsync(token));
+        db.Messages.AsNoTracking().Where(m => m.Id == message && m.SpaceId == space && m.MessageType == 1).Select(m => (Guid?)m.AuthorUserId).SingleOrDefaultAsync(token));
     public Task<TextMessage?> ReadMessageAsync(Guid space, Guid message, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>
-        db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == message && m.SpaceId == space, token));
+        db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == message && m.SpaceId == space && m.MessageType == 1, token));
     public Task EnsureAccessAsync(IdentityPermit permit, CancellationToken token) => MessagingPersistenceErrors.RunAsync(async () =>
     { await access.EnsureAsync(db, permit, token); return true; });
 }
