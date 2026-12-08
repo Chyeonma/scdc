@@ -26,6 +26,11 @@ export function emptyChannelSpaceState() {
     historyError: null,
     failedOlder: false,
     validationError: null,
+    actionMenu: null,
+    edit: null,
+    deleting: null,
+    mutationBusy: null,
+    mutationError: null,
     unavailable: false,
   };
 }
@@ -176,6 +181,13 @@ export function describeChannelChatError(error) {
       message: 'Phiên đăng nhập không còn hợp lệ (401). Kiểm tra lại phiên trước khi bấm "Thử gửi lại".',
     };
   }
+  if (code === 'AUTHOR_REQUIRED') {
+    return {
+      code,
+      nonRetryable: true,
+      message: 'Bạn chỉ có thể sửa hoặc xóa tin nhắn do chính mình gửi.',
+    };
+  }
   if (error?.status === 403 || code === 'ACCOUNT_ACCESS_DENIED') {
     return {
       code: code || 'ACCOUNT_ACCESS_DENIED',
@@ -188,6 +200,20 @@ export function describeChannelChatError(error) {
       code: 'RESOURCE_NOT_FOUND',
       nonRetryable: true,
       message: 'Phòng không còn khả dụng hoặc bạn đã mất quyền xem phòng này.',
+    };
+  }
+  if (code === 'VERSION_CONFLICT') {
+    return {
+      code,
+      nonRetryable: true,
+      message: 'Tin đã thay đổi phiên bản (VERSION_CONFLICT). Đã tải bản hiện tại; hãy kiểm tra trước khi thao tác tiếp.',
+    };
+  }
+  if (code === 'MESSAGE_DELETED') {
+    return {
+      code,
+      nonRetryable: true,
+      message: 'Tin nhắn này đã bị xóa (MESSAGE_DELETED).',
     };
   }
   if (code === 'OPERATION_CONFLICT') {
@@ -247,6 +273,14 @@ export function createChannelChatSource({
       async sendMessage(actorId, serverId, channelId, clientMessageId, content, options = {}) {
         const adapter = apiAdapter || await loadDefaultApi();
         return adapter.sendChannelMessage(actorId, serverId, channelId, clientMessageId, content, options);
+      },
+      async editMessage(actorId, serverId, channelId, messageId, content, expectedVersion, options = {}) {
+        const adapter = apiAdapter || await loadDefaultApi();
+        return adapter.editChannelMessage(actorId, serverId, channelId, messageId, content, expectedVersion, options);
+      },
+      async deleteMessage(actorId, serverId, channelId, messageId, expectedVersion, options = {}) {
+        const adapter = apiAdapter || await loadDefaultApi();
+        return adapter.deleteChannelMessage(actorId, serverId, channelId, messageId, expectedVersion, options);
       },
     };
   }
@@ -313,7 +347,7 @@ export function createChannelChatSource({
         if (existing.originalContent !== checked.content) {
           throw Object.assign(new Error('Conflict'), { status: 409, problem: { errorCode: 'OPERATION_CONFLICT' } });
         }
-        return existing.message;
+        return ensureRoom(channelId).find((m) => m.id === existing.messageId);
       }
       const list = ensureRoom(channelId);
       const nextSeq = list.length ? BigInt(list[list.length - 1].sequence) + 1n : 1n;
@@ -330,8 +364,71 @@ export function createChannelChatSource({
         deletedAt: null,
       };
       list.push(message);
-      operations.set(opKey, { originalContent: checked.content, message });
+      operations.set(opKey, { originalContent: checked.content, messageId: message.id });
       return message;
+    },
+    async editMessage(actorId, _serverId, channelId, messageId, rawContent, expectedVersion) {
+      const list = ensureRoom(channelId);
+      const idx = list.findIndex((m) => m.id === messageId);
+      if (idx < 0) {
+        throw Object.assign(new Error('Not Found'), { status: 404, problem: { errorCode: 'RESOURCE_NOT_FOUND' } });
+      }
+      const current = list[idx];
+      if (current.author?.id !== actorId) {
+        throw Object.assign(new Error('Forbidden'), { status: 403, problem: { errorCode: 'AUTHOR_REQUIRED' } });
+      }
+      if (typeof expectedVersion !== 'string' || !/^[1-9]\d*$/.test(expectedVersion)) {
+        throw Object.assign(new Error('Validation'), { status: 400, problem: { errorCode: 'Common.ValidationFailed' } });
+      }
+      if (current.deletedAt) {
+        throw Object.assign(new Error('Deleted'), { status: 409, problem: { errorCode: 'MESSAGE_DELETED' } });
+      }
+      if (BigInt(expectedVersion) !== BigInt(current.version)) {
+        throw Object.assign(new Error('Version conflict'), { status: 409, problem: { errorCode: 'VERSION_CONFLICT' } });
+      }
+      const checked = validateDmText(rawContent);
+      if (checked.error) {
+        throw Object.assign(new Error(checked.error), { status: 400, problem: { errorCode: checked.error } });
+      }
+      if (current.content === checked.content) {
+        return current;
+      }
+      const updated = {
+        ...current,
+        content: checked.content,
+        version: (BigInt(current.version) + 1n).toString(),
+        editedAt: new Date().toISOString(),
+      };
+      list[idx] = updated;
+      return updated;
+    },
+    async deleteMessage(actorId, _serverId, channelId, messageId, expectedVersion) {
+      const list = ensureRoom(channelId);
+      const idx = list.findIndex((m) => m.id === messageId);
+      if (idx < 0) {
+        throw Object.assign(new Error('Not Found'), { status: 404, problem: { errorCode: 'RESOURCE_NOT_FOUND' } });
+      }
+      const current = list[idx];
+      if (current.author?.id !== actorId) {
+        throw Object.assign(new Error('Forbidden'), { status: 403, problem: { errorCode: 'AUTHOR_REQUIRED' } });
+      }
+      if (typeof expectedVersion !== 'string' || !/^[1-9]\d*$/.test(expectedVersion)) {
+        throw Object.assign(new Error('Validation'), { status: 400, problem: { errorCode: 'Common.ValidationFailed' } });
+      }
+      if (current.deletedAt) {
+        return current;
+      }
+      if (BigInt(expectedVersion) !== BigInt(current.version)) {
+        throw Object.assign(new Error('Version conflict'), { status: 409, problem: { errorCode: 'VERSION_CONFLICT' } });
+      }
+      const deleted = {
+        ...current,
+        content: null,
+        version: (BigInt(current.version) + 1n).toString(),
+        deletedAt: new Date().toISOString(),
+      };
+      list[idx] = deleted;
+      return deleted;
     },
   };
 }

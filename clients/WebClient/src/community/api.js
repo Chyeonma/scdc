@@ -94,3 +94,24 @@ export function sendChannelMessage(actorId, serverId, channelId, clientMessageId
     retry: false,
   });
 }
+
+export function editChannelMessage(actorId, serverId, channelId, messageId, content, expectedVersion, { signal } = {}) {
+  // Never automatically retry message PATCH mutations; reconcile state on uncertain/conflict outcomes.
+  return api(`${channelPath(serverId, channelId)}/messages/${encodeURIComponent(messageId)}`, {
+    actorId,
+    method: 'PATCH',
+    body: { content, expectedVersion },
+    signal,
+    retry: false,
+  });
+}
+
+export function deleteChannelMessage(actorId, serverId, channelId, messageId, expectedVersion, { signal } = {}) {
+  const query = new URLSearchParams({ expectedVersion: String(expectedVersion) });
+  return api(`${channelPath(serverId, channelId)}/messages/${encodeURIComponent(messageId)}?${query}`, {
+    actorId,
+    method: 'DELETE',
+    signal,
+    retry: false,
+  });
+}

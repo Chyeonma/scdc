@@ -57,6 +57,7 @@ public static class MessagingModule
         services.AddScoped<IMessageHistory, MessageHistory>();
         services.AddScoped<IChannelMessageHistory, ChannelMessageHistory>();
         services.AddScoped<IChannelMessageSender, ChannelMessageSender>();
+        services.AddScoped<IChannelMessageMutator, ChannelMessageMutator>();
         services.AddScoped<IMessageMutator, MessageMutator>();
         services.AddSingleton<SCDC.Messaging.Infrastructure.Security.MessageFingerprint>();
         services.AddScoped<OutboxStore>();

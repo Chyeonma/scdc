@@ -196,6 +196,19 @@ test('error classification distinguishes access loss, non-retryable conflicts, u
   const unverified = describeChannelChatError({ status: 403, problem: { errorCode: 'ACCOUNT_ACCESS_DENIED' } });
   assert.match(unverified.message, /xác minh email/i);
 
+  const authorOnly = describeChannelChatError({ status: 403, problem: { errorCode: 'AUTHOR_REQUIRED' } });
+  assert.equal(authorOnly.code, 'AUTHOR_REQUIRED');
+  assert.equal(authorOnly.nonRetryable, true);
+  assert.match(authorOnly.message, /chính mình gửi/i);
+
+  const verConflict = describeChannelChatError({ status: 409, problem: { errorCode: 'VERSION_CONFLICT' } });
+  assert.equal(verConflict.code, 'VERSION_CONFLICT');
+  assert.equal(verConflict.nonRetryable, true);
+
+  const msgDeleted = describeChannelChatError({ status: 409, problem: { errorCode: 'MESSAGE_DELETED' } });
+  assert.equal(msgDeleted.code, 'MESSAGE_DELETED');
+  assert.equal(msgDeleted.nonRetryable, true);
+
   const timeout = describeChannelChatError({ errorCode: 'SEND_TIMEOUT' });
   assert.equal(timeout.nonRetryable, false);
   assert.match(timeout.message, /15 giây|Thử gửi lại/i);
@@ -315,4 +328,98 @@ test('community/api getChannelMessages and sendChannelMessage encode URLs, guard
     );
     assert.equal(requests.filter((r) => r.options?.method === 'POST' && r.url.endsWith('/messages')).length, 1);
   }
+
+  // editChannelMessage (PATCH) and deleteChannelMessage (DELETE) encode URLs, enforce actor guard, and never auto-replay on 401/503!
+  requests.length = 0;
+  nextStatus = 200;
+  nextBody = { id: 'msg/9', channelId: 'ch/2', version: '2', content: 'Đã sửa', deletedAt: null };
+  await commMod.namespace.editChannelMessage('actor-1', 'srv/1', 'ch/2', 'msg/9', 'Đã sửa', '1');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/v1/servers/srv%2F1/channels/ch%2F2/messages/msg%2F9');
+  assert.equal(requests[0].options?.method, 'PATCH');
+  assert.deepEqual(JSON.parse(requests[0].options?.body), { content: 'Đã sửa', expectedVersion: '1' });
+
+  requests.length = 0;
+  nextBody = { id: 'msg/9', channelId: 'ch/2', version: '3', content: null, deletedAt: '2026-12-03T04:00:00Z' };
+  await commMod.namespace.deleteChannelMessage('actor-1', 'srv/1', 'ch/2', 'msg/9', '2');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/v1/servers/srv%2F1/channels/ch%2F2/messages/msg%2F9?expectedVersion=2');
+  assert.equal(requests[0].options?.method, 'DELETE');
+
+  for (const status of [401, 503]) {
+    requests.length = 0;
+    nextStatus = status;
+    nextBody = { errorCode: status === 401 ? 'AUTH_TOKEN_EXPIRED' : 'AUTHORITY_UNAVAILABLE' };
+    await assert.rejects(
+      commMod.namespace.editChannelMessage('actor-1', 'srv-1', 'ch-1', 'msg-1', 'Sửa', '1'),
+      (e) => e.status === status,
+    );
+    assert.equal(requests.filter((r) => r.options?.method === 'PATCH').length, 1);
+
+    requests.length = 0;
+    await assert.rejects(
+      commMod.namespace.deleteChannelMessage('actor-1', 'srv-1', 'ch-1', 'msg-1', '1'),
+      (e) => e.status === status,
+    );
+    assert.equal(requests.filter((r) => r.options?.method === 'DELETE').length, 1);
+  }
 });
+
+test('channelChatSource mock & api editMessage and deleteMessage enforce authorship, CAS, no-op, tombstone, and replay preservation', async () => {
+  const mock = createChannelChatSource({ mode: 'mock' });
+  const op = createChannelOperation('u1', 'srv-1', 'ch-1', 'Bản gốc ban đầu', 1);
+  const sent = await mock.sendMessage('u1', 'srv-1', 'ch-1', op.clientMessageId, op.content);
+  assert.equal(sent.version, '1');
+  assert.equal(sent.editedAt, null);
+
+  // Non-author cannot edit or delete -> 403 AUTHOR_REQUIRED
+  await assert.rejects(
+    mock.editMessage('u2', 'srv-1', 'ch-1', sent.id, 'Hack', '1'),
+    (e) => e.status === 403 && e.problem?.errorCode === 'AUTHOR_REQUIRED',
+  );
+  await assert.rejects(
+    mock.deleteMessage('u2', 'srv-1', 'ch-1', sent.id, '1'),
+    (e) => e.status === 403 && e.problem?.errorCode === 'AUTHOR_REQUIRED',
+  );
+
+  // No-op edit preserves version = 1 and editedAt = null
+  const noop = await mock.editMessage('u1', 'srv-1', 'ch-1', sent.id, 'Bản gốc ban đầu', '1');
+  assert.equal(noop.version, '1');
+  assert.equal(noop.editedAt, null);
+
+  // Real edit increments version to 2 and sets editedAt; stale version 1 fails with VERSION_CONFLICT
+  const edited = await mock.editMessage('u1', 'srv-1', 'ch-1', sent.id, 'Bản cập nhật\r\ndòng 2', '1');
+  assert.equal(edited.version, '2');
+  assert.equal(edited.content, 'Bản cập nhật\ndòng 2');
+  assert.notEqual(edited.editedAt, null);
+
+  await assert.rejects(
+    mock.editMessage('u1', 'srv-1', 'ch-1', sent.id, 'Quá hạn', '1'),
+    (e) => e.status === 409 && e.problem?.errorCode === 'VERSION_CONFLICT',
+  );
+  await assert.rejects(
+    mock.deleteMessage('u1', 'srv-1', 'ch-1', sent.id, '1'),
+    (e) => e.status === 409 && e.problem?.errorCode === 'VERSION_CONFLICT',
+  );
+
+  // Delete sets tombstone (content = null, version = 3); repeat delete is idempotent; edit after delete -> MESSAGE_DELETED
+  const deleted = await mock.deleteMessage('u1', 'srv-1', 'ch-1', sent.id, '2');
+  assert.equal(deleted.version, '3');
+  assert.equal(deleted.content, null);
+  assert.notEqual(deleted.deletedAt, null);
+
+  const deletedAgain = await mock.deleteMessage('u1', 'srv-1', 'ch-1', sent.id, '1');
+  assert.equal(deletedAgain.version, '3');
+
+  await assert.rejects(
+    mock.editMessage('u1', 'srv-1', 'ch-1', sent.id, 'Hồi sinh?', '3'),
+    (e) => e.status === 409 && e.problem?.errorCode === 'MESSAGE_DELETED',
+  );
+
+  // Replaying original send operation returns tombstone without resurrecting content!
+  const replayed = await mock.sendMessage('u1', 'srv-1', 'ch-1', op.clientMessageId, op.content);
+  assert.equal(replayed.id, sent.id);
+  assert.equal(replayed.content, null);
+  assert.equal(replayed.version, '3');
+});
+

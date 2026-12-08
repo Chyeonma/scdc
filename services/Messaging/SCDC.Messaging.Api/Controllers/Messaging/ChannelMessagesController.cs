@@ -11,7 +11,8 @@ namespace SCDC.Messaging.Api.Controllers.Messaging;
 [Route("api/v1/servers/{serverId:guid}/channels/{channelId:guid}/messages")]
 public sealed class ChannelMessagesController(
     IChannelMessageHistory history,
-    IChannelMessageSender sender) : ApiControllerBase
+    IChannelMessageSender sender,
+    IChannelMessageMutator mutator) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType<ChannelMessagePage>(StatusCodes.Status200OK)]
@@ -62,7 +63,61 @@ public sealed class ChannelMessagesController(
                 User.GetAccessExpiresAt(),
                 request.ReplyToMessageId),
             cancellationToken));
+
+    [HttpPatch("{messageId:guid}")]
+    [ProducesResponseType<ChannelMessageResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ChannelMessageResponse>> Edit(
+        Guid serverId,
+        Guid channelId,
+        Guid messageId,
+        EditChannelMessageRequest request,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await mutator.MutateAsync(
+            new(
+                User.GetUserId(),
+                User.GetSessionId(),
+                Guid.Parse(User.FindFirst("sst")!.Value),
+                serverId,
+                channelId,
+                messageId,
+                request.ExpectedVersion,
+                request.Content,
+                Delete: false,
+                User.GetAccessExpiresAt()),
+            cancellationToken));
+
+    [HttpDelete("{messageId:guid}")]
+    [ProducesResponseType<ChannelMessageResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ChannelMessageResponse>> Delete(
+        Guid serverId,
+        Guid channelId,
+        Guid messageId,
+        [FromQuery] string? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (Request.Query.ContainsKey("expectedVersion"))
+            expectedVersion = Request.Query["expectedVersion"].ToString();
+
+        return FromResult(await mutator.MutateAsync(
+            new(
+                User.GetUserId(),
+                User.GetSessionId(),
+                Guid.Parse(User.FindFirst("sst")!.Value),
+                serverId,
+                channelId,
+                messageId,
+                expectedVersion,
+                Content: null,
+                Delete: true,
+                User.GetAccessExpiresAt()),
+            cancellationToken));
+    }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EditChannelMessageRequest(
+    [property: JsonConverter(typeof(DmContentConverter))] string? Content,
+    string? ExpectedVersion);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SendChannelMessageRequest(

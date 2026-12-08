@@ -836,6 +836,182 @@ public sealed class ChannelRealtimeHubTests(RedisAccessDatabase database) : ICla
         }
     }
 
+    [Fact]
+    public async Task Edit_and_delete_channel_message_enforce_author_CAS_contention_current_permission_and_broadcast_realtime_updates()
+    {
+        var (serverId, ownerMembershipId, channelId) = await CreateServerAndChannelAsync();
+        await JoinServerAsync(serverId, member);
+
+        await using var ownerWs = await ChannelSocketClient.Connect(app.Server, owner.Token);
+        await using var memberWs = await ChannelSocketClient.Connect(app.Server, member.Token);
+        await ownerWs.SubscribeChannel(serverId, channelId);
+        await memberWs.SubscribeChannel(serverId, channelId);
+
+        var op1 = Guid.NewGuid();
+        var msg1 = await SendChannelMessageAsync(serverId, channelId, member, "Tin gốc của thành viên", op1);
+        var msg1Id = msg1.GetProperty("id").GetGuid();
+        Assert.True(await Dispatcher.DispatchOnceAsync(conversationId: channelId));
+        await ownerWs.ReadChannelMessage();
+        await memberWs.ReadChannelMessage();
+
+        // 1) Server owner CANNOT edit or delete another member's message (403 AUTHOR_REQUIRED); outsider gets 404 RESOURCE_NOT_FOUND!
+        foreach (var (who, expectedStatus, expectedCode) in new[]
+        {
+            (owner, HttpStatusCode.Forbidden, "AUTHOR_REQUIRED"),
+            (outsider, HttpStatusCode.NotFound, "RESOURCE_NOT_FOUND")
+        })
+        {
+            using var pReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}")
+            {
+                Content = JsonContent.Create(new { content = "Sửa trái phép", expectedVersion = "1" })
+            };
+            pReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", who.Token);
+            using var pRes = await client.SendAsync(pReq);
+            Assert.Equal(expectedStatus, pRes.StatusCode);
+            Assert.Equal(expectedCode, (await pRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString());
+
+            using var dReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}?expectedVersion=1");
+            dReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", who.Token);
+            using var dRes = await client.SendAsync(dReq);
+            Assert.Equal(expectedStatus, dRes.StatusCode);
+            Assert.Equal(expectedCode, (await dRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString());
+        }
+
+        // 2) Author edits own message -> v2, EditedAt != null, live ChannelMessageChanged v2 delivered, 0 edit-history rows, body-free outbox!
+        using (var editReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}")
+        {
+            Content = JsonContent.Create(new { content = "Nội dung đã sửa v2 👨‍👩‍👧‍👦", expectedVersion = "1" })
+        })
+        {
+            editReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var editRes = await client.SendAsync(editReq);
+            Assert.Equal(HttpStatusCode.OK, editRes.StatusCode);
+            var editBody = await editRes.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("2", editBody.GetProperty("version").GetString());
+            Assert.Equal("Nội dung đã sửa v2 👨‍👩‍👧‍👦", editBody.GetProperty("content").GetString());
+            Assert.NotEqual(JsonValueKind.Null, editBody.GetProperty("editedAt").ValueKind);
+        }
+
+        Assert.True(await Dispatcher.DispatchOnceAsync(conversationId: channelId));
+        var liveEditOwner = await ownerWs.ReadChannelMessage();
+        var liveEditMember = await memberWs.ReadChannelMessage();
+        Assert.Equal("2", liveEditOwner.GetProperty("message").GetProperty("version").GetString());
+        Assert.Equal("Nội dung đã sửa v2 👨‍👩‍👧‍👦", liveEditOwner.GetProperty("message").GetProperty("content").GetString());
+        Assert.Equal("2", liveEditMember.GetProperty("message").GetProperty("version").GetString());
+
+        // 3) Concurrent Edit vs Edit race at expectedVersion = "2": exactly ONE wins (v3), the other gets 409 VERSION_CONFLICT!
+        var editRace = await Task.WhenAll(new[] { "Đua sửa nhánh A", "Đua sửa nhánh B" }.Select(async text =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}")
+            {
+                Content = JsonContent.Create(new { content = text, expectedVersion = "2" })
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var res = await client.SendAsync(req);
+            var json = await res.Content.ReadFromJsonAsync<JsonElement>();
+            return (res.StatusCode, json);
+        }));
+        Assert.Single(editRace, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(editRace, r => r.StatusCode == HttpStatusCode.Conflict && r.json.GetProperty("errorCode").GetString() == "VERSION_CONFLICT");
+        while (await Dispatcher.DispatchOnceAsync(conversationId: channelId)) { }
+        while (ownerWs.ChannelMessages.TryDequeue(out _)) { }
+        while (memberWs.ChannelMessages.TryDequeue(out _)) { }
+
+        // 4) Concurrent Edit vs Delete race at expectedVersion = "3": serialized cleanly under FOR UPDATE space lock!
+        var editVsDeleteTaskEdit = Task.Run(async () =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}")
+            {
+                Content = JsonContent.Create(new { content = "Sửa tranh xóa", expectedVersion = "3" })
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var res = await client.SendAsync(req);
+            return (res.StatusCode, await res.Content.ReadFromJsonAsync<JsonElement>());
+        });
+        var editVsDeleteTaskDel = Task.Run(async () =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}?expectedVersion=3");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var res = await client.SendAsync(req);
+            return (res.StatusCode, await res.Content.ReadFromJsonAsync<JsonElement>());
+        });
+        var (raceEdit, raceDel) = (await editVsDeleteTaskEdit, await editVsDeleteTaskDel);
+        Assert.Equal(1, (raceEdit.StatusCode == HttpStatusCode.OK ? 1 : 0) + (raceDel.StatusCode == HttpStatusCode.OK ? 1 : 0));
+
+        // Ensure message ends in deleted tombstone state (if edit won v4, delete v4 now)
+        if (raceDel.StatusCode != HttpStatusCode.OK)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, raceDel.StatusCode);
+            Assert.Equal("VERSION_CONFLICT", raceDel.Item2.GetProperty("errorCode").GetString());
+            using var finalDel = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg1Id}?expectedVersion=4");
+            finalDel.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var finalDelRes = await client.SendAsync(finalDel);
+            Assert.Equal(HttpStatusCode.OK, finalDelRes.StatusCode);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Conflict, raceEdit.StatusCode);
+            Assert.Equal("MESSAGE_DELETED", raceEdit.Item2.GetProperty("errorCode").GetString());
+        }
+
+        while (await Dispatcher.DispatchOnceAsync(conversationId: channelId)) { }
+        JsonElement lastOwnerFrame = default;
+        while (ownerWs.ChannelMessages.TryDequeue(out var f)) lastOwnerFrame = f;
+        Assert.Equal(JsonValueKind.Null, lastOwnerFrame.GetProperty("message").GetProperty("content").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, lastOwnerFrame.GetProperty("message").GetProperty("deletedAt").ValueKind);
+
+        // 5) Replaying original POST with op1 returns tombstone without resurrecting content; 0 message_edits rows exist; outbox is body-free!
+        var replayAfterDelete = await SendChannelMessageAsync(serverId, channelId, member, "Tin gốc của thành viên", op1);
+        Assert.Equal(msg1Id, replayAfterDelete.GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, replayAfterDelete.GetProperty("content").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, replayAfterDelete.GetProperty("deletedAt").ValueKind);
+
+        var privacyStats = await ScalarAsync<string>($"""
+            SELECT concat(
+                (SELECT count(*) FROM messaging.message_edits WHERE message_id = '{msg1Id}'), ':',
+                (SELECT count(*) FROM messaging.outbox_events WHERE space_id = '{channelId}' AND (payload ? 'content' OR payload ? 'body'))
+            )
+            """);
+        Assert.Equal("0:0", privacyStats);
+
+        // 6) Current live permission required for edit & delete: member sends msg2, loses channel ACL view -> both PATCH & DELETE return 404!
+        var msg2 = await SendChannelMessageAsync(serverId, channelId, member, "Tin số 2 trước khi mất quyền");
+        var msg2Id = msg2.GetProperty("id").GetGuid();
+
+        using (var denyAcl = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+        {
+            Content = JsonContent.Create(new
+            {
+                expectedAccessVersion = "1",
+                defaultView = "deny",
+                roleOverrides = Array.Empty<object>(),
+                memberOverrides = Array.Empty<object>()
+            })
+        })
+        {
+            denyAcl.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            denyAcl.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var denyRes = await client.SendAsync(denyAcl);
+            Assert.Equal(HttpStatusCode.OK, denyRes.StatusCode);
+        }
+
+        using (var deniedPatch = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg2Id}")
+        {
+            Content = JsonContent.Create(new { content = "Sửa sau khi mất quyền", expectedVersion = "1" })
+        })
+        {
+            deniedPatch.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var deniedPatchRes = await client.SendAsync(deniedPatch);
+            Assert.Equal(HttpStatusCode.NotFound, deniedPatchRes.StatusCode);
+        }
+
+        using (var deniedDel = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/channels/{channelId}/messages/{msg2Id}?expectedVersion=1"))
+        {
+            deniedDel.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var deniedDelRes = await client.SendAsync(deniedDel);
+            Assert.Equal(HttpStatusCode.NotFound, deniedDelRes.StatusCode);
+        }
+    }
 
     private sealed class ChannelSocketClient : IAsyncDisposable
     {

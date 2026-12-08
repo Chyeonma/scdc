@@ -2,7 +2,7 @@
 
 Trang này mô tả cách một tin nhắn được lưu: mô hình dữ liệu, cách gửi và chống gửi trùng, cách sửa và xóa, và trạng thái tin phía client. Áp dụng cho DM và tin phòng.
 
-**Trạng thái:** DM trong nền `900e226` đã có: ghi tin, chống trùng bằng HMAC, sequence theo cuộc trò chuyện, sửa, xóa và outbox (một ứng dụng duy nhất). Bằng chứng xem [hồ sơ DM](../../records/verification/messaging/README.md), [DM-MVP](../../records/verification/messaging/DM-MVP.md) và [kiểm tra hợp nhất](../../records/verification/messaging/merge-2026-10-13.md). Tin phòng chưa có: khi làm phải dùng không gian Messaging tương ứng với phòng và [guard Community](channel-messaging.md#channel-admission).
+**Trạng thái:** DM trong nền `900e226` đã có: ghi tin, chống trùng bằng HMAC, sequence theo cuộc trò chuyện, sửa, xóa và outbox (một ứng dụng duy nhất); bằng chứng tại [hồ sơ DM](../../records/verification/messaging/README.md), [DM-MVP](../../records/verification/messaging/DM-MVP.md) và [kiểm tra hợp nhất](../../records/verification/messaging/merge-2026-10-13.md). Trên nhánh `feat/channel-messaging`, tin phòng đã có đầy đủ ghi tin, chống trùng HMAC, sequence theo không gian phòng, sửa, xóa (tombstone, CAS `expectedVersion`, quyền tác giả) và outbox không chứa nội dung dùng [guard Community](channel-messaging.md#channel-admission) ([hồ sơ COM-W12](../../records/verification/messaging/com-w12-2026-12-08.md)).
 
 Các ví dụ dưới dùng DM (cặp người dùng, `conversationId`). Nội dung văn bản xem [text-policy](text-policy.md); đồng bộ xem [synchronization](synchronization.md).
 

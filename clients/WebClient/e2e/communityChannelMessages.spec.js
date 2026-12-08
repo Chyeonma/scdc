@@ -533,3 +533,105 @@ test('member role revocation (UC-COM-21) and role deletion (UC-COM-20) cut off l
     await memberCtx.close();
   }
 });
+
+test('author edits and deletes own channel message live across two accounts, owner cannot edit/delete member message, and VERSION_CONFLICT reconciles cleanly', async ({ browser, request }) => {
+  const { owner, member, server, channel } = await setupServerAndChannel(request, 'phong-sua-xoa');
+
+  const ownerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ownerPage = await ownerCtx.newPage();
+  const memberPage = await memberCtx.newPage();
+
+  try {
+    await loginAndOpenChannel(ownerPage, owner, server.id, channel.name);
+    await loginAndOpenChannel(memberPage, member, server.id, channel.name);
+
+    const ownerChat = ownerPage.locator('.community-channel-chat');
+    const memberChat = memberPage.locator('.community-channel-chat');
+    await expect(ownerChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+
+    // Member sends message -> both tabs see it
+    await memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Tin gốc cần chỉnh sửa');
+    await memberChat.getByRole('button', { name: /Gửi/ }).click();
+    await expect(ownerChat.getByText('Tin gốc cần chỉnh sửa', { exact: true })).toBeVisible();
+    await expect(memberChat.getByText('Tin gốc cần chỉnh sửa', { exact: true })).toBeVisible();
+
+    const ownerMsgRow = ownerChat.locator('.channel-chat-message').first();
+    const memberMsgRow = memberChat.locator('.channel-chat-message').first();
+    const msgId = await memberMsgRow.getAttribute('data-message-id');
+
+    // Server owner sees NO edit/delete menu on member's message, and direct API PATCH/DELETE returns 403 AUTHOR_REQUIRED!
+    await expect(ownerMsgRow.getByRole('button', { name: 'Sửa', exact: true })).toHaveCount(0);
+    await expect(ownerMsgRow.getByRole('button', { name: 'Xóa', exact: true })).toHaveCount(0);
+
+    const ownerPatchRes = await request.patch(`/api/v1/servers/${server.id}/channels/${channel.id}/messages/${msgId}`, {
+      headers: authHeaders(owner),
+      data: { content: 'Chủ phòng cố sửa', expectedVersion: '1' },
+    });
+    expect(ownerPatchRes.status()).toBe(403);
+    expect((await ownerPatchRes.json()).errorCode).toBe('AUTHOR_REQUIRED');
+
+    const ownerDelRes = await request.delete(`/api/v1/servers/${server.id}/channels/${channel.id}/messages/${msgId}?expectedVersion=1`, {
+      headers: authHeaders(owner),
+    });
+    expect(ownerDelRes.status()).toBe(403);
+    expect((await ownerDelRes.json()).errorCode).toBe('AUTHOR_REQUIRED');
+
+    // Author opens Sửa: invalid empty input keeps editor open and shows alert without calling PATCH
+    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Sửa', exact: true }).click();
+    const editBox = memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true });
+    await expect(editBox).toHaveValue('Tin gốc cần chỉnh sửa');
+    await editBox.fill('   ');
+    await memberMsgRow.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await expect(memberChat.getByRole('alert')).toContainText('ký tự hiển thị');
+    await expect(editBox).toBeVisible();
+
+    // Valid edit saves v2 and updates both memberChat & ownerChat live with "Đã sửa" badge!
+    await editBox.fill('Tin đã cập nhật chuẩn xác 👨‍👩‍👧‍👦');
+    await memberMsgRow.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await expect(memberMsgRow.getByText('Tin đã cập nhật chuẩn xác 👨‍👩‍👧‍👦', { exact: true })).toBeVisible();
+    await expect(memberMsgRow.getByText('Đã sửa', { exact: true })).toBeVisible();
+    await expect(ownerMsgRow.getByText('Tin đã cập nhật chuẩn xác 👨‍👩‍👧‍👦', { exact: true })).toBeVisible();
+    await expect(ownerMsgRow.getByText('Đã sửa', { exact: true })).toBeVisible();
+
+    // Concurrent edit conflict (409 VERSION_CONFLICT): open Sửa at v2, block realtime momentarily or bump via API while offline/before flush,
+    // verify stale save reconciles current v3 content instead of overwriting!
+    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Sửa', exact: true }).click();
+    await expect(memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true })).toBeVisible();
+
+    const apiBump = await request.patch(`/api/v1/servers/${server.id}/channels/${channel.id}/messages/${msgId}`, {
+      headers: authHeaders(member),
+      data: { content: 'Bản v3 đã lưu từ thiết bị khác', expectedVersion: '2' },
+    });
+    expect(apiBump.status()).toBe(200);
+
+    await memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true }).fill('Bản sửa trên v2 cũ');
+    await memberMsgRow.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+    await expect(memberChat.getByRole('alert')).toContainText('Tin đã thay đổi');
+    await expect(memberMsgRow.getByText('Bản v3 đã lưu từ thiết bị khác', { exact: true })).toBeVisible();
+    await expect(memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true })).toHaveCount(0);
+
+    // Author deletes message -> confirmation alertdialog -> live tombstone "Tin nhắn đã bị xóa." on both tabs + survives reload!
+    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Xóa', exact: true }).click();
+    const delDialog = memberMsgRow.getByRole('alertdialog', { name: 'Xác nhận xóa tin nhắn', exact: true });
+    await expect(delDialog).toBeVisible();
+    await delDialog.getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
+
+    await expect(memberMsgRow.getByText('Tin nhắn đã bị xóa.', { exact: true })).toBeVisible();
+    await expect(ownerMsgRow.getByText('Tin nhắn đã bị xóa.', { exact: true })).toBeVisible();
+    await expect(memberMsgRow.getByRole('button', { name: 'Sửa', exact: true })).toHaveCount(0);
+    await expect(memberMsgRow.getByRole('button', { name: 'Xóa', exact: true })).toHaveCount(0);
+
+    await ownerPage.reload();
+    await ownerPage.getByRole('button', { name: `Mở phòng ${channel.name}`, exact: true }).click();
+    await expect(ownerChat.getByText('Tin nhắn đã bị xóa.', { exact: true })).toBeVisible();
+    await expect(ownerChat.getByText('Bản v3 đã lưu từ thiết bị khác', { exact: true })).toHaveCount(0);
+  } finally {
+    await ownerCtx.close();
+    await memberCtx.close();
+  }
+});

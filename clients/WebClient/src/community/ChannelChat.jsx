@@ -2,7 +2,12 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { getAccessToken, sessionStore } from '../api.js';
 import { validateDmText } from '../dmTextPolicy.js';
 import { initials } from '../components/ServerRail.jsx';
-import { getChannelMessages, sendChannelMessage } from './api.js';
+import {
+  deleteChannelMessage,
+  editChannelMessage,
+  getChannelMessages,
+  sendChannelMessage,
+} from './api.js';
 import { createChannelRealtime } from './channelRealtime.js';
 import {
   DEFAULT_CHANNEL_CHAT_MODE,
@@ -31,7 +36,12 @@ const validationMessages = {
   CONTENT_TOO_LONG: 'Nội dung vượt quá giới hạn 2.000 đơn vị UTF-16.',
 };
 
-const defaultApiAdapter = { getChannelMessages, sendChannelMessage };
+const defaultApiAdapter = {
+  getChannelMessages,
+  sendChannelMessage,
+  editChannelMessage,
+  deleteChannelMessage,
+};
 
 export function ChannelChat({
   actorId,
@@ -62,6 +72,8 @@ export function ChannelChat({
   const composer = useRef(null);
   const scrollChange = useRef(null);
   const lastChannelId = useRef(null);
+  const currentChannelRef = useRef(channelId);
+  currentChannelRef.current = channelId;
   const atLatest = useRef(true);
   const composing = useRef(false);
   const [showLatest, setShowLatest] = useState(false);
@@ -103,6 +115,8 @@ export function ChannelChat({
       return {
         ...s,
         draft: unchangedDraft ? '' : s.draft,
+        edit: msg.deletedAt && s.edit?.id === msg.id ? null : s.edit,
+        deleting: msg.deletedAt && s.deleting?.id === msg.id ? null : s.deleting,
         rows: mergeChannelMessages(s.rows, [msg]),
       };
     });
@@ -403,6 +417,70 @@ export function ChannelChat({
     composer.current?.focus();
   }
 
+  async function mutate(row, deleting) {
+    const targetChannel = channelId;
+    const current = readSpace(targetChannel);
+    if (row.author?.id !== actorId || !row.id || current.unavailable || current.mutationBusy) return;
+
+    const edit = current.edit;
+    const deleteState = current.deleting;
+    const checked = deleting ? null : validateDmText(edit?.text);
+    if (checked?.error) {
+      updateSpace(targetChannel, (s) => ({
+        ...s,
+        mutationError: validationMessages[checked.error] || 'Nội dung tin nhắn không hợp lệ.',
+      }));
+      return;
+    }
+
+    const expectedVersion = deleting ? deleteState?.version : edit?.version;
+    if (!expectedVersion) return;
+
+    const request = new AbortController();
+    requests.current.add(request);
+    updateSpace(targetChannel, (s) => ({ ...s, mutationBusy: row.id, mutationError: null }));
+
+    try {
+      const response = deleting
+        ? await source.deleteMessage(actorId, serverId, targetChannel, row.id, expectedVersion, { signal: request.signal })
+        : await source.editMessage(actorId, serverId, targetChannel, row.id, checked.content, expectedVersion, { signal: request.signal });
+
+      if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
+      updateSpace(targetChannel, (s) => ({
+        ...s,
+        rows: mergeChannelMessages(s.rows, [response]),
+        actionMenu: null,
+        edit: null,
+        deleting: null,
+        mutationError: null,
+      }));
+    } catch (error) {
+      if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
+      if (isChannelAccessLost(error)) {
+        purgeChannel(targetChannel, describeChannelChatError(error).message);
+        return;
+      }
+      const code = error?.problem?.errorCode || error?.errorCode;
+      const described = describeChannelChatError(error);
+      updateSpace(targetChannel, (s) => ({ ...s, mutationError: described.message }));
+      if ((code === 'VERSION_CONFLICT' || code === 'MESSAGE_DELETED') && currentChannelRef.current === targetChannel) {
+        await loadHistory(false);
+        if (!active.current || !isSameSessionActor()) return;
+        updateSpace(targetChannel, (s) => ({
+          ...s,
+          edit: null,
+          deleting: null,
+          mutationError: 'Tin đã thay đổi. Đã tải bản hiện tại; hãy kiểm tra trước khi sửa hoặc xóa tiếp.',
+        }));
+      }
+    } finally {
+      requests.current.delete(request);
+      if (active.current) {
+        updateSpace(targetChannel, (s) => ({ ...s, mutationBusy: null }));
+      }
+    }
+  }
+
   if (channel.kind !== 'text') {
     return <section className="community-channel-chat" aria-label="Tin nhắn phòng">
       <p role="status">Phòng thoại không hỗ trợ lịch sử tin nhắn văn bản.</p>
@@ -478,6 +556,10 @@ export function ChannelChat({
           </button>
         )}
 
+        {state.mutationError && (
+          <p className="chat-notice" role="alert">{state.mutationError}</p>
+        )}
+
         {state.historyError && (
           <div className="chat-notice" role="alert">
             <span>Không tải được lịch sử: {state.historyError}</span>
@@ -511,6 +593,8 @@ export function ChannelChat({
         <div className="chat-message-list">
           {state.rows.map((row, index) => {
             const mine = row.author?.id === actorId;
+            const actionable = mine && Boolean(row.id) && !row.deletedAt;
+            const actionsOpen = state.actionMenu === row.id;
             const name = row.author?.displayName || row.author?.username || 'Thành viên';
             const unavailableAuthor = row.author?.availability === 'unavailable';
             const day = messageDay(row.createdAt);
@@ -540,6 +624,54 @@ export function ChannelChat({
                     )
                   )}
                   <div className="chat-message-body">
+                    {actionable && (
+                      <div
+                        className="chat-message-menu"
+                        onBlur={(event) => {
+                          if (actionsOpen && !event.currentTarget.contains(event.relatedTarget)) {
+                            updateSpace(channelId, (s) => ({ ...s, actionMenu: null }));
+                          }
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="chat-message-more"
+                          aria-label="Tùy chọn tin nhắn"
+                          aria-expanded={actionsOpen}
+                          onClick={() => updateSpace(channelId, (s) => ({ ...s, actionMenu: actionsOpen ? null : row.id }))}
+                        >
+                          ⋯
+                        </button>
+                        <div role="group" aria-label="Thao tác tin nhắn" className={`chat-message-tools${actionsOpen ? ' is-open' : ''}`}>
+                          <button
+                            type="button"
+                            disabled={Boolean(state.mutationBusy)}
+                            onClick={() => updateSpace(channelId, (s) => ({
+                              ...s,
+                              actionMenu: null,
+                              edit: { id: row.id, text: row.content ?? '', version: row.version },
+                              deleting: null,
+                              mutationError: null,
+                            }))}
+                          >
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(state.mutationBusy)}
+                            onClick={() => updateSpace(channelId, (s) => ({
+                              ...s,
+                              actionMenu: null,
+                              deleting: { id: row.id, version: row.version },
+                              edit: null,
+                              mutationError: null,
+                            }))}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <div className="chat-message-meta">
                       <strong>{mine ? 'Bạn' : name}</strong>
                       {unavailableAuthor && <small>(Tài khoản không khả dụng)</small>}
@@ -568,6 +700,52 @@ export function ChannelChat({
                             Bỏ tin lỗi
                           </button>
                         )}
+                      </div>
+                    )}
+                    {state.edit && state.edit.id === row.id && !row.deletedAt && (
+                      <div className="dm-message-editor">
+                        <textarea
+                          aria-label="Sửa nội dung tin nhắn"
+                          autoFocus
+                          value={state.edit.text}
+                          disabled={Boolean(state.mutationBusy)}
+                          onChange={(event) => updateSpace(channelId, (s) => ({
+                            ...s,
+                            edit: { ...s.edit, text: event.target.value },
+                            mutationError: null,
+                          }))}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              updateSpace(channelId, (s) => ({ ...s, edit: null, mutationError: null }));
+                            }
+                          }}
+                        />
+                        <button type="button" disabled={Boolean(state.mutationBusy)} onClick={() => void mutate(row, false)}>
+                          Lưu thay đổi
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(state.mutationBusy)}
+                          onClick={() => updateSpace(channelId, (s) => ({ ...s, edit: null, mutationError: null }))}
+                        >
+                          Hủy sửa
+                        </button>
+                      </div>
+                    )}
+                    {state.deleting && state.deleting.id === row.id && !row.deletedAt && (
+                      <div role="alertdialog" aria-label="Xác nhận xóa tin nhắn">
+                        <p>Xóa tin nhắn này? Mọi người trong phòng sẽ thấy dòng Tin nhắn đã bị xóa.</p>
+                        <button type="button" disabled={Boolean(state.mutationBusy)} onClick={() => void mutate(row, true)}>
+                          Xác nhận xóa
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(state.mutationBusy)}
+                          onClick={() => updateSpace(channelId, (s) => ({ ...s, deleting: null, mutationError: null }))}
+                        >
+                          Hủy xóa
+                        </button>
                       </div>
                     )}
                   </div>

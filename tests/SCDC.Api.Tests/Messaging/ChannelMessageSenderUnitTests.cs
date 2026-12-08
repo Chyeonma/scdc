@@ -229,6 +229,9 @@ public sealed class ChannelMessageSenderUnitTests
         public Task<TextMessage> ReadReplayedMessageAsync(Guid messageId, Guid space, CancellationToken cancellationToken) =>
             Task.FromResult(Messages.Single(m => m.Id == messageId && m.SpaceId == space));
 
+        public Task<TextMessage?> TrackMessageAsync(Guid message, Guid space, CancellationToken cancellationToken) =>
+            Task.FromResult(Messages.SingleOrDefault(m => m.Id == message && m.SpaceId == space));
+
         public Task<(IdentityPermit Identity, ChannelAccessPermit Community)> AcquireAsync(
             AuthenticatedSession actor, IdentityPurpose purpose, Guid serverId, Guid channelId,
             CancellationToken ct, Guid? expectedMembershipId = null, Guid? operation = null)

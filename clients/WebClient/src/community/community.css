@@ -1397,6 +1397,27 @@
   .channel-chat-timeline { min-height: 220px; max-height: min(50dvh, 380px); }
 }
 
+.channel-chat-message .dm-message-editor textarea {
+  color: var(--chat-text, #eef5f2);
+}
+
+/* Channel message actions stay inside the scrollable timeline flow so the last row is never clipped. */
+.channel-chat-message .chat-message-tools {
+  position: static;
+  margin-top: 4px;
+  pointer-events: auto;
+  transform: none;
+}
+.channel-chat-message:is(:hover, :focus-within) .chat-message-tools,
+.channel-chat-message .chat-message-tools.is-open {
+  opacity: 1;
+}
+.channel-chat-message.is-own .chat-message-tools { margin-inline-start: auto; }
+.channel-chat-message .chat-message-more { display: none; }
+@media (pointer: coarse), (max-width: 720px) {
+  .channel-chat-message .chat-message-tools { opacity: 1; visibility: visible; }
+}
+
 @media (max-width: 720px) {
   .community-shell .server-rail { width: 52px; min-width: 52px; }
   .community-shell .server-icon { width: 36px; height: 36px; }
