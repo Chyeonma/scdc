@@ -13,16 +13,18 @@ internal sealed class GlobalExceptionHandler(
     private static bool IsMessageRoute(string? path)
     {
         var parts = path?.Trim('/').Split('/');
-        if (parts is { Length: 5 } && parts[0].Equals("api", StringComparison.OrdinalIgnoreCase)
+        if (parts is { Length: 5 or 6 } && parts[0].Equals("api", StringComparison.OrdinalIgnoreCase)
             && parts[1].Equals("v1", StringComparison.OrdinalIgnoreCase)
             && (parts[2].Equals("direct-conversations", StringComparison.OrdinalIgnoreCase) || parts[2].Equals("group-conversations", StringComparison.OrdinalIgnoreCase))
-            && Guid.TryParse(parts[3], out _) && parts[4].Equals("messages", StringComparison.OrdinalIgnoreCase))
+            && Guid.TryParse(parts[3], out _) && parts[4].Equals("messages", StringComparison.OrdinalIgnoreCase)
+            && (parts.Length == 5 || Guid.TryParse(parts[5], out _)))
             return true;
         return parts is { Length: 7 or 8 } && parts[0].Equals("api", StringComparison.OrdinalIgnoreCase)
             && parts[1].Equals("v1", StringComparison.OrdinalIgnoreCase)
             && parts[2].Equals("servers", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(parts[3], out _)
             && parts[4].Equals("channels", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(parts[5], out _)
-            && parts[6].Equals("messages", StringComparison.OrdinalIgnoreCase);
+            && parts[6].Equals("messages", StringComparison.OrdinalIgnoreCase)
+            && (parts.Length == 7 || Guid.TryParse(parts[7], out _));
     }
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
@@ -61,7 +63,10 @@ internal sealed class GlobalExceptionHandler(
             httpContext.Request.Path);
 
         // Authentication also consults Identity before the DM controller runs.
-        var authorityUnavailable = (HttpMethods.IsPost(httpContext.Request.Method) || HttpMethods.IsGet(httpContext.Request.Method))
+        var authorityUnavailable = (HttpMethods.IsPost(httpContext.Request.Method)
+                || HttpMethods.IsGet(httpContext.Request.Method)
+                || HttpMethods.IsPatch(httpContext.Request.Method)
+                || HttpMethods.IsDelete(httpContext.Request.Method))
             && (string.Equals(httpContext.Request.Path.Value?.TrimEnd('/'), "/api/v1/direct-conversations", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(httpContext.Request.Path.Value?.TrimEnd('/'), "/api/v1/group-conversations", StringComparison.OrdinalIgnoreCase)
                 || IsMessageRoute(httpContext.Request.Path.Value))

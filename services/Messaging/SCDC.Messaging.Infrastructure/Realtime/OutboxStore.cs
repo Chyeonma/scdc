@@ -64,4 +64,28 @@ internal sealed class OutboxStore(MessagingSession session) : IOutboxStore
         command.Parameters.AddWithValue("id", claim.Id); command.Parameters.AddWithValue("lease", claim.LeaseToken);
         await command.ExecuteNonQueryAsync(token); await owner.CommitAsync(token);
     }
+
+    public async Task<int> PrunePublishedAsync(int retentionSeconds, int batchSize, CancellationToken token)
+    {
+        if (retentionSeconds <= 0 || batchSize <= 0) return 0;
+        await using var owner = await session.BeginAsync(token);
+        await using var command = new NpgsqlCommand("""
+            WITH expired AS (
+             SELECT id FROM messaging.outbox_events
+             WHERE published_at IS NOT NULL
+              AND published_at <= clock_timestamp() - make_interval(secs => @seconds)
+             ORDER BY published_at
+             LIMIT @limit
+             FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM messaging.outbox_events o
+            USING expired e
+            WHERE o.id = e.id
+            """, (NpgsqlConnection)session.Connection, (NpgsqlTransaction)session.Transaction!);
+        command.Parameters.AddWithValue("seconds", retentionSeconds);
+        command.Parameters.AddWithValue("limit", batchSize);
+        var deleted = await command.ExecuteNonQueryAsync(token);
+        await owner.CommitAsync(token);
+        return deleted;
+    }
 }

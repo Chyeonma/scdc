@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using SCDC.Api.Tests.Identity;
 using SCDC.Api.Tests.Infrastructure;
@@ -1011,6 +1012,90 @@ public sealed class ChannelRealtimeHubTests(RedisAccessDatabase database) : ICla
             using var deniedDelRes = await client.SendAsync(deniedDel);
             Assert.Equal(HttpStatusCode.NotFound, deniedDelRes.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Risk_hardening_enforces_subscription_cap_maps_PATCH_DELETE_pre_controller_503_and_prunes_old_outbox()
+    {
+        var (serverId, ownerMembershipId, ch1) = await CreateServerAndChannelAsync();
+        var ch2 = await CreateChannelAsync(serverId, ownerMembershipId);
+        var ch3 = await CreateChannelAsync(serverId, ownerMembershipId);
+        var msg = await SendChannelMessageAsync(serverId, ch1, owner, "risk-check-msg");
+        var msgId = msg.GetProperty("id").GetGuid();
+
+        // 1) Per-connection subscription cap enforces 429 SUBSCRIPTION_LIMIT_EXCEEDED while allowing idempotent re-subscribe.
+        using (var cappedHost = app.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, cfg) =>
+            cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Modules:Messaging:Realtime:MaxSubscriptionsPerConnection"] = "2" }))))
+        {
+            await using var cappedWs = await ChannelSocketClient.Connect(cappedHost.Server, owner.Token);
+            await cappedWs.SubscribeChannel(serverId, ch1);
+            await cappedWs.SubscribeChannel(serverId, ch2);
+            // Idempotent re-subscribe to ch1 must still succeed at capacity.
+            await cappedWs.SubscribeChannel(serverId, ch1);
+
+            var cappedErr = await cappedWs.InvokeChannel("SubscribeChannel", serverId, ch3);
+            var cappedProb = ChannelSocketClient.ReadProblem(cappedErr);
+            Assert.Equal(429, cappedProb.GetProperty("status").GetInt32());
+            Assert.Equal("SUBSCRIPTION_LIMIT_EXCEEDED", cappedProb.GetProperty("errorCode").GetString());
+        }
+
+        // 2) GlobalExceptionHandler maps pre-controller transient DB unavailability on PATCH and DELETE message routes to 503 AUTHORITY_UNAVAILABLE.
+        using (var outageHost = app.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<IAuthenticatedSessionReader>();
+            s.AddSingleton<IAuthenticatedSessionReader>(new FailingSessionReader());
+        })))
+        {
+            using var outageClient = outageHost.CreateClient();
+            using var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/servers/{serverId}/channels/{ch1}/messages/{msgId}")
+            {
+                Content = JsonContent.Create(new { content = "updated", expectedVersion = "1" })
+            };
+            patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            using var patchRes = await outageClient.SendAsync(patchReq);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, patchRes.StatusCode);
+            var patchProb = await patchRes.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("AUTHORITY_UNAVAILABLE", patchProb.GetProperty("errorCode").GetString());
+
+            using var delReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/channels/{ch1}/messages/{msgId}?expectedVersion=1");
+            delReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            using var delRes = await outageClient.SendAsync(delReq);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, delRes.StatusCode);
+            var delProb = await delRes.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("AUTHORITY_UNAVAILABLE", delProb.GetProperty("errorCode").GetString());
+        }
+
+        // 3) OutboxStore.PrunePublishedAsync deletes old published events while keeping recent published and unpublished events.
+        var oldPublishedId = Guid.CreateVersion7();
+        var freshPublishedId = Guid.CreateVersion7();
+        var unpublishedId = Guid.CreateVersion7();
+        await database.Sql($$"""
+            INSERT INTO messaging.outbox_events(id, event_type, aggregate_type, aggregate_id, aggregate_version, space_id, payload, occurred_at, available_at, published_at)
+            VALUES
+                ('{{oldPublishedId}}', 'Messaging.ChannelMessageChanged', 'Message', '{{msgId}}', 1, '{{ch1}}', '{}'::jsonb, clock_timestamp() - interval '10 days', clock_timestamp() - interval '10 days', clock_timestamp() - interval '10 days'),
+                ('{{freshPublishedId}}', 'Messaging.ChannelMessageChanged', 'Message', '{{msgId}}', 2, '{{ch1}}', '{}'::jsonb, clock_timestamp() - interval '1 hour', clock_timestamp() - interval '1 hour', clock_timestamp() - interval '1 hour'),
+                ('{{unpublishedId}}', 'Messaging.ChannelMessageChanged', 'Message', '{{msgId}}', 3, '{{ch1}}', '{}'::jsonb, clock_timestamp() - interval '10 days', clock_timestamp() - interval '10 days', NULL);
+            """);
+        try
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+            var pruned = await store.PrunePublishedAsync((int)TimeSpan.FromDays(7).TotalSeconds, 100, CancellationToken.None);
+            Assert.True(pruned >= 1);
+            Assert.Equal(0L, await database.Sql($"SELECT count(*) FROM messaging.outbox_events WHERE id = '{oldPublishedId}'"));
+            Assert.Equal(1L, await database.Sql($"SELECT count(*) FROM messaging.outbox_events WHERE id = '{freshPublishedId}'"));
+            Assert.Equal(1L, await database.Sql($"SELECT count(*) FROM messaging.outbox_events WHERE id = '{unpublishedId}'"));
+        }
+        finally
+        {
+            await database.Sql($"DELETE FROM messaging.outbox_events WHERE id IN ('{oldPublishedId}', '{freshPublishedId}', '{unpublishedId}')");
+        }
+    }
+
+    private sealed class FailingSessionReader : IAuthenticatedSessionReader
+    {
+        public Task<SessionAccess> ReadAsync(AuthenticatedSession actor, CancellationToken cancellationToken, bool requireVerifiedEmail = true) =>
+            throw new PostgresException("Simulated authority database outage", "FATAL", "FATAL", "58000");
     }
 
     private sealed class ChannelSocketClient : IAsyncDisposable

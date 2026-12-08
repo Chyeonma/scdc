@@ -154,7 +154,7 @@ internal sealed class ChannelMessageHistory(
                 m.EditedAt,
                 m.DeletedAt)).ToArray();
 
-            string Protect(string mode, long pos) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(
+            string Protect(string mode, long pos, DateTimeOffset cursorExpires) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(
                 1,
                 request.ActorId,
                 request.ServerId,
@@ -165,14 +165,14 @@ internal sealed class ChannelMessageHistory(
                 mode,
                 pos,
                 frontier,
-                expires)));
+                cursorExpires)));
 
             var more = rows.Count > request.Limit;
             var next = more
-                ? Protect(forward ? "after" : "before", forward ? page[^1].ConversationSequence : page[0].ConversationSequence)
+                ? Protect(forward ? "after" : "before", forward ? page[^1].ConversationSequence : page[0].ConversationSequence, expires)
                 : null;
             var resume = request.Before is null && (!forward || !more)
-                ? Protect("resume", frontier)
+                ? Protect("resume", frontier, now.AddHours(24))
                 : null;
 
             return Result.Success(new ChannelMessagePage(

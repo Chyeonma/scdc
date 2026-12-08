@@ -17,10 +17,15 @@ public sealed class ConversationRegistry
         public CancellationToken Aborted { get; } = aborted;
         public Action Abort { get; } = abort;
         public SemaphoreSlim Gate { get; } = new(1);
-        public HashSet<Guid> Spaces { get; } = [];
-        public Dictionary<Guid, ChannelSubscription> Channels { get; } = [];
+        public ConcurrentDictionary<Guid, byte> Spaces { get; } = new();
+        public ConcurrentDictionary<Guid, ChannelSubscription> Channels { get; } = new();
         public DateTimeOffset LastGroupTypingAt { get; set; }
         public bool Closed { get; set; }
+        public int SubscriptionCount => Spaces.Count + Channels.Count;
+        public bool HasSpace(Guid spaceId) => Spaces.ContainsKey(spaceId);
+        public void AddSpace(Guid spaceId) => Spaces.TryAdd(spaceId, 0);
+        public void RemoveSpace(Guid spaceId) => Spaces.TryRemove(spaceId, out _);
+        public Guid[] SpaceIds() => Spaces.Keys.ToArray();
 
         public void ClearAll()
         {

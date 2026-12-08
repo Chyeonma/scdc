@@ -209,6 +209,40 @@ public sealed class ChannelMessageHistoryUnitTests
         Assert.Equal(deletedTime, result.Value.Items[1].DeletedAt);
     }
 
+    [Fact]
+    public async Task After_catchup_completion_refreshes_resumeCursor_sliding_24h_ttl()
+    {
+        var h = new Harness();
+        h.AddRow(1, "initial-1");
+
+        var first = await h.Sut.ReadAsync(h.Req(limit: 10), default);
+        Assert.True(first.IsSuccess, first.Error.Code);
+        var resume1 = first.Value.ResumeCursor!;
+
+        // Advance 23.5 hours: resume1 is still valid; catching up at this point mints resume2 with a fresh 24h TTL.
+        h.Clock.Advance(TimeSpan.FromHours(23.5));
+        h.AddRow(2, "msg-2");
+
+        var catchup1 = await h.Sut.ReadAsync(h.Req(limit: 10, after: resume1), default);
+        Assert.True(catchup1.IsSuccess, catchup1.Error.Code);
+        Assert.Single(catchup1.Value.Items);
+        Assert.False(catchup1.Value.HasMore);
+        var resume2 = catchup1.Value.ResumeCursor!;
+
+        // Advance another 1 hour (24.5 hours past resume1 creation): resume1 would be expired, but resume2 MUST still succeed!
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        h.AddRow(3, "msg-3");
+
+        var expiredOld = await h.Sut.ReadAsync(h.Req(limit: 10, after: resume1), default);
+        Assert.True(expiredOld.IsFailure);
+        Assert.Equal("CURSOR_INVALID", expiredOld.Error.Code);
+
+        var catchup2 = await h.Sut.ReadAsync(h.Req(limit: 10, after: resume2), default);
+        Assert.True(catchup2.IsSuccess, catchup2.Error.Code);
+        Assert.Single(catchup2.Value.Items);
+        Assert.Equal("msg-3", catchup2.Value.Items[0].Content);
+    }
+
     private sealed class FakeClock : TimeProvider
     {
         private DateTimeOffset now = new(2026, 11, 30, 15, 0, 0, TimeSpan.Zero);

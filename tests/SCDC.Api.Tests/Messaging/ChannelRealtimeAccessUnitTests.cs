@@ -100,6 +100,124 @@ public sealed class ChannelRealtimeAccessUnitTests
         Assert.Equal("2", delivered.Version);
     }
 
+    [Fact]
+    public async Task DeliverAsync_with_preloaded_cache_resolves_author_once_outside_transactions_for_multiple_subscribers()
+    {
+        var authorId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var channelId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var messageId = Guid.NewGuid();
+
+        var data = new FakeChannelRealtimeData
+        {
+            Space = new ChatSpace { Id = channelId, SpaceType = 3, Status = 1 },
+            Message = new TextMessage
+            {
+                Id = messageId,
+                SpaceId = channelId,
+                AuthorUserId = authorId,
+                ClientMessageId = Guid.NewGuid(),
+                ConversationSequence = 12,
+                Version = 1,
+                Content = "Broadcast message",
+                CreatedAt = Now.AddSeconds(-2)
+            }
+        };
+        var authority = new FakeChannelAuthority((act, _, srv, ch, exp, _) =>
+            MakePermits(act, srv, ch, exp ?? membershipId, epoch: 1));
+        var profileReads = 0;
+        var profiles = new FakeProfiles
+        {
+            OnRead = () =>
+            {
+                Assert.Equal(0, data.ActiveTransactions);
+                Interlocked.Increment(ref profileReads);
+            }
+        };
+        profiles.Users[authorId] = new UserSummary(authorId, "author1", "Author 1");
+
+        var sut = new ChannelRealtimeAccess(data, authority, profiles, new FixedClock(Now));
+        var cache = new System.Collections.Concurrent.ConcurrentDictionary<Guid, UserSummary>();
+        using var gate = new SemaphoreSlim(1, 1);
+
+        async Task<UserSummary?> ResolveOnceAsync(Guid id, CancellationToken ct)
+        {
+            if (cache.TryGetValue(id, out var hit)) return hit;
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (cache.TryGetValue(id, out hit)) return hit;
+                var loaded = await profiles.ReadAsync([id], ct);
+                if (loaded.TryGetValue(id, out var found))
+                {
+                    cache[id] = found;
+                    return found;
+                }
+                return null;
+            }
+            finally { gate.Release(); }
+        }
+
+        var deliveredCount = 0;
+        for (var i = 0; i < 5; i++)
+        {
+            var actor = new AuthenticatedSession(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Now.AddMinutes(5));
+            var res = await sut.DeliverAsync(
+                actor,
+                serverId,
+                channelId,
+                membershipId,
+                messageId,
+                (msg, _) =>
+                {
+                    Assert.Equal("Broadcast message", msg.Content);
+                    Interlocked.Increment(ref deliveredCount);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None,
+                cache,
+                ResolveOnceAsync);
+            Assert.True(res.IsSuccess, res.Error.Code);
+        }
+
+        Assert.Equal(5, deliveredCount);
+        Assert.Equal(1, profileReads);
+        // First subscriber does read tx + delivery tx (2); next 4 use cached profile in 1 tx each (4) => 6 total commits.
+        Assert.Equal(6, data.Commits);
+    }
+
+    [Fact]
+    public async Task DisambiguateAccessChanged_maps_non_membership_drift_to_unavailable_and_real_rotation_to_ACCESS_CHANGED()
+    {
+        var serverId = Guid.NewGuid();
+        var channelId = Guid.NewGuid();
+        var oldMembershipId = Guid.NewGuid();
+        var currentMembershipId = oldMembershipId;
+        var actor = new AuthenticatedSession(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Now.AddMinutes(5));
+
+        var authority = new FakeChannelAuthority((act, _, srv, ch, exp, _) =>
+        {
+            // Simulated non-revoking transient fence or skew on expectedMembershipId while actual membershipId matches.
+            if (exp is not null)
+                throw new MessagingAccessFailure(SCDC.BuildingBlocks.Application.Results.Error.Conflict("ACCESS_CHANGED", "Fence or skew"));
+            return MakePermits(act, srv, ch, currentMembershipId, epoch: 2);
+        });
+        var data = new FakeChannelRealtimeData { Space = new ChatSpace { Id = channelId, SpaceType = 3, Status = 1 } };
+        var sut = new ChannelRealtimeAccess(data, authority, new FakeProfiles(), new FixedClock(Now));
+
+        // 1) Transient fence / skew when membership did not rotate -> must fail with AUTHORITY_UNAVAILABLE, NOT ACCESS_CHANGED (no false membership_left!).
+        var nonMembership = await sut.AuthorizeAsync(actor, serverId, channelId, CancellationToken.None, oldMembershipId);
+        Assert.True(nonMembership.IsFailure);
+        Assert.Equal("AUTHORITY_UNAVAILABLE", nonMembership.Error.Code);
+
+        // 2) Real membership rotation -> returns ACCESS_CHANGED so reconciler emits membership_left.
+        currentMembershipId = Guid.NewGuid();
+        var rotated = await sut.AuthorizeAsync(actor, serverId, channelId, CancellationToken.None, oldMembershipId);
+        Assert.True(rotated.IsFailure);
+        Assert.Equal("ACCESS_CHANGED", rotated.Error.Code);
+    }
+
     private static (IdentityPermit, ChannelAccessPermit) MakePermits(
         AuthenticatedSession actor,
         Guid serverId,
@@ -164,6 +282,7 @@ public sealed class ChannelRealtimeAccessUnitTests
     private sealed class FakeChannelRealtimeData : IChannelRealtimeData
     {
         public int ActiveTransactions { get; private set; }
+        public int Commits { get; private set; }
         public ChatSpace? Space { get; set; }
         public TextMessage? Message { get; set; }
         public Action<IdentityPermit, ChannelAccessPermit>? OnBegin { get; set; }
@@ -172,7 +291,7 @@ public sealed class ChannelRealtimeAccessUnitTests
         {
             OnBegin?.Invoke(identityPermit, communityPermit);
             ActiveTransactions++;
-            return Task.FromResult<IMessagingTransaction>(new Tx(() => ActiveTransactions--));
+            return Task.FromResult<IMessagingTransaction>(new Tx(() => ActiveTransactions--, () => Commits++));
         }
 
         public Task<ChatSpace?> LockChannelSpaceAsync(Guid serverId, Guid channelId, bool writer, CancellationToken cancellationToken) =>
@@ -190,10 +309,10 @@ public sealed class ChannelRealtimeAccessUnitTests
         public Task EnsureChannelAccessAsync(IdentityPermit identityPermit, ChannelAccessPermit communityPermit, CancellationToken token) =>
             Task.CompletedTask;
 
-        private sealed class Tx(Action onDispose) : IMessagingTransaction
+        private sealed class Tx(Action onDispose, Action onCommit) : IMessagingTransaction
         {
             private bool disposed;
-            public Task CommitAsync(CancellationToken ct) => Task.CompletedTask;
+            public Task CommitAsync(CancellationToken ct) { onCommit(); return Task.CompletedTask; }
             public ValueTask DisposeAsync()
             {
                 if (!disposed) { disposed = true; onDispose(); }

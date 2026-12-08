@@ -29,7 +29,7 @@ public sealed class GroupChatEvents(ConversationRegistry registry, IServiceScope
                 await entry.Gate.WaitAsync(budget.Token);
                 try
                 {
-                    if (entry.Closed || !entry.Spaces.Contains(conversationId)) continue;
+                    if (entry.Closed || !entry.HasSpace(conversationId)) continue;
                     using var recipient = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, entry.Aborted);
                     await using var scope = scopes.CreateAsyncScope();
                     if (!(await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>()

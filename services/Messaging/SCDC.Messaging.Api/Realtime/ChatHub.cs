@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.Messaging.Infrastructure;
 using SCDC.Contracts.Identity;
@@ -15,8 +16,9 @@ public sealed record ChannelSubscriptionAcknowledgement(Guid ServerId, Guid Chan
 
 [Authorize]
 public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory scopes,
-    GroupChatEvents groupEvents, TimeProvider clock) : Hub
+    GroupChatEvents groupEvents, TimeProvider clock, IConfiguration configuration) : Hub
 {
+    private int MaxSubscriptions => Math.Max(1, configuration.GetValue("Modules:Messaging:Realtime:MaxSubscriptionsPerConnection", 64));
     public override async Task OnConnectedAsync()
     {
         var p = Context.User;
@@ -43,12 +45,14 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         try
         {
             if (entry.Closed) throw Problem(401, "Common.Unauthorized");
+            if (!entry.HasSpace(space) && entry.SubscriptionCount >= MaxSubscriptions)
+                throw Problem(429, "SUBSCRIPTION_LIMIT_EXCEEDED");
             await CheckSession(entry.Actor);
             await using var scope = scopes.CreateAsyncScope();
             var access = await scope.ServiceProvider.GetRequiredService<ConversationAccess>()
                 .AuthorizeAsync(entry.Actor, space, Context.ConnectionAborted);
             if (access.IsFailure) throw Problem(access.Error.Code == "Common.Unauthorized" ? 401 : access.Error.Code == "RESOURCE_NOT_FOUND" ? 404 : 503, access.Error.Code);
-            entry.Spaces.Add(space);
+            entry.AddSpace(space);
             return new(space, true);
         }
         finally { entry.Gate.Release(); }
@@ -60,7 +64,7 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         try
         {
             if (entry.Closed) throw Problem(401, "Common.Unauthorized");
-            await CheckSession(entry.Actor); entry.Spaces.Remove(space); return new(space, false);
+            await CheckSession(entry.Actor); entry.RemoveSpace(space); return new(space, false);
         }
         finally { entry.Gate.Release(); }
     }
@@ -73,6 +77,8 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         try
         {
             if (entry.Closed) throw Problem(401, "Common.Unauthorized");
+            if (!entry.Channels.ContainsKey(channelId) && entry.SubscriptionCount >= MaxSubscriptions)
+                throw Problem(429, "SUBSCRIPTION_LIMIT_EXCEEDED");
             await CheckSession(entry.Actor);
             await using var scope = scopes.CreateAsyncScope();
             var access = await scope.ServiceProvider.GetRequiredService<ChannelRealtimeAccess>()
@@ -106,7 +112,7 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
             if (entry.Closed) throw Problem(401, "Common.Unauthorized");
             await CheckSession(entry.Actor);
             if (entry.Channels.TryGetValue(channelId, out var current) && current.ServerId == serverId)
-                entry.Channels.Remove(channelId);
+                entry.Channels.TryRemove(channelId, out _);
             return new(serverId, channelId, false);
         }
         finally { entry.Gate.Release(); }
@@ -120,7 +126,7 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         await entry.Gate.WaitAsync(token);
         try
         {
-            if (entry.Closed || !entry.Spaces.Contains(space)) return;
+            if (entry.Closed || !entry.HasSpace(space)) return;
             var now = clock.GetUtcNow();
             if (now - entry.LastGroupTypingAt < TimeSpan.FromSeconds(2)) return;
             entry.LastGroupTypingAt = now;
@@ -170,6 +176,7 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
             403 => "Forbidden",
             404 => "Not Found",
             409 => "Conflict",
+            429 => "Too Many Requests",
             _ => "Service Unavailable"
         },
         status,

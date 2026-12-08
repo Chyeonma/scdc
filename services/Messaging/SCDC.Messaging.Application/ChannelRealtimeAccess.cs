@@ -60,6 +60,11 @@ internal sealed class ChannelRealtimeAccess(
             {
                 // A concurrent fence advanced min_epoch while access may still be valid; re-acquire fresh permits once.
             }
+            catch (MessagingAccessFailure e) when (e.Error.Code == "ACCESS_CHANGED" && expectedMembershipId is Guid)
+            {
+                var disambiguated = await DisambiguateAccessChangedAsync(actor, serverId, channelId, expectedMembershipId, token);
+                return Result.Failure<ChannelSubscriptionGrant>(disambiguated.Error);
+            }
             catch (MessagingAccessFailure e)
             {
                 return MapFailure<ChannelSubscriptionGrant>(e.Error);
@@ -82,7 +87,9 @@ internal sealed class ChannelRealtimeAccess(
         Guid expectedMembershipId,
         Guid messageId,
         Func<ChannelMessageResponse, CancellationToken, Task> deliver,
-        CancellationToken token)
+        CancellationToken token,
+        IReadOnlyDictionary<Guid, UserSummary>? preloadedProfiles = null,
+        Func<Guid, CancellationToken, Task<UserSummary?>>? resolveAuthorProfile = null)
     {
         if (actor.AccessExpiresAt <= clock.GetUtcNow()) return Denied();
 
@@ -90,7 +97,10 @@ internal sealed class ChannelRealtimeAccess(
         {
             try
             {
-                Guid? author;
+                Guid? author = null;
+                UserSummary? person = null;
+
+                if (preloadedProfiles is not null)
                 {
                     var (identityPermit, communityPermit) = await access.AcquireAsync(
                         actor,
@@ -104,16 +114,63 @@ internal sealed class ChannelRealtimeAccess(
                     if (await data.LockChannelSpaceAsync(serverId, channelId, writer: false, token) is null)
                         return Missing();
 
-                    author = await data.ReadMessageAuthorAsync(channelId, messageId, token);
+                    var message = await data.ReadMessageAsync(channelId, messageId, token);
+                    if (message is null || message.ClientMessageId == Guid.Empty)
+                    {
+                        await owner.CommitAsync(token);
+                        return Result.Success();
+                    }
+
+                    if (preloadedProfiles.TryGetValue(message.AuthorUserId, out var cachedPerson))
+                    {
+                        var response = BuildResponse(message, cachedPerson);
+                        await data.EnsureChannelAccessAsync(identityPermit, communityPermit, token);
+                        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        delivery.CancelAfter(TimeSpan.FromMilliseconds(500));
+                        await deliver(response, delivery.Token).WaitAsync(delivery.Token);
+                        await owner.CommitAsync(token);
+                        return Result.Success();
+                    }
+
+                    author = message.AuthorUserId;
                     await owner.CommitAsync(token);
+                    await owner.DisposeAsync();
+                }
+                else
+                {
+                    {
+                        var (identityPermit, communityPermit) = await access.AcquireAsync(
+                            actor,
+                            IdentityPurpose.ChannelRead,
+                            serverId,
+                            channelId,
+                            token,
+                            expectedMembershipId);
+
+                        await using var owner = await data.BeginChannelAsync(identityPermit, communityPermit, token);
+                        if (await data.LockChannelSpaceAsync(serverId, channelId, writer: false, token) is null)
+                            return Missing();
+
+                        author = await data.ReadMessageAuthorAsync(channelId, messageId, token);
+                        await owner.CommitAsync(token);
+                    }
+
+                    // If the message row itself does not exist in this channel (or is a system row without author), skip cleanly without revoking the channel.
+                    if (author is null) return Result.Success();
                 }
 
-                // If the message row itself does not exist in this channel (or is a system row without author), skip cleanly without revoking the channel.
-                if (author is null) return Result.Success();
-
                 // Independent profile lookup outside any local Messaging DB transaction.
-                var people = await profiles.ReadAsync([author.Value], token);
-                if (!people.TryGetValue(author.Value, out var person))
+                if (resolveAuthorProfile is not null)
+                {
+                    person = await resolveAuthorProfile(author.Value, token);
+                }
+                else
+                {
+                    var people = await profiles.ReadAsync([author.Value], token);
+                    people.TryGetValue(author.Value, out person);
+                }
+
+                if (person is null)
                     return Unavailable();
 
                 {
@@ -136,18 +193,7 @@ internal sealed class ChannelRealtimeAccess(
                         return Result.Success();
                     }
 
-                    var response = new ChannelMessageResponse(
-                        message.Id,
-                        message.SpaceId,
-                        person,
-                        message.ClientMessageId,
-                        message.ConversationSequence.ToString(CultureInfo.InvariantCulture),
-                        message.Version.ToString(CultureInfo.InvariantCulture),
-                        message.DeletedAt is null ? message.Content : null,
-                        message.CreatedAt,
-                        message.EditedAt,
-                        message.DeletedAt);
-
+                    var response = BuildResponse(message, person);
                     await data.EnsureChannelAccessAsync(identityPermit, communityPermit, token);
                     using var delivery = CancellationTokenSource.CreateLinkedTokenSource(token);
                     delivery.CancelAfter(TimeSpan.FromMilliseconds(500));
@@ -159,6 +205,10 @@ internal sealed class ChannelRealtimeAccess(
             catch (MessagingAccessFailure e) when (e.Error.Code == "ACCESS_CHANGED" && attempt == 0)
             {
                 // Re-acquire fresh permits once if a non-revoking fence landed between AcquireAsync and AdmitAsync.
+            }
+            catch (MessagingAccessFailure e) when (e.Error.Code == "ACCESS_CHANGED")
+            {
+                return await DisambiguateAccessChangedAsync(actor, serverId, channelId, expectedMembershipId, token);
             }
             catch (MessagingAccessFailure e)
             {
@@ -174,6 +224,54 @@ internal sealed class ChannelRealtimeAccess(
             }
         }
     }
+
+    private async Task<Result> DisambiguateAccessChangedAsync(
+        AuthenticatedSession actor,
+        Guid serverId,
+        Guid channelId,
+        Guid? expectedMembershipId,
+        CancellationToken token)
+    {
+        if (expectedMembershipId is null) return Unavailable();
+        try
+        {
+            var (_, communityPermit) = await access.AcquireAsync(
+                actor,
+                IdentityPurpose.ChannelRead,
+                serverId,
+                channelId,
+                token,
+                expectedMembershipId: null);
+            var currentMembershipId = communityPermit.Scopes.Single(s => s.Kind == 3).MembershipId;
+            return currentMembershipId != expectedMembershipId.Value
+                ? Result.Failure(Error.Conflict("ACCESS_CHANGED", "Channel access changed."))
+                : Unavailable();
+        }
+        catch (MessagingAccessFailure nested)
+        {
+            return nested.Error.Code == "ACCESS_CHANGED" ? Unavailable() : MapFailure(nested.Error);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Unavailable();
+        }
+        catch (MessagingUnavailableException)
+        {
+            return Unavailable();
+        }
+    }
+
+    private static ChannelMessageResponse BuildResponse(TextMessage message, UserSummary person) => new(
+        message.Id,
+        message.SpaceId,
+        person,
+        message.ClientMessageId,
+        message.ConversationSequence.ToString(CultureInfo.InvariantCulture),
+        message.Version.ToString(CultureInfo.InvariantCulture),
+        message.DeletedAt is null ? message.Content : null,
+        message.CreatedAt,
+        message.EditedAt,
+        message.DeletedAt);
 
     private static Result MapFailure(Error error) => error.Code switch
     {
