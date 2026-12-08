@@ -273,30 +273,31 @@ test('two accounts receive live ChannelMessageChanged without reload, deduplicat
     await expect(ownerChat.locator('.channel-chat-message')).toHaveCount(2);
     await expect(memberChat.locator('.channel-chat-message')).toHaveCount(2);
 
-    // Simulate network drop on memberCtx, send 2 messages while member is offline, then restore network and verify automatic catch-up + live stream!
+    // Simulate network drop on memberCtx, send 55 messages (> 1 page of 50!) while member is offline,
+    // then restore network and verify automatic multi-page `after` catch-up (50 + 5) + live stream handoff!
     await memberCtx.setOffline(true);
     await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'offline');
 
-    await request.post(`/api/v1/servers/${server.id}/channels/${channel.id}/messages`, {
-      headers: authHeaders(owner),
-      data: { clientMessageId: randomUUID(), content: 'Tin gửi lúc thành viên rớt mạng #1' },
-    });
-    await request.post(`/api/v1/servers/${server.id}/channels/${channel.id}/messages`, {
-      headers: authHeaders(owner),
-      data: { clientMessageId: randomUUID(), content: 'Tin gửi lúc thành viên rớt mạng #2' },
-    });
+    for (let i = 1; i <= 55; i++) {
+      const res = await request.post(`/api/v1/servers/${server.id}/channels/${channel.id}/messages`, {
+        headers: authHeaders(i % 5 === 0 ? member : owner),
+        data: { clientMessageId: randomUUID(), content: `Tin gửi lúc thành viên rớt mạng #${i}` },
+      });
+      expect(res.status()).toBe(200);
+    }
 
     await memberCtx.setOffline(false);
     await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online', { timeout: 15_000 });
     await expect(memberChat.getByText('Tin gửi lúc thành viên rớt mạng #1', { exact: true })).toBeVisible();
-    await expect(memberChat.getByText('Tin gửi lúc thành viên rớt mạng #2', { exact: true })).toBeVisible();
-    await expect(memberChat.locator('.channel-chat-message')).toHaveCount(4);
+    await expect(memberChat.getByText('Tin gửi lúc thành viên rớt mạng #55', { exact: true })).toBeVisible();
+    await expect(memberChat.locator('.channel-chat-message')).toHaveCount(57);
+    await expect(ownerChat.locator('.channel-chat-message')).toHaveCount(57, { timeout: 15_000 });
 
-    // Subsequent live message after reconnect arrives immediately with zero duplicates!
+    // Subsequent live message after multi-page reconnect arrives immediately with zero duplicates!
     await ownerChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Tin trực tiếp sau khi khôi phục kết nối');
     await ownerChat.getByRole('button', { name: /Gửi/ }).click();
-    await expect(memberChat.getByText('Tin trực tiếp sau khi khôi phục kết nối', { exact: true })).toBeVisible();
-    await expect(memberChat.locator('.channel-chat-message')).toHaveCount(5);
+    await expect(memberChat.getByText('Tin trực tiếp sau khi khôi phục kết nối', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(memberChat.locator('.channel-chat-message')).toHaveCount(58);
   } finally {
     await ownerCtx.close();
     await memberCtx.close();

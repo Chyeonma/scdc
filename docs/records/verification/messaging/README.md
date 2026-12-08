@@ -1,5 +1,6 @@
 # SCDC — Hồ sơ triển khai DM
 
+- [COM-W04 — Nhận tin phòng thời gian thực, Outbox và đối chiếu mất kết nối — 2026-12-02](com-w04-2026-12-02.md).
 - [Kiểm tra tích hợp Community/DM vào MVP — 2026-10-13](merge-2026-10-13.md).
 
 Hồ sơ bàn giao từ nhánh MVP DM; kết quả bên dưới giữ phạm vi và thời điểm của từng gói. Quy tắc hiện hành tại [Direct Messaging](../../../features/messaging/direct-messaging.md).

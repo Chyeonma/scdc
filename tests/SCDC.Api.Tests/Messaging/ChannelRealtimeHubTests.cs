@@ -396,6 +396,106 @@ public sealed class ChannelRealtimeHubTests(RedisAccessDatabase database) : ICla
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
     }
 
+    [Fact]
+    public async Task Paused_outbox_and_multi_page_after_cursor_reconcile_105_missed_messages_with_pinned_frontier_and_live_handoff()
+    {
+        var (serverId, _, channelId) = await CreateServerAndChannelAsync();
+        await JoinServerAsync(serverId, member);
+
+        var msg1 = await SendChannelMessageAsync(serverId, channelId, owner, "Tin mốc #1");
+        Assert.True(await Dispatcher.DispatchOnceAsync(conversationId: channelId));
+
+        using var initialGet = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/servers/{serverId}/channels/{channelId}/messages");
+        initialGet.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+        using var initialRes = await client.SendAsync(initialGet);
+        var initialPage = await initialRes.Content.ReadFromJsonAsync<JsonElement>();
+        var resumeCursor = initialPage.GetProperty("resumeCursor").GetString()!;
+
+        var memberWs1 = await ChannelSocketClient.Connect(app.Server, member.Token);
+        await memberWs1.SubscribeChannel(serverId, channelId);
+
+        // Member disconnects AND outbox worker stays paused while 105 messages (#2..#106) commit (including concurrent batch).
+        await memberWs1.DisposeAsync();
+        for (var i = 2; i <= 96; i++)
+            await SendChannelMessageAsync(serverId, channelId, owner, $"Tin ngoại tuyến #{i}");
+        await Task.WhenAll(Enumerable.Range(97, 10).Select(i =>
+            SendChannelMessageAsync(serverId, channelId, i % 2 == 0 ? owner : member, $"Tin đồng thời #{i}")));
+
+        // Member reconnects and subscribes BEFORE starting multi-page REST catch-up.
+        await using var memberWs2 = await ChannelSocketClient.Connect(app.Server, member.Token);
+        await memberWs2.SubscribeChannel(serverId, channelId);
+
+        var collected = new Dictionary<Guid, int>
+        {
+            [msg1.GetProperty("id").GetGuid()] = 1
+        };
+
+        // Page 1 of `after` catch-up (50 items: sequences 2..51), pinning frontier H = 106.
+        using var get1 = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?after={Uri.EscapeDataString(resumeCursor)}");
+        get1.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+        using var res1 = await client.SendAsync(get1);
+        Assert.Equal(HttpStatusCode.OK, res1.StatusCode);
+        var page1 = await res1.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(50, page1.GetProperty("items").GetArrayLength());
+        Assert.True(page1.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, page1.GetProperty("resumeCursor").ValueKind);
+        Assert.Equal("106", page1.GetProperty("throughSequence").GetString());
+        foreach (var item in page1.GetProperty("items").EnumerateArray())
+            collected[item.GetProperty("id").GetGuid()] = int.Parse(item.GetProperty("sequence").GetString()!);
+
+        // Mid-recovery: message #107 commits AND paused outbox worker resumes, flushing #2..#107 onto live socket!
+        await SendChannelMessageAsync(serverId, channelId, owner, "Tin trực tiếp #107 lúc đang bù trang");
+        while (await Dispatcher.DispatchOnceAsync(conversationId: channelId)) { }
+
+        // Page 2 of `after` catch-up (50 items: sequences 52..101) keeps pinned throughSequence = 106!
+        var cursor2 = page1.GetProperty("nextCursor").GetString()!;
+        using var get2 = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?after={Uri.EscapeDataString(cursor2)}&through=106");
+        get2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+        using var res2 = await client.SendAsync(get2);
+        Assert.Equal(HttpStatusCode.OK, res2.StatusCode);
+        var page2 = await res2.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(50, page2.GetProperty("items").GetArrayLength());
+        Assert.True(page2.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, page2.GetProperty("resumeCursor").ValueKind);
+        Assert.Equal("106", page2.GetProperty("throughSequence").GetString());
+        foreach (var item in page2.GetProperty("items").EnumerateArray())
+            collected[item.GetProperty("id").GetGuid()] = int.Parse(item.GetProperty("sequence").GetString()!);
+
+        // Page 3 of `after` catch-up (final 5 items: sequences 102..106) completes frontier and issues new resumeCursor.
+        var cursor3 = page2.GetProperty("nextCursor").GetString()!;
+        using var get3 = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?after={Uri.EscapeDataString(cursor3)}&through=106");
+        get3.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+        using var res3 = await client.SendAsync(get3);
+        Assert.Equal(HttpStatusCode.OK, res3.StatusCode);
+        var page3 = await res3.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(5, page3.GetProperty("items").GetArrayLength());
+        Assert.False(page3.GetProperty("hasMore").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(page3.GetProperty("resumeCursor").GetString()));
+        Assert.Equal("106", page3.GetProperty("throughSequence").GetString());
+        foreach (var item in page3.GetProperty("items").EnumerateArray())
+            collected[item.GetProperty("id").GetGuid()] = int.Parse(item.GetProperty("sequence").GetString()!);
+
+        // Drain buffered WebSocket frames (#2..#107) and deduplicate by message ID -> exact 1..107 contiguous set!
+        while (memberWs2.ChannelMessages.TryDequeue(out var evt))
+        {
+            var msg = evt.GetProperty("message");
+            collected[msg.GetProperty("id").GetGuid()] = int.Parse(msg.GetProperty("sequence").GetString()!);
+        }
+        if (!collected.ContainsValue(107))
+        {
+            var evt107 = await memberWs2.ReadChannelMessage();
+            var msg = evt107.GetProperty("message");
+            collected[msg.GetProperty("id").GetGuid()] = int.Parse(msg.GetProperty("sequence").GetString()!);
+        }
+
+        Assert.Equal(107, collected.Count);
+        Assert.Equal(Enumerable.Range(1, 107), collected.Values.OrderBy(x => x));
+    }
+
+
     private sealed class ChannelSocketClient : IAsyncDisposable
     {
         private readonly WebSocket socket;

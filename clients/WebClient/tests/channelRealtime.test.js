@@ -273,3 +273,115 @@ test('ChannelAccessRevoked ignores old membershipId epoch, revokes current chann
   await s.rt.stop();
 });
 
+test('multi-page recoverChannelHistory reconciles 105 missed messages across 3 pinned pages, recovers from expired CURSOR_INVALID, and deduplicates out-of-order/duplicate frames', async () => {
+  const { recoverChannelHistory, mergeChannelMessages } = await import('../src/community/channelChatState.js');
+
+  const allMessages = Array.from({ length: 106 }, (_, idx) => {
+    const seq = idx + 1;
+    return {
+      id: `msg-${seq}`,
+      channelId: 'ch-1',
+      clientMessageId: `op-${seq}`,
+      author: { id: 'owner-1', username: 'owner', displayName: 'Chủ phòng' },
+      sequence: String(seq),
+      version: '1',
+      content: `Tin số ${seq}`,
+      createdAt: '2026-12-02T01:00:00Z',
+    };
+  });
+
+  let rows = [allMessages[0]];
+  let state = {
+    rows,
+    resumeCursor: 'after:1',
+    recoveryCursor: null,
+    recoveryThrough: null,
+    nextCursor: null,
+    throughSequence: '1',
+  };
+  const afterCalls = [];
+
+  const ok = await recoverChannelHistory({
+    cache: state,
+    isCurrent: () => true,
+    read: async ({ after = null, before = null, through = null } = {}) => {
+      if (after !== null) {
+        afterCalls.push({ after, through });
+        const from = Number(after.split(':')[1]);
+        const slice = allMessages.slice(from, Math.min(from + 50, 106));
+        const hasMore = from + 50 < 106;
+        return {
+          items: slice,
+          hasMore,
+          nextCursor: hasMore ? `after:${from + slice.length}` : null,
+          throughSequence: '106',
+          resumeCursor: hasMore ? null : 'after:106',
+        };
+      }
+      const upper = before ? Number(before.split(':')[1]) : 107;
+      const older = allMessages.filter((m) => Number(m.sequence) < upper);
+      const slice = older.slice(Math.max(0, older.length - 50));
+      const hasMore = older.length > 50;
+      return {
+        items: slice,
+        hasMore,
+        nextCursor: hasMore ? `before:${slice[0].sequence}` : null,
+        throughSequence: '106',
+        resumeCursor: before ? null : 'after:106',
+      };
+    },
+    merge: (items) => {
+      rows = mergeChannelMessages(rows, items);
+      state = { ...state, rows };
+    },
+    progress: (patch) => {
+      state = { ...state, ...patch };
+    },
+  });
+
+  assert.equal(ok, true);
+  assert.deepEqual(afterCalls, [
+    { after: 'after:1', through: null },
+    { after: 'after:51', through: '106' },
+    { after: 'after:101', through: '106' },
+  ]);
+  assert.equal(state.resumeCursor, 'after:106');
+  assert.equal(state.recoveryCursor, null);
+  assert.equal(rows.length, 106);
+
+  // Out-of-order + duplicate + higher-version live events merge deterministically without duplicates
+  rows = mergeChannelMessages(rows, [
+    { ...allMessages[105], version: '2', content: 'Tin số 106 đã sửa' },
+    { id: 'msg-108', channelId: 'ch-1', clientMessageId: 'op-108', author: { id: 'u2' }, sequence: '108', version: '1', content: 'Tin 108 đến trước' },
+    { id: 'msg-107', channelId: 'ch-1', clientMessageId: 'op-107', author: { id: 'u2' }, sequence: '107', version: '1', content: 'Tin 107 đến sau' },
+    { ...allMessages[105], version: '1', content: 'Bản cũ v1 bị bỏ qua' },
+  ]);
+  assert.equal(rows.length, 108);
+  assert.equal(rows[105].content, 'Tin số 106 đã sửa');
+  assert.equal(rows[106].sequence, '107');
+  assert.equal(rows[107].sequence, '108');
+
+  // Expired cursor (`400 CURSOR_INVALID`) falls back to fresh snapshot without throwing or replaying sends
+  let expiredRecovered = false;
+  const okAfterExpiry = await recoverChannelHistory({
+    cache: { rows: [allMessages[105]], resumeCursor: 'expired-cursor', recoveryCursor: null, recoveryThrough: null },
+    isCurrent: () => true,
+    read: async ({ after = null } = {}) => {
+      if (after === 'expired-cursor') {
+        throw Object.assign(new Error('Expired cursor'), { status: 400, problem: { errorCode: 'CURSOR_INVALID' } });
+      }
+      expiredRecovered = true;
+      return {
+        items: allMessages.slice(56, 106),
+        hasMore: true,
+        nextCursor: 'before:57',
+        throughSequence: '106',
+        resumeCursor: 'after:106',
+      };
+    },
+    merge: (items) => { rows = mergeChannelMessages(rows, items); },
+    progress: () => {},
+  });
+  assert.equal(okAfterExpiry, true);
+  assert.equal(expiredRecovered, true);
+});
