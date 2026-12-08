@@ -105,12 +105,14 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                         {
                             if (channelAccess.Error.Code is "AUTHORITY_UNAVAILABLE" or "ACCESS_PENDING")
                                 throw new InvalidOperationException("DISPATCH_UNAVAILABLE");
-                            if (channelAccess.Error.Code == "Common.Unauthorized")
+                            if (channelAccess.Error.Code is "Common.Unauthorized" or "ACCOUNT_ACCESS_DENIED")
                             {
                                 var session = await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>().ReadAsync(entry.Actor, deadline.Token);
-                                await RevokeConnectionAsync(entry, session.Reason, deadline.Token);
+                                var reason = channelAccess.Error.Code == "ACCOUNT_ACCESS_DENIED" ? "account_unavailable" : session.Reason;
+                                await RevokeConnectionAsync(entry, reason, deadline.Token);
                                 continue;
                             }
+                            var revokeReason = channelAccess.Error.Code == "ACCESS_CHANGED" ? "membership_left" : "permission_changed";
                             entry.Channels.Remove(sub.ChannelId);
                             await hub.Clients.Client(entry.Id).SendAsync("ChannelAccessRevoked", new
                             {
@@ -118,7 +120,7 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                                 serverId = sub.ServerId,
                                 channelId = (Guid?)sub.ChannelId,
                                 membershipId = sub.MembershipId,
-                                reason = "permission_changed"
+                                reason = revokeReason
                             }, deadline.Token);
                         }
                         continue;
@@ -130,10 +132,11 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, ConversationRe
                     if (access.IsFailure)
                     {
                         if (access.Error.Code == "AUTHORITY_UNAVAILABLE") throw new InvalidOperationException("DISPATCH_UNAVAILABLE");
-                        if (access.Error.Code == "Common.Unauthorized")
+                        if (access.Error.Code is "Common.Unauthorized" or "ACCOUNT_ACCESS_DENIED")
                         {
                             var session = await scope.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>().ReadAsync(entry.Actor, deadline.Token);
-                            await RevokeConnectionAsync(entry, session.Reason, deadline.Token);
+                            var reason = access.Error.Code == "ACCOUNT_ACCESS_DENIED" ? "account_unavailable" : session.Reason;
+                            await RevokeConnectionAsync(entry, reason, deadline.Token);
                             continue;
                         }
                         entry.Spaces.Remove(claim.SpaceId);

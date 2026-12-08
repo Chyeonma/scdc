@@ -385,3 +385,70 @@ test('multi-page recoverChannelHistory reconciles 105 missed messages across 3 p
   assert.equal(okAfterExpiry, true);
   assert.equal(expiredRecovered, true);
 });
+
+test('account_unavailable, membership_left, session_revoked, and 403 ACCOUNT_ACCESS_DENIED fail closed without background retry loops', async () => {
+  // 1) account_unavailable on ChannelAccessRevoked stops hub and notifies revocation without scheduling retries
+  const s1 = setup();
+  await s1.rt.select(
+    { serverId: 'srv-1', channelId: 'ch-1', membershipId: 'mem-1' },
+    { onMessage: s1.onMessage, loadHistory: async () => true },
+  );
+  s1.hub.emitChannelRevoked({
+    eventId: 'rev-acc-1',
+    serverId: 'srv-1',
+    channelId: 'ch-1',
+    membershipId: 'mem-1',
+    reason: 'account_unavailable',
+  });
+  assert.equal(s1.revocations.length, 1);
+  assert.equal(s1.revocations[0].reason, 'account_unavailable');
+  assert.equal(s1.hub.state, 'Disconnected');
+  await s1.rt.stop();
+
+  // 2) membership_left revokes current membershipId epoch while ignoring stale membershipId from prior join
+  const s2 = setup();
+  await s2.rt.select(
+    { serverId: 'srv-1', channelId: 'ch-1', membershipId: 'mem-new' },
+    { onMessage: s2.onMessage, loadHistory: async () => true },
+  );
+  s2.hub.emitChannelRevoked({
+    eventId: 'rev-stale-mem',
+    serverId: 'srv-1',
+    channelId: 'ch-1',
+    membershipId: 'mem-old',
+    reason: 'membership_left',
+  });
+  assert.equal(s2.revocations.length, 0);
+  s2.hub.emitChannelRevoked({
+    eventId: 'rev-cur-mem',
+    serverId: 'srv-1',
+    channelId: 'ch-1',
+    membershipId: 'mem-new',
+    reason: 'membership_left',
+  });
+  assert.equal(s2.revocations.length, 1);
+  assert.equal(s2.revocations[0].reason, 'membership_left');
+  await s2.rt.stop();
+
+  // 3) 403 ACCOUNT_ACCESS_DENIED on SubscribeChannel reports problem and never loads history or retries
+  const deniedHub = new MockChatHub();
+  deniedHub.invoke = async (name, payload) => {
+    deniedHub.calls.push([name, payload.serverId, payload.channelId]);
+    throw new Error('HubException: {"type":"about:blank","title":"Forbidden","status":403,"detail":"Unverified email","errorCode":"ACCOUNT_ACCESS_DENIED"}');
+  };
+  const s3 = setup(deniedHub);
+  let historyCalled = false;
+  await s3.rt.select(
+    { serverId: 'srv-1', channelId: 'ch-1', membershipId: 'mem-1' },
+    { onMessage: s3.onMessage, loadHistory: async () => { historyCalled = true; return true; } },
+  );
+  assert.equal(historyCalled, false);
+  assert.equal(s3.problems.length, 1);
+  assert.equal(s3.problems[0].status, 403);
+  assert.equal(s3.problems[0].errorCode, 'ACCOUNT_ACCESS_DENIED');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(deniedHub.calls.filter((c) => c[0] === 'SubscribeChannel').length, 1);
+  await s3.rt.stop();
+});
+
+

@@ -427,290 +427,156 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
         Assert.Equal("3host-after-revoke", ownerLive2.GetProperty("message").GetProperty("content").GetString());
         Assert.False(memberMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
     }
-}
 
-public sealed class CommunityRpcFaults : Interceptor
-{
-    public Guid DropPrepare, CorruptFence, DelayPrepare;
-    public bool DropNextFence, LoseNextConfirm, BlockConfirm;
-    public int DroppedFences, Delayed;
-    public override async Task<TResponse> UnaryServerHandler<TRequest, TResponse>(TRequest request, ServerCallContext context,
-        UnaryServerMethod<TRequest, TResponse> continuation)
+    [Fact]
+    public async Task Three_host_role_revocation_role_deletion_and_community_outage_stop_delivery_and_close_sockets_within_five_seconds()
     {
-        if (request is M.PrepareChannel delayed && delayed.OperationId == DelayPrepare.ToString("D"))
-        { Interlocked.Increment(ref Delayed); await Task.Delay(TimeSpan.FromSeconds(10), context.CancellationToken); }
-        if (BlockConfirm && context.Method.EndsWith("/Confirm", StringComparison.Ordinal))
-            throw new RpcException(new Status(StatusCode.Unavailable, "Injected interrupted confirm transport."));
-        var response = await continuation(request, context);
-        if (LoseNextConfirm && context.Method.EndsWith("/Confirm", StringComparison.Ordinal))
-        {
-            LoseNextConfirm = false; BlockConfirm = true;
-            throw new RpcException(new Status(StatusCode.Unavailable, "Injected lost confirm response."));
-        }
-        if (request is M.PrepareChannel prepare && prepare.OperationId == DropPrepare.ToString("D"))
-        { DropPrepare = Guid.Empty; throw new RpcException(new Status(StatusCode.Unavailable, "Injected lost prepare response.")); }
-        if (request is C.CommunityFenceBatch batch)
-        {
-            if (DropNextFence) { DropNextFence = false; DroppedFences++; throw new RpcException(new Status(StatusCode.Unavailable, "Injected lost fence response.")); }
-            if (batch.OperationId == CorruptFence.ToString("D") && response is C.CommunityFenceReceipt receipt)
-            { CorruptFence = Guid.Empty; receipt.Batch.BatchId = Guid.NewGuid().ToString("D"); }
-        }
-        return response;
-    }
-}
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        var joined = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var memberMembershipId = joined!["membershipId"]!.GetValue<Guid>();
+        var channel = await fixture.Channel(room);
 
-public sealed class CommunityNetworkFixture : IAsyncLifetime
-{
-    public WebApplicationFactory<CommunityProgram> CommunityHost { get; private set; } = null!;
-    public WebApplicationFactory<ApiProgram> MessagingHost { get; private set; } = null!;
-    public WebApplicationFactory<IdentityProgram> IdentityHost { get; private set; } = null!;
-    public HttpClient Community { get; private set; } = null!;
-    public HttpClient Messaging { get; private set; } = null!;
-    public HttpClient Identity { get; private set; } = null!;
-    public string CommunityRpc { get; private set; } = "";
-    public string MessagingRpc { get; private set; } = "https://127.0.0.1:1/";
-    public string IdentityRpc { get; private set; } = "";
-    public CommunityRpcFaults Faults { get; } = new();
-    public IChannelProvisioning Provision => CommunityHost.Services.GetRequiredKeyedService<IChannelProvisioning>(AccessOwner.Community);
-    public ICommunityFenceOwner Fence => CommunityHost.Services.GetServices<ICommunityFenceOwner>().Single(owner => owner.Owner == AccessOwner.Messaging);
-    private readonly string directory = Directory.CreateTempSubdirectory("scdc-community-rpc-").FullName;
-    private readonly string suffix = Guid.NewGuid().ToString("N");
-    private readonly string operationKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-    private readonly Dictionary<string, string> databases = [];
-    private string admin = "";
-    private bool messagingRunning;
-    private static string Root => SCDC.Api.Tests.Community.CommunityMigrationTests.RepoRoot;
-    public sealed record ActorInfo(string Token, string Refresh, AuthenticatedSession Session);
-    public sealed record RoomInfo(ActorInfo Owner, Guid Server, Guid Membership);
+        // Create custom role `R_Allow`, set channel defaultView = deny + R_Allow = allow, and assign R_Allow to member.
+        var createdRole = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/roles",
+            new { clientOperationId = Guid.NewGuid(), name = "R_Allow", permissions = Array.Empty<string>() }, room.Owner.Token, 201, room.Membership);
+        var roleId = createdRole!["id"]!.GetValue<Guid>();
 
-    public IConfiguration Peer(string peer) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["InternalRpc:CaPath"] = Path.Combine(directory, "ca.crt"),
-        ["InternalRpc:CertificatePath"] = Path.Combine(directory, peer + ".crt"),
-        ["InternalRpc:PrivateKeyPath"] = Path.Combine(directory, peer + ".key")
-    }).Build();
-
-    public async Task InitializeAsync()
-    {
-        Certificates();
-        admin = Environment.GetEnvironmentVariable("ConnectionStrings__TestDatabase") ?? throw new InvalidOperationException("Test database is required.");
-        if (!new NpgsqlConnectionStringBuilder(admin).Database!.EndsWith("_test", StringComparison.Ordinal)) throw new InvalidOperationException("An isolated test database is required.");
-        foreach (var owner in new[] { "Identity", "Community", "Messaging" })
-        {
-            var name = "scdc_c_rpc_" + owner.ToLowerInvariant() + "_" + suffix + "_test";
-            await Execute(admin, "CREATE DATABASE " + name);
-            databases[owner] = new NpgsqlConnectionStringBuilder(admin) { Database = name, Pooling = false }.ConnectionString;
-            if (owner == "Community")
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new
             {
-                foreach (var file in new[] { "schema.sql", "baseline.sql", "runtime-grants.sql" })
-                    await Execute(databases[owner], await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/community", file)));
-            }
-            else if (owner == "Identity")
-            {
-                await Execute(databases[owner], "CREATE EXTENSION pg_trgm;");
-                await Execute(databases[owner], await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/identity/schema.sql")));
-                var baseline = await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/identity/baseline.sql"));
-                baseline = baseline.Replace(":'baseline_checksum'", "'" + new string('0', 64) + "'", StringComparison.Ordinal);
-                await Execute(databases[owner], baseline);
-                await Execute(databases[owner], await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/identity/runtime-grants.sql")));
-                await IdentityEmailTestDatabase.UpgradeAsync(databases[owner]);
-            }
-            else
-            {
-                var schema = await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/schema.sql"));
-                await Execute(databases[owner], string.Join('\n', schema.Split('\n').Where(line => !line.TrimStart().StartsWith('\\'))));
-                var grants = await File.ReadAllTextAsync(Path.Combine(Root, "database/postgres/module-roles.sql"));
-                await Execute(databases[owner], "BEGIN;\n" + grants[grants.IndexOf("REVOKE CREATE ON SCHEMA", StringComparison.Ordinal)..]);
-                await Execute(databases[owner], "DROP SCHEMA identity CASCADE; DROP SCHEMA community CASCADE;");
-            }
-        }
-        IdentityHost = new WebApplicationFactory<IdentityProgram>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings("identity-service", "Identity", ["community-service", "chat-service"])));
-        });
-        IdentityHost.UseKestrel(0); IdentityHost.StartServer();
-        IdentityRpc = Address(IdentityHost.Services, "https");
-        Identity = new HttpClient { BaseAddress = new Uri(Address(IdentityHost.Services, "http")) };
-        await StartMessaging();
-        StartCommunity();
-        await Ready();
-    }
+                expectedAccessVersion = "1",
+                defaultView = "deny",
+                roleOverrides = new[] { new { roleId, effect = "allow" } },
+                memberOverrides = Array.Empty<object>()
+            },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
 
-    private Dictionary<string, string?> Settings(string peer, string owner, string[] allowed)
-    {
-        var values = TestJwtKeys.Configuration();
-        foreach (var item in Peer(peer).AsEnumerable()) values[item.Key] = item.Value;
-        foreach (var other in new[] { "Identity", "Community", "Messaging" }) values["ConnectionStrings:" + other] = "";
-        var runtime = Environment.GetEnvironmentVariable("ConnectionStrings__" + owner) ?? throw new InvalidOperationException("Runtime test role is required.");
-        values["ConnectionStrings:" + owner] = new NpgsqlConnectionStringBuilder(runtime)
-        { Database = new NpgsqlConnectionStringBuilder(databases[owner]).Database, Pooling = false }.ConnectionString;
-        for (var index = 0; index < allowed.Length; index++) values[$"InternalRpc:AllowedPeers:{index}"] = allowed[index];
-        values["InternalRpc:Port"] = "0"; values["InternalRpc:HttpPort"] = "0";
-        values["InternalRpc:Identity:Endpoint"] = IdentityRpc;
-        values["InternalRpc:Messaging:Endpoint"] = MessagingRpc;
-        values["InternalRpc:Community:Endpoint"] = CommunityRpc.Length == 0 ? "https://127.0.0.1:1/" : CommunityRpc;
-        values["InternalRpc:Community:Peer"] = "community-service";
-        values["InternalRpc:PeerOwners:community-service:0"] = "Community";
-        values["InternalRpc:PeerOwners:chat-service:0"] = "Messaging";
-        values["InternalRpc:PermitDelegations:community-service:Messaging:0"] = "ChannelRead";
-        values["Authentication:Sessions:KeyPrefix"] = "scdc:auth:community-rpc:" + suffix + ":";
-        values["Modules:Identity:ExposeDevelopmentTokens"] = "true";
-        values["Modules:Identity:Email:KeyRingPath"] = Path.Combine(directory, "identity-email-keys");
-        if (owner != "Identity") values["Modules:Identity:PrivateKeyPath"] = "";
-        values["Modules:Identity:UserSearch:CursorKeyRingPath"] = Path.Combine(directory, "identity-cursors");
-        values["Modules:Messaging:Dispatcher:Enabled"] = "true";
-        values["Modules:Community:Operations:ActiveKeyId"] = "network";
-        values["Modules:Community:Operations:Keys:network"] = operationKey;
-        values["Modules:Community:KeyRingPath"] = Path.Combine(directory, "community-keys");
-        values["Hosting:CommunityEnabled"] = "false";
-        values["CommunityHost:Integrated"] = "true";
-        values["Telemetry:Enabled"] = "false";
-        return values;
-    }
+        var mRoles1 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles1!["version"]!.GetValue<string>(), roleIds = new[] { roleId } },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
 
-    public Task StartMessaging()
-    {
-        MessagingHost = new WebApplicationFactory<ApiProgram>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("Hosting:CommunityEnabled", "false");
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings("chat-service", "Messaging", ["identity-service", "community-service"])));
-            builder.ConfigureServices(services =>
+        await using var ownerHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+            .Build();
+        await using var memberHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(member.Token))
+            .Build();
+
+        var ownerMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberRevocations = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var ownerClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var memberClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ownerHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => ownerMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => memberMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelAccessRevoked", payload => memberRevocations.Add(payload.Clone()));
+        ownerHub.Closed += _ => { ownerClosed.TrySetResult(); return Task.CompletedTask; };
+        memberHub.Closed += _ => { memberClosed.TrySetResult(); return Task.CompletedTask; };
+
+        await ownerHub.StartAsync();
+        await memberHub.StartAsync();
+        await ownerHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+
+        // 1) UC-COM-21 over 3-host mTLS: revoke R_Allow from member -> < 5s ChannelAccessRevoked!
+        var mRoles2 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        var swRoleRevoke = Stopwatch.StartNew();
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles2!["version"]!.GetValue<string>(), roleIds = Array.Empty<Guid>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        Assert.True(memberRevocations.TryTake(out var roleRevokedEvt, TimeSpan.FromSeconds(5)));
+        Assert.True(swRoleRevoke.Elapsed < TimeSpan.FromSeconds(5), $"3-host UC-COM-21 cutoff took {swRoleRevoke.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", roleRevokedEvt.GetProperty("reason").GetString());
+        Assert.Equal(memberMembershipId, roleRevokedEvt.GetProperty("membershipId").GetGuid());
+
+        // 2) Re-assign R_Allow, re-subscribe memberHub, then UC-COM-20 over 3-host mTLS: delete R_Allow -> < 5s ChannelAccessRevoked!
+        var mRoles3 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles3!["version"]!.GetValue<string>(), roleIds = new[] { roleId } },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        var rolesPage = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/roles?limit=50", null, room.Owner.Token, 200);
+        var roleVer = rolesPage!["items"]!.AsArray().Single(r => r!["id"]!.GetValue<Guid>() == roleId)!["version"]!.GetValue<string>();
+
+        var swRoleDelete = Stopwatch.StartNew();
+        await fixture.Send(fixture.Community, HttpMethod.Delete, $"/api/v1/servers/{room.Server}/roles/{roleId}?expectedVersion={Uri.EscapeDataString(roleVer)}",
+            null, room.Owner.Token, [200, 202, 204], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        Assert.True(memberRevocations.TryTake(out var roleDeletedEvt, TimeSpan.FromSeconds(5)));
+        Assert.True(swRoleDelete.Elapsed < TimeSpan.FromSeconds(5), $"3-host UC-COM-20 cutoff took {swRoleDelete.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", roleDeletedEvt.GetProperty("reason").GetString());
+
+        // 3) Re-open channel (`defaultView = allow`), re-subscribe memberHub, then STOP Community authority host ("dừng khi lỗi")!
+        var aclCurrent = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/access", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new
             {
-                services.AddSingleton(Faults);
-                services.Configure<GrpcServiceOptions>(options => options.Interceptors.Add<CommunityRpcFaults>());
-            });
-        });
-        MessagingHost.UseKestrel(0); MessagingHost.StartServer();
-        MessagingRpc = Address(MessagingHost.Services, "https");
-        Messaging = new HttpClient { BaseAddress = new Uri(Address(MessagingHost.Services, "http")) };
-        messagingRunning = true;
-        IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Messaging:Endpoint"] = MessagingRpc;
-        if (CommunityHost is not null) CommunityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Messaging:Endpoint"] = MessagingRpc;
-        return Task.CompletedTask;
-    }
-    public async Task StopMessaging()
-    {
-        Messaging.Dispose(); await MessagingHost.DisposeAsync(); messagingRunning = false;
-    }
-    private void StartCommunity()
-    {
-        CommunityHost = new WebApplicationFactory<CommunityProgram>().WithWebHostBuilder(builder =>
+                expectedAccessVersion = aclCurrent!["accessVersion"]!.GetValue<string>(),
+                defaultView = "allow",
+                roleOverrides = Array.Empty<object>(),
+                memberOverrides = Array.Empty<object>()
+            },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+
+        // Seed a real message whose outbox event is temporarily deferred until Community is stopped, then release it during outage:
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-warmup-live" }, room.Owner.Token, 200);
+        Assert.True(ownerMessages.TryTake(out _, TimeSpan.FromSeconds(5)));
+        Assert.True(memberMessages.TryTake(out _, TimeSpan.FromSeconds(5)));
+
+        var deferredMsgId = Guid.CreateVersion7();
+        var deferredEvtId = Guid.CreateVersion7();
+        await fixture.Sql("Messaging", $"""
+            INSERT INTO messaging.messages(id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at)
+            VALUES ('{deferredMsgId}', '{channel}', '{room.Owner.Session.UserId}', '{Guid.NewGuid()}', 99, 1, '3host-blocked-during-outage', clock_timestamp());
+            INSERT INTO messaging.outbox_events(id, event_type, aggregate_type, aggregate_id, aggregate_version, space_id, payload, occurred_at, available_at)
+            VALUES ('{deferredEvtId}', 'Messaging.ChannelMessageChanged', 'ChannelMessage', '{deferredMsgId}', 1, '{channel}',
+                jsonb_build_object('serverId', '{room.Server}', 'channelId', '{channel}', 'messageId', '{deferredMsgId}'),
+                clock_timestamp(), clock_timestamp() + interval '10 minutes');
+            """);
+
+        var outageClock = Stopwatch.StartNew();
+        await fixture.StopCommunity();
+        try
         {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("CommunityHost:Integrated", "true");
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings("community-service", "Community", ["identity-service", "chat-service"])));
-        });
-        CommunityHost.UseKestrel(0); CommunityHost.StartServer();
-        CommunityRpc = Address(CommunityHost.Services, "https");
-        Community = new HttpClient { BaseAddress = new Uri(Address(CommunityHost.Services, "http")) };
-        IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
-        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
-    }
-    public async Task StopCommunity()
-    {
-        Community.Dispose(); await CommunityHost.DisposeAsync();
-        CommunityRpc = "https://127.0.0.1:1/";
-        IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
-        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
-    }
-    public Task StartCommunityAsync() { StartCommunity(); return Task.CompletedTask; }
-    public async Task RestartCommunity()
-    {
-        Community.Dispose(); await CommunityHost.DisposeAsync(); StartCommunity();
-    }
-    public async Task Ready()
-    {
-        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Identity, "/api/v1/health/identity/access");
-        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Messaging);
-        await SCDCWebApplicationFactory.WaitForAccessReadyAsync(Community, "/health/ready");
-    }
-    public async Task<ActorInfo> Actor()
-    {
-        var name = "c_rpc_" + Guid.NewGuid().ToString("N")[..16];
-        var created = await Send(Identity, HttpMethod.Post, "/api/v1/auth/register", new { username = name, displayName = name, email = name + "@example.test", password = "CommunityNetwork!2026" }, null, 201);
-        await Send(Identity, HttpMethod.Post, "/api/v1/auth/verify-email", new { token = created!["developmentVerificationToken"]!.GetValue<string>() }, null, 204);
-        var login = await Send(Identity, HttpMethod.Post, "/api/v1/auth/login", new { login = name, password = "CommunityNetwork!2026" }, null, 200);
-        var token = login!["accessToken"]!.GetValue<string>();
-        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
-        string Claim(string name) => jwt.Claims.Single(claim => claim.Type == name).Value;
-        return new(token, login["refreshToken"]!.GetValue<string>(), new(Guid.Parse(Claim("sub")), Guid.Parse(Claim("sid")), Guid.Parse(Claim("sst")), DateTimeOffset.FromUnixTimeSeconds(long.Parse(Claim("exp")))));
-    }
-    public async Task<RoomInfo> Room()
-    {
-        var actor = await Actor();
-        var result = await Send(Community, HttpMethod.Post, "/api/v1/servers", new { clientOperationId = Guid.NewGuid(), name = "RPC server", visibility = "public" }, actor.Token, 201);
-        return new(actor, Guid.Parse(result!["id"]!.GetValue<string>()), Guid.Parse(result["myMembership"]!["membershipId"]!.GetValue<string>()));
-    }
-    public async Task<Guid> Channel(RoomInfo room)
-    {
-        var result = await Send(Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels", new { clientOperationId = Guid.NewGuid(), name = "channel", kind = "text" }, room.Owner.Token, 201, room.Membership);
-        return Guid.Parse(result!["id"]!.GetValue<string>());
-    }
-    public Task<JsonNode?> Send(HttpClient client, HttpMethod method, string path, object? body, string? token, int expected, Guid? member = null) =>
-        Send(client, method, path, body, token, [expected], member);
-    public async Task<JsonNode?> Send(HttpClient client, HttpMethod method, string path, object? body, string? token, int[] expected, Guid? member = null)
-    {
-        using var request = new HttpRequestMessage(method, path);
-        if (body is not null) request.Content = JsonContent.Create(body);
-        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (member is not null) request.Headers.Add("X-SCDC-Membership-Id", member.Value.ToString("D"));
-        using var response = await client.SendAsync(request);
-        var text = await response.Content.ReadAsStringAsync();
-        var json = text.Length == 0 ? null : JsonNode.Parse(text);
-        Assert.True(expected.Contains((int)response.StatusCode), $"{method} {path}: expected {string.Join(',', expected)}, got {(int)response.StatusCode}, code {json?["code"]}");
-        return json;
-    }
-    public async Task<Guid> Operation(Guid channel) => (Guid)(await Sql("Community", "SELECT operation_id FROM community.channel_provisions WHERE channel_id=@channel", ("channel", channel)))!;
-    public async Task<object?> Sql(string owner, string sql, params (string Name, object Value)[] parameters)
-    {
-        await using var connection = new NpgsqlConnection(databases[owner]); await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
-        return await command.ExecuteScalarAsync();
-    }
-    public async Task Until(Func<Task<bool>> predicate, TimeSpan? timeout = null)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!await predicate()) { Assert.True(clock.Elapsed < (timeout ?? TimeSpan.FromSeconds(20)), "Persisted work did not finish."); await Task.Delay(100); }
-    }
-    private static async Task Execute(string settings, string sql)
-    {
-        await using var connection = new NpgsqlConnection(settings); await connection.OpenAsync();
-        await new NpgsqlCommand(sql, connection) { CommandTimeout = 30 }.ExecuteNonQueryAsync();
-    }
-    private static string Address(IServiceProvider services, string scheme) => services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses
-        .First(value => value.StartsWith(scheme + ":", StringComparison.Ordinal)).Replace("[::]", "127.0.0.1").TrimEnd('/') + "/";
-    private void Certificates()
-    {
-        using var rootKey = RSA.Create(2048);
-        var root = new CertificateRequest("CN=Community network tests", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        root.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        root.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
-        using var ca = root.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
-        File.WriteAllText(Path.Combine(directory, "ca.crt"), ca.ExportCertificatePem());
-        foreach (var peer in new[] { "identity-service", "chat-service", "community-service" })
-        {
-            using var key = RSA.Create(2048);
-            var request = new CertificateRequest("CN=" + peer, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            var san = new SubjectAlternativeNameBuilder(); san.AddDnsName(peer); san.AddIpAddress(IPAddress.Loopback);
-            request.CertificateExtensions.Add(san.Build());
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1"), new("1.3.6.1.5.5.7.3.2") }, true));
-            using var certificate = request.Create(ca, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1), RandomNumberGenerator.GetBytes(16));
-            File.WriteAllText(Path.Combine(directory, peer + ".crt"), certificate.ExportCertificatePem());
-            File.WriteAllText(Path.Combine(directory, peer + ".key"), key.ExportPkcs8PrivateKeyPem());
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(directory, peer + ".key"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            // Release the outbox event while Community authority is down:
+            // OutboxDispatcher MUST NOT deliver to any subscriber while authority cannot be confirmed, AND SubscriptionReconciler MUST close sockets < 5s!
+            await fixture.Sql("Messaging", $"UPDATE messaging.outbox_events SET available_at = occurred_at WHERE id = '{deferredEvtId}';");
+
+            await Task.WhenAll(ownerClosed.Task, memberClosed.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(outageClock.Elapsed < TimeSpan.FromSeconds(5), $"Authority outage fail-closed cutoff took {outageClock.Elapsed.TotalMilliseconds:F0} ms");
+
+            // Zero messages leaked during authority outage, and the outbox event remains unpublished (deferred safely for retry)!
+            Assert.False(ownerMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+            Assert.False(memberMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+            var unpublished = (long)(await fixture.Sql("Messaging", $"SELECT count(*) FROM messaging.outbox_events WHERE id = '{deferredEvtId}' AND published_at IS NULL"))!;
+            Assert.Equal(1L, unpublished);
+
+            // SubscribeChannel on a fresh socket while Community is down fails closed with 503 AUTHORITY_UNAVAILABLE.
+            await using var probeHub = new HubConnectionBuilder()
+                .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+                .Build();
+            await probeHub.StartAsync();
+            var subOutageErr = await Assert.ThrowsAnyAsync<Exception>(() =>
+                probeHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel }));
+            Assert.Contains("AUTHORITY_UNAVAILABLE", subOutageErr.Message);
         }
-    }
-    public async Task DisposeAsync()
-    {
-        Community?.Dispose(); Messaging?.Dispose(); Identity?.Dispose();
-        if (CommunityHost is not null) await CommunityHost.DisposeAsync();
-        if (messagingRunning) await MessagingHost.DisposeAsync();
-        if (IdentityHost is not null) await IdentityHost.DisposeAsync();
-        foreach (var settings in databases.Values) await Execute(admin, "DROP DATABASE IF EXISTS " + new NpgsqlConnectionStringBuilder(settings).Database + " WITH (FORCE)");
-        Directory.Delete(directory, true);
+        finally
+        {
+            await fixture.StartCommunityAsync();
+            await fixture.Ready();
+        }
     }
 }

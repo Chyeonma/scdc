@@ -1,5 +1,6 @@
 # SCDC — Hồ sơ triển khai DM
 
+- [COM-W05 — Thu hồi quyền xem phòng, tranh chấp hàng rào và dừng an toàn khi lỗi liên service — 2026-12-02](com-w05-2026-12-02.md).
 - [COM-W04 — Nhận tin phòng thời gian thực, Outbox và đối chiếu mất kết nối — 2026-12-02](com-w04-2026-12-02.md).
 - [Kiểm tra tích hợp Community/DM vào MVP — 2026-10-13](merge-2026-10-13.md).
 

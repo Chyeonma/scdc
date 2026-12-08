@@ -17,6 +17,7 @@ using SCDC.Api.Tests.Identity;
 using SCDC.Api.Tests.Infrastructure;
 using SCDC.Contracts.Identity;
 using SCDC.Messaging.Api.Realtime;
+using SCDC.Messaging.Application;
 
 namespace SCDC.Api.Tests.Messaging;
 
@@ -493,6 +494,346 @@ public sealed class ChannelRealtimeHubTests(RedisAccessDatabase database) : ICla
 
         Assert.Equal(107, collected.Count);
         Assert.Equal(Enumerable.Range(1, 107), collected.Values.OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task Role_assign_revoke_role_delete_membership_epoch_and_account_unavailability_cut_off_within_five_seconds()
+    {
+        var (serverId, ownerMembershipId, channelId) = await CreateServerAndChannelAsync();
+        var memberMembershipId = await JoinServerAsync(serverId, member);
+
+        // Create `R_Allow` and `R_Deny` custom roles and set channel defaultView = deny, R_Allow = allow, R_Deny = deny.
+        async Task<(Guid Id, string Version)> CreateRoleAsync(string roleName)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/servers/{serverId}/roles")
+            {
+                Content = JsonContent.Create(new { clientOperationId = Guid.NewGuid(), name = roleName, permissions = Array.Empty<string>() })
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            req.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+            var json = await res.Content.ReadFromJsonAsync<JsonElement>();
+            return (json.GetProperty("id").GetGuid(), json.GetProperty("version").GetString()!);
+        }
+
+        async Task SetMemberRolesAsync(Guid targetUserId, Guid targetMembershipId, Guid[] roleIds)
+        {
+            using var getReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/servers/{serverId}/members/{targetUserId}/roles");
+            getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            using var getRes = await client.SendAsync(getReq);
+            getRes.EnsureSuccessStatusCode();
+            var current = await getRes.Content.ReadFromJsonAsync<JsonElement>();
+
+            using var putReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/members/{targetUserId}/roles")
+            {
+                Content = JsonContent.Create(new
+                {
+                    membershipId = targetMembershipId,
+                    expectedVersion = current.GetProperty("version").GetString(),
+                    roleIds
+                })
+            };
+            putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            putReq.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var putRes = await client.SendAsync(putReq);
+            Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+        }
+
+        var (allowRoleId, _) = await CreateRoleAsync("R_Allow");
+        var (denyRoleId, denyRoleVer) = await CreateRoleAsync("R_Deny");
+
+        using (var aclReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+        {
+            Content = JsonContent.Create(new
+            {
+                expectedAccessVersion = "1",
+                defaultView = "deny",
+                roleOverrides = new[]
+                {
+                    new { roleId = allowRoleId, effect = "allow" },
+                    new { roleId = denyRoleId, effect = "deny" }
+                },
+                memberOverrides = Array.Empty<object>()
+            })
+        })
+        {
+            aclReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            aclReq.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var aclRes = await client.SendAsync(aclReq);
+            Assert.Equal(HttpStatusCode.OK, aclRes.StatusCode);
+        }
+
+        // Grant `R_Allow` to member: member sends msgOp1, fetches cursors (`before` + `resumeCursor`), and subscribes!
+        await SetMemberRolesAsync(member.UserId, memberMembershipId, [allowRoleId]);
+        await SendChannelMessageAsync(serverId, channelId, owner, "Tin #1 trước thu hồi");
+        var priorClientMessageId = Guid.NewGuid();
+        await SendChannelMessageAsync(serverId, channelId, member, "Tin #2 của thành viên", priorClientMessageId);
+        while (await Dispatcher.DispatchOnceAsync(conversationId: channelId)) { }
+
+        using var histReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/servers/{serverId}/channels/{channelId}/messages?limit=1");
+        histReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+        using var histRes = await client.SendAsync(histReq);
+        Assert.Equal(HttpStatusCode.OK, histRes.StatusCode);
+        var histPage = await histRes.Content.ReadFromJsonAsync<JsonElement>();
+        var savedBeforeCursor = histPage.GetProperty("nextCursor").GetString()!;
+        var savedResumeCursor = histPage.GetProperty("resumeCursor").GetString()!;
+
+        await using var ownerWs = await ChannelSocketClient.Connect(app.Server, owner.Token);
+        await using var memberWs = await ChannelSocketClient.Connect(app.Server, member.Token);
+        await ownerWs.SubscribeChannel(serverId, channelId);
+        await memberWs.SubscribeChannel(serverId, channelId);
+
+        // 1) UC-COM-21 (Deny-wins role assignment: [R_Allow, R_Deny]) -> < 5s live cutoff + HTTP/Cursor/Send/Replay all 404!
+        var sw = Stopwatch.StartNew();
+        await SetMemberRolesAsync(member.UserId, memberMembershipId, [allowRoleId, denyRoleId]);
+        var rev1 = await memberWs.ReadChannelRevoked();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"UC-COM-21 cutoff took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", rev1.GetProperty("reason").GetString());
+        Assert.Equal(memberMembershipId, rev1.GetProperty("membershipId").GetGuid());
+
+        foreach (var path in new[]
+        {
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages",
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?before={Uri.EscapeDataString(savedBeforeCursor)}",
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?after={Uri.EscapeDataString(savedResumeCursor)}"
+        })
+        {
+            using var g = new HttpRequestMessage(HttpMethod.Get, path);
+            g.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var r = await client.SendAsync(g);
+            Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        }
+
+        // Both a brand-new POST and a replay of priorClientMessageId fail closed with 404 after permission loss!
+        foreach (var (opId, body) in new[] { (Guid.NewGuid(), "Tin mới bị chặn"), (priorClientMessageId, "Tin #2 của thành viên") })
+        {
+            using var p = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/servers/{serverId}/channels/{channelId}/messages")
+            {
+                Content = JsonContent.Create(new { clientMessageId = opId, content = body })
+            };
+            p.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var r = await client.SendAsync(p);
+            Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        }
+
+        // 2) UC-COM-20: Deleting `R_Deny` re-opens access (`R_Allow` remains); then deleting `R_Allow` cuts off live socket < 5s!
+        using (var delDeny = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/roles/{denyRoleId}?expectedVersion={Uri.EscapeDataString(denyRoleVer)}"))
+        {
+            delDeny.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            delDeny.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var delDenyRes = await client.SendAsync(delDeny);
+            Assert.True(delDenyRes.IsSuccessStatusCode);
+        }
+
+        await memberWs.SubscribeChannel(serverId, channelId);
+
+        using var rolesGet = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/servers/{serverId}/roles?limit=50");
+        rolesGet.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+        using var rolesRes = await client.SendAsync(rolesGet);
+        var rolesJson = await rolesRes.Content.ReadFromJsonAsync<JsonElement>();
+        var allowRoleVer = rolesJson.GetProperty("items").EnumerateArray()
+            .Single(r => r.GetProperty("id").GetGuid() == allowRoleId).GetProperty("version").GetString()!;
+
+        sw.Restart();
+        using (var delAllow = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/servers/{serverId}/roles/{allowRoleId}?expectedVersion={Uri.EscapeDataString(allowRoleVer)}"))
+        {
+            delAllow.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            delAllow.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var delAllowRes = await client.SendAsync(delAllow);
+            Assert.True(delAllowRes.IsSuccessStatusCode);
+        }
+
+        var rev2 = await memberWs.ReadChannelRevoked();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"UC-COM-20 role delete cutoff took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", rev2.GetProperty("reason").GetString());
+
+        // 3) Re-open channel (`defaultView = allow`), subscribe under `memberMembershipId`, then rotate membership epoch (leave & rejoin):
+        // old subscription receives `membership_left` (< 5s), old resumeCursor returns 409 ACCESS_CHANGED, new epoch works!
+        using (var getAcl = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/servers/{serverId}/channels/{channelId}/access"))
+        {
+            getAcl.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            using var getAclRes = await client.SendAsync(getAcl);
+            var curAcl = await getAclRes.Content.ReadFromJsonAsync<JsonElement>();
+            using var openAcl = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+            {
+                Content = JsonContent.Create(new
+                {
+                    expectedAccessVersion = curAcl.GetProperty("accessVersion").GetString(),
+                    defaultView = "allow",
+                    roleOverrides = Array.Empty<object>(),
+                    memberOverrides = Array.Empty<object>()
+                })
+            };
+            openAcl.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            openAcl.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var openAclRes = await client.SendAsync(openAcl);
+            Assert.Equal(HttpStatusCode.OK, openAclRes.StatusCode);
+        }
+
+        await memberWs.SubscribeChannel(serverId, channelId);
+        var newMembershipId = Guid.CreateVersion7();
+        sw.Restart();
+        await database.Sql($"""
+            UPDATE community.server_members
+            SET membership_id = '{newMembershipId}', version = version + 1
+            WHERE server_id = '{serverId}' AND user_id = '{member.UserId}';
+
+            INSERT INTO community.access_scopes(authority, scope_kind, user_id, session_id, server_id, channel_id, membership_id, permission_code, current_epoch)
+            VALUES
+                (2, 3, '{member.UserId}', '00000000-0000-0000-0000-000000000000', '{serverId}', '00000000-0000-0000-0000-000000000000', '{newMembershipId}', '', 1),
+                (2, 4, '{member.UserId}', '00000000-0000-0000-0000-000000000000', '{serverId}', '{channelId}', '{newMembershipId}', '', 1)
+            ON CONFLICT DO NOTHING;
+            """);
+
+        var revEpoch = await memberWs.ReadChannelRevoked();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Membership epoch cutoff took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("membership_left", revEpoch.GetProperty("reason").GetString());
+        Assert.Equal(memberMembershipId, revEpoch.GetProperty("membershipId").GetGuid());
+
+        // Cursor from old membershipId epoch is rejected with 409 ACCESS_CHANGED!
+        using (var staleCurReq = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/v1/servers/{serverId}/channels/{channelId}/messages?after={Uri.EscapeDataString(savedResumeCursor)}"))
+        {
+            staleCurReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var staleCurRes = await client.SendAsync(staleCurReq);
+            Assert.Equal(HttpStatusCode.Conflict, staleCurRes.StatusCode);
+            var staleProb = await staleCurRes.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("ACCESS_CHANGED", staleProb.GetProperty("errorCode").GetString());
+        }
+
+        // Re-subscribing under newMembershipId succeeds, then clearing verified primary email cuts off with `account_unavailable` & closes WS < 5s!
+        await memberWs.SubscribeChannel(serverId, channelId);
+        sw.Restart();
+        await database.Sql("UPDATE identity.user_emails SET verified_at = NULL WHERE user_id = @id", member.UserId);
+        var revAcc = await memberWs.ReadChannelRevoked();
+        await memberWs.Closed.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Account unavailable cutoff took {sw.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("account_unavailable", revAcc.GetProperty("reason").GetString());
+        Assert.Equal(newMembershipId, revAcc.GetProperty("membershipId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Concurrent_fence_contention_blocks_pre_revocation_permits_and_concurrent_writes_after_revocation()
+    {
+        var (serverId, ownerMembershipId, channelId) = await CreateServerAndChannelAsync();
+        var memberMembershipId = await JoinServerAsync(serverId, member);
+
+        // Part A: Deterministic contention — acquire valid pre-revocation permit for `member`, commit ACL fence,
+        // then prove local `messaging.access_fences` immediately rejects `BeginChannelAsync` with `ACCESS_CHANGED`!
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var authority = scope.ServiceProvider.GetRequiredService<IMessagingChannelAuthority>();
+            var data = scope.ServiceProvider.GetRequiredService<IChannelRealtimeData>();
+
+            var (preIdentityPermit, preCommunityPermit) = await authority.AcquireAsync(
+                member.Session,
+                IdentityPurpose.ChannelSend,
+                serverId,
+                channelId,
+                CancellationToken.None,
+                memberMembershipId);
+
+            // Owner commits ACL deny while member holds preCommunityPermit in flight!
+            using var aclReq = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+            {
+                Content = JsonContent.Create(new
+                {
+                    expectedAccessVersion = "1",
+                    defaultView = "deny",
+                    roleOverrides = Array.Empty<object>(),
+                    memberOverrides = Array.Empty<object>()
+                })
+            };
+            aclReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            aclReq.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var aclRes = await client.SendAsync(aclReq);
+            Assert.Equal(HttpStatusCode.OK, aclRes.StatusCode);
+
+            var fencedEx = await Assert.ThrowsAsync<MessagingAccessFailure>(async () =>
+            {
+                await using var tx = await data.BeginChannelAsync(preIdentityPermit, preCommunityPermit, CancellationToken.None);
+            });
+            Assert.Equal("ACCESS_CHANGED", fencedEx.Error.Code);
+
+            // Re-acquiring after fence fails closed with RESOURCE_NOT_FOUND!
+            var deniedEx = await Assert.ThrowsAsync<MessagingAccessFailure>(() =>
+                authority.AcquireAsync(member.Session, IdentityPurpose.ChannelSend, serverId, channelId, CancellationToken.None, memberMembershipId));
+            Assert.Equal("RESOURCE_NOT_FOUND", deniedEx.Error.Code);
+        }
+
+        // Part B: Multi-worker contention race — re-open channel, subscribe memberWs, race concurrent POSTs + Outbox dispatch against ACL revoke!
+        using (var reOpen = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+        {
+            Content = JsonContent.Create(new
+            {
+                expectedAccessVersion = "2",
+                defaultView = "allow",
+                roleOverrides = Array.Empty<object>(),
+                memberOverrides = Array.Empty<object>()
+            })
+        })
+        {
+            reOpen.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            reOpen.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var reOpenRes = await client.SendAsync(reOpen);
+            Assert.Equal(HttpStatusCode.OK, reOpenRes.StatusCode);
+        }
+
+        await using var memberWs = await ChannelSocketClient.Connect(app.Server, member.Token);
+        await memberWs.SubscribeChannel(serverId, channelId);
+
+        var revokeCommitted = 0;
+        var postRevokeAcceptedCount = 0;
+
+        var writerTasks = Enumerable.Range(1, 10).Select(async idx =>
+        {
+            await Task.Delay(idx * 5);
+            var startedAfterRevoke = Volatile.Read(ref revokeCommitted) == 1;
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/servers/{serverId}/channels/{channelId}/messages")
+            {
+                Content = JsonContent.Create(new { clientMessageId = Guid.NewGuid(), content = $"Contention #{idx}" })
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", member.Token);
+            using var res = await client.SendAsync(req);
+            if (startedAfterRevoke && res.IsSuccessStatusCode)
+                Interlocked.Increment(ref postRevokeAcceptedCount);
+            Assert.Contains(res.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.Conflict, HttpStatusCode.ServiceUnavailable });
+        });
+
+        var revokeTask = Task.Run(async () =>
+        {
+            await Task.Delay(20);
+            using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/servers/{serverId}/channels/{channelId}/access")
+            {
+                Content = JsonContent.Create(new
+                {
+                    expectedAccessVersion = "3",
+                    defaultView = "deny",
+                    roleOverrides = Array.Empty<object>(),
+                    memberOverrides = Array.Empty<object>()
+                })
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            req.Headers.Add("X-SCDC-Membership-Id", ownerMembershipId.ToString("D"));
+            using var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Interlocked.Exchange(ref revokeCommitted, 1);
+        });
+
+        await Task.WhenAll(writerTasks.Append(revokeTask));
+        Assert.Equal(0, postRevokeAcceptedCount);
+
+        // Drain any outbox events created before revocation: memberWs MUST receive ChannelAccessRevoked and ZERO post-revocation messages!
+        await SendChannelMessageAsync(serverId, channelId, owner, "Owner secret after race");
+        while (await Dispatcher.DispatchOnceAsync(conversationId: channelId)) { }
+
+        var raceRevoked = await memberWs.ReadChannelRevoked();
+        Assert.Equal("permission_changed", raceRevoked.GetProperty("reason").GetString());
+        while (memberWs.ChannelMessages.TryDequeue(out var delivered))
+        {
+            Assert.NotEqual("Owner secret after race", delivered.GetProperty("message").GetProperty("content").GetString());
+        }
     }
 
 

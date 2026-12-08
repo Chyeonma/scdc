@@ -131,19 +131,43 @@ export function ChannelChat({
           historyGeneration.current++;
           historyRequest.current?.abort();
           purgeChannel(problem.channelId, 'Phòng không còn khả dụng hoặc bạn đã mất quyền xem phòng này.');
+        } else if (problem.status === 403 || problem.errorCode === 'ACCOUNT_ACCESS_DENIED') {
+          historyGeneration.current++;
+          historyRequest.current?.abort();
+          purgeChannel(problem.channelId, 'Tài khoản cần xác minh email chính trước khi đọc hoặc gửi tin nhắn phòng.');
         }
       },
       onRevoked: (event) => {
         if (!active.current) return;
         historyGeneration.current++;
         historyRequest.current?.abort();
+        if (event.reason === 'session_revoked') {
+          requests.current.forEach((req) => req.abort());
+          spacesRef.current = {};
+          sessionStore.clear();
+          return;
+        }
         const target = event.channelId || channelId;
-        purgeChannel(target, 'Quyền xem phòng đã bị thu hồi hoặc phòng không còn khả dụng.');
+        const message = event.reason === 'account_unavailable'
+          ? 'Tài khoản không còn đủ điều kiện truy cập hoặc email chính chưa xác minh.'
+          : 'Quyền xem phòng đã bị thu hồi hoặc phòng không còn khả dụng.';
+        purgeChannel(target, message);
       },
-      onSessionRevoked: () => {
+      onSessionRevoked: (event) => {
         historyGeneration.current++;
         historyRequest.current?.abort();
         requests.current.forEach((req) => req.abort());
+        if (event?.scope === 'user' || event?.reason === 'account_unavailable') {
+          spacesRef.current = {
+            [channelId]: {
+              ...emptyChannelSpaceState(),
+              unavailable: true,
+              unavailableMessage: 'Tài khoản không còn đủ điều kiện truy cập hoặc email chính chưa xác minh.',
+            },
+          };
+          if (active.current) setVersion((v) => v + 1);
+          return;
+        }
         spacesRef.current = {};
         sessionStore.clear();
       },

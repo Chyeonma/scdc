@@ -224,6 +224,7 @@ test('real ACL revocation purges cached messages, clears draft and hides compose
   const composer = chat.getByLabel('Nội dung tin nhắn phòng', { exact: true });
   await composer.fill('Tin không được phép gửi sau khi mất quyền');
 
+  const aclStart = Date.now();
   const aclRes = await request.put(`/api/v1/servers/${server.id}/channels/${channel.id}/access`, {
     headers: authHeaders(owner, server),
     data: { expectedAccessVersion: '1', defaultView: 'deny', roleOverrides: [], memberOverrides: [] },
@@ -231,7 +232,10 @@ test('real ACL revocation purges cached messages, clears draft and hides compose
   expect(aclRes.status()).toBe(200);
 
   // Live ChannelAccessRevoked push automatically wipes cached rows & draft and hides composer within 5s (DEC-083)!
-  await expect(chat.getByText('Tin nội bộ trước khi khóa quyền', { exact: true })).toHaveCount(0);
+  await expect(chat.getByText('Tin nội bộ trước khi khóa quyền', { exact: true })).toHaveCount(0, { timeout: 5_000 });
+  const aclCutoffMs = Date.now() - aclStart;
+  console.log(`[COM-W05] E2E UC-COM-22 ACL deny live cutoff: ${aclCutoffMs} ms`);
+  expect(aclCutoffMs).toBeLessThan(5_000);
   await expect(chat.getByLabel('Nội dung tin nhắn phòng', { exact: true })).toHaveCount(0);
   await expect(chat.getByText(/không còn khả dụng|bị thu hồi|không còn quyền xem/)).toBeVisible();
 
@@ -406,4 +410,126 @@ test('full-screen Discord-style workspace locks outer page scroll, builds catego
   // Mobile 390x844 check: zero horizontal overflow
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('member role revocation (UC-COM-21) and role deletion (UC-COM-20) cut off live channel view within 5 seconds, purge cached messages & draft, and block reload', async ({ browser, request }) => {
+  const { owner, member, server, channel } = await setupServerAndChannel(request, 'phong-vai-tro-vip');
+
+  // Create custom role `Thành viên VIP` and configure channel defaultView = deny with `Thành viên VIP` = allow
+  const createRoleRes = await request.post(`/api/v1/servers/${server.id}/roles`, {
+    headers: authHeaders(owner, server),
+    data: { clientOperationId: randomUUID(), name: 'Thành viên VIP', permissions: [] },
+  });
+  expect(createRoleRes.status()).toBe(201);
+  const vipRole = await createRoleRes.json();
+
+  const aclRes = await request.put(`/api/v1/servers/${server.id}/channels/${channel.id}/access`, {
+    headers: authHeaders(owner, server),
+    data: {
+      expectedAccessVersion: '1',
+      defaultView: 'deny',
+      roleOverrides: [{ roleId: vipRole.id, effect: 'allow' }],
+      memberOverrides: [],
+    },
+  });
+  expect(aclRes.status()).toBe(200);
+
+  // Assign `Thành viên VIP` to member
+  const memberRolesGet1 = await (await request.get(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+    headers: authHeaders(owner),
+  })).json();
+  const assignRes = await request.put(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+    headers: authHeaders(owner, server),
+    data: {
+      membershipId: memberRolesGet1.membershipId,
+      expectedVersion: memberRolesGet1.version,
+      roleIds: [vipRole.id],
+    },
+  });
+  expect(assignRes.status()).toBe(200);
+
+  // Seed confidential message in #phong-vai-tro-vip
+  const seedRes = await request.post(`/api/v1/servers/${server.id}/channels/${channel.id}/messages`, {
+    headers: authHeaders(owner),
+    data: { clientMessageId: randomUUID(), content: 'Tài liệu mật chỉ dành cho vai trò VIP' },
+  });
+  expect(seedRes.status()).toBe(200);
+
+  const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const memberPage = await memberCtx.newPage();
+  try {
+    await loginAndOpenChannel(memberPage, member, server.id, channel.name);
+    const memberChat = memberPage.locator('.community-channel-chat');
+    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toBeVisible();
+
+    // Member starts typing an unsent draft
+    await memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Bản nháp nhạy cảm đang soạn dở');
+
+    // Case 1 (UC-COM-21): Revoke `Thành viên VIP` from member -> measure < 5,000 ms live cutoff!
+    const memberRolesGet2 = await (await request.get(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+      headers: authHeaders(owner),
+    })).json();
+    const revokeStart = Date.now();
+    const revokeRoleRes = await request.put(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+      headers: authHeaders(owner, server),
+      data: {
+        membershipId: memberRolesGet2.membershipId,
+        expectedVersion: memberRolesGet2.version,
+        roleIds: [],
+      },
+    });
+    expect(revokeRoleRes.status()).toBe(200);
+
+    await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toHaveCount(0, { timeout: 5_000 });
+    const roleRevokeCutoffMs = Date.now() - revokeStart;
+    console.log(`[COM-W05] E2E UC-COM-21 role revoke live cutoff: ${roleRevokeCutoffMs} ms`);
+    expect(roleRevokeCutoffMs).toBeLessThan(5_000);
+    await expect(memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true })).toHaveCount(0);
+    await expect(memberChat.getByText(/không còn khả dụng|bị thu hồi|không còn quyền xem/)).toBeVisible();
+
+    // Re-grant `Thành viên VIP`, reload member browser so member re-enters #phong-vai-tro-vip cleanly, then test Case 2 (UC-COM-20: Delete Role!)
+    const memberRolesGet3 = await (await request.get(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+      headers: authHeaders(owner),
+    })).json();
+    const regrantRes = await request.put(`/api/v1/servers/${server.id}/members/${member.session.user.id}/roles`, {
+      headers: authHeaders(owner, server),
+      data: {
+        membershipId: memberRolesGet3.membershipId,
+        expectedVersion: memberRolesGet3.version,
+        roleIds: [vipRole.id],
+      },
+    });
+    expect(regrantRes.status()).toBe(200);
+
+    await memberPage.reload();
+    await memberPage.getByRole('button', { name: `Mở phòng ${channel.name}`, exact: true }).click();
+    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toBeVisible();
+    await memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Nháp lần 2 trước khi xóa vai trò');
+
+    // Case 2 (UC-COM-20): Delete `Thành viên VIP` role completely -> measure < 5,000 ms live cutoff!
+    const rolesList = await (await request.get(`/api/v1/servers/${server.id}/roles?limit=50`, {
+      headers: authHeaders(owner),
+    })).json();
+    const currentVipRole = rolesList.items.find((r) => r.id === vipRole.id);
+    const deleteStart = Date.now();
+    const deleteRoleRes = await request.delete(
+      `/api/v1/servers/${server.id}/roles/${vipRole.id}?expectedVersion=${encodeURIComponent(currentVipRole.version)}`,
+      { headers: authHeaders(owner, server) },
+    );
+    expect([200, 204]).toContain(deleteRoleRes.status());
+
+    await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toHaveCount(0, { timeout: 5_000 });
+    const roleDeleteCutoffMs = Date.now() - deleteStart;
+    console.log(`[COM-W05] E2E UC-COM-20 role delete live cutoff: ${roleDeleteCutoffMs} ms`);
+    expect(roleDeleteCutoffMs).toBeLessThan(5_000);
+    await expect(memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true })).toHaveCount(0);
+
+    // Reloading member's browser confirms #phong-vai-tro-vip is completely hidden from sidebar
+    await memberPage.reload();
+    await expect(memberPage.getByText('Chưa có phòng bạn được phép xem.', { exact: true })).toBeVisible();
+  } finally {
+    await memberCtx.close();
+  }
 });

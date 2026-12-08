@@ -44,9 +44,9 @@ internal sealed class SubscriptionReconciler(IServiceScopeFactory scopes, Conver
                 var access = await check.ServiceProvider.GetRequiredService<ConversationAccess>().AuthorizeAsync(entry.Actor, space, deadline.Token).WaitAsync(deadline.Token);
                 if (access.IsSuccess) continue;
                 if (access.Error.Code == "AUTHORITY_UNAVAILABLE") throw new InvalidOperationException();
-                if (access.Error.Code == "Common.Unauthorized")
+                if (access.Error.Code is "Common.Unauthorized" or "ACCOUNT_ACCESS_DENIED")
                 {
-                    await RevokeConnectionAsync(entry, "session_revoked", deadline.Token);
+                    await RevokeConnectionAsync(entry, access.Error.Code == "ACCOUNT_ACCESS_DENIED" ? "account_unavailable" : "session_revoked", deadline.Token);
                     return;
                 }
                 entry.Spaces.Remove(space);
@@ -66,16 +66,17 @@ internal sealed class SubscriptionReconciler(IServiceScopeFactory scopes, Conver
                 if (access.Error.Code == "AUTHORITY_UNAVAILABLE") throw new InvalidOperationException();
                 if (access.Error.Code == "ACCESS_PENDING")
                 {
-                    // Allow up to 2 ticks (~2s) for an active FENCING operation to commit before failing closed within the 5s DEC-083 budget.
-                    if (sub.PendingTicks >= 2) throw new InvalidOperationException();
+                    // Allow 1 grace tick (~1s) for an active FENCING operation to commit before failing closed well inside the 5s DEC-083 budget.
+                    if (sub.PendingTicks >= 1) throw new InvalidOperationException();
                     entry.Channels[sub.ChannelId] = sub with { PendingTicks = sub.PendingTicks + 1 };
                     continue;
                 }
-                if (access.Error.Code == "Common.Unauthorized")
+                if (access.Error.Code is "Common.Unauthorized" or "ACCOUNT_ACCESS_DENIED")
                 {
-                    await RevokeConnectionAsync(entry, "session_revoked", deadline.Token);
+                    await RevokeConnectionAsync(entry, access.Error.Code == "ACCOUNT_ACCESS_DENIED" ? "account_unavailable" : "session_revoked", deadline.Token);
                     return;
                 }
+                var revokeReason = access.Error.Code == "ACCESS_CHANGED" ? "membership_left" : "permission_changed";
                 entry.Channels.Remove(sub.ChannelId);
                 await hub.Clients.Client(entry.Id).SendAsync("ChannelAccessRevoked", new
                 {
@@ -83,7 +84,7 @@ internal sealed class SubscriptionReconciler(IServiceScopeFactory scopes, Conver
                     serverId = sub.ServerId,
                     channelId = (Guid?)sub.ChannelId,
                     membershipId = sub.MembershipId,
-                    reason = "permission_changed"
+                    reason = revokeReason
                 }, deadline.Token);
             }
         }

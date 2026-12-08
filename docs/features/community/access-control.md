@@ -13,7 +13,7 @@ Phần Permissions của Community sở hữu vai trò, gán vai trò, thuật t
 | Vai trò và gán vai trò (một phần UC-COM-20, 21) | Đã có backend, giao diện, guard quản lý; đã kiểm thử | [Vai trò](../../records/verification/community/roles.md) |
 | Quyền xem qua HTTP và ACL (một phần UC-COM-17, 22) | Đã kiểm thử danh sách, chi tiết, thông tin phòng, ACL, epoch, CAS | [Phòng chữ và ACL](../../records/verification/community/channels-access.md) |
 | Guard cho phòng | Đã kiểm thử: giữ khóa tới khi bên gọi commit, tranh chấp với đổi vai trò và ACL. Chưa có ghi tin hay đăng ký realtime nào dùng. DM có guard riêng | [Phòng chữ và ACL](../../records/verification/community/channels-access.md) |
-| Ngắt chat trong 5 giây khi mất quyền (UC-COM-25) | Chưa có | [Tin phòng](../messaging/channel-messaging.md) |
+| Ngắt chat trong 5 giây khi mất quyền (UC-COM-25, DEC-083) | Đã triển khai và kiểm chứng đầy đủ nhánh vai trò (UC-COM-20, 21), ACL (UC-COM-22), epoch, phiên, email và mất kết nối liên service (`COM-W05`) | [Tin phòng](../messaging/channel-messaging.md), [Hồ sơ COM-W05](../../records/verification/messaging/com-w05-2026-12-02.md) |
 
 Guard HTTP và outbox chưa chứng minh được thời hạn thu hồi realtime. Media cần bằng chứng riêng.
 
