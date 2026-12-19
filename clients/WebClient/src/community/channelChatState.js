@@ -26,7 +26,6 @@ export function emptyChannelSpaceState() {
     historyError: null,
     failedOlder: false,
     validationError: null,
-    actionMenu: null,
     edit: null,
     deleting: null,
     mutationBusy: null,

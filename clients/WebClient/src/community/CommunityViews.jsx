@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getServer, getOwnMembership, joinServer } from './api.js';
 import { permissionLabels } from './permissionConfig.js';
 import { initials } from '../components/ServerRail.jsx';
@@ -97,6 +97,7 @@ export function CommunityDetail({
   onManage,
   onOpenProfile,
   onOpenUserSettings,
+  notify,
   backLabel = '← Cộng đồng của tôi',
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -155,10 +156,35 @@ export function CommunityDetail({
   const isActiveMember = Boolean(server && membership?.status === 'active');
   const canJoin = !loading && !error && server?.visibility === 'public' && server.joinMode === 'immediate' && membership?.status !== 'active';
 
-  function reload() {
+  const reload = useCallback(() => {
     setState({ loading: true });
     setAttempt((value) => value + 1);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!error || [401, 403, 404].includes(error.status)) return undefined;
+    const controller = new AbortController();
+    const timer = window.setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const nextServer = await getServer(actorId, serverId, controller.signal);
+        let nextMembership = nextServer.myMembership;
+        if (!nextMembership) {
+          try { nextMembership = await getOwnMembership(actorId, serverId, controller.signal); }
+          catch (err) { if (err.status !== 404) throw err; }
+        }
+        if (!controller.signal.aborted) {
+          setState({ server: nextServer, membership: nextMembership, loading: false });
+        }
+      } catch {
+        // Keep current error notice visible until background poll succeeds.
+      }
+    }, 3500);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [actorId, serverId, error]);
 
   async function participate() {
     if (!canJoin || join.busy || join.uncertain || (mutation.current && !mutation.current.signal.aborted)) return;
@@ -198,6 +224,7 @@ export function CommunityDetail({
         backLabel={backLabel}
         onOpenProfile={onOpenProfile}
         onOpenUserSettings={onOpenUserSettings}
+        notify={notify}
       />
     );
   }

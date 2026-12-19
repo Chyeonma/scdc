@@ -72,6 +72,7 @@ export function createChannelRealtime({
   let closed = false;
   let transition = Promise.resolve();
   let retryTimer;
+  let lastTypingAt = 0;
 
   const current = (target) => !closed && isCurrent() && selected === target;
 
@@ -81,7 +82,7 @@ export function createChannelRealtime({
       if (target && current(target)) {
         void select(
           { serverId: target.serverId, channelId: target.channelId, membershipId: target.membershipId },
-          { onMessage: target.onMessage, loadHistory: target.loadHistory },
+          target,
         );
       }
     }, 1000);
@@ -115,6 +116,13 @@ export function createChannelRealtime({
         void hub.stop();
       }
     }
+  });
+
+  hub.on('ChannelTyping', event => {
+    const target = selected;
+    if (!target || !current(target) || subscribed?.channelId !== target.channelId) return;
+    if (event?.serverId === target.serverId && event.channelId === target.channelId
+      && typeof event.userId === 'string' && event.userId) target.onTyping?.(event);
   });
 
   hub.on('ChannelAccessRevoked', (event) => {
@@ -170,7 +178,7 @@ export function createChannelRealtime({
     clearTimeout(retryTimer);
     void select(
       { serverId: selected.serverId, channelId: selected.channelId, membershipId: selected.membershipId },
-      { onMessage: selected.onMessage, loadHistory: selected.loadHistory },
+      selected,
     );
   };
 
@@ -193,12 +201,13 @@ export function createChannelRealtime({
     if (selected && !closed && isCurrent()) {
       void select(
         { serverId: selected.serverId, channelId: selected.channelId, membershipId: selected.membershipId },
-        { onMessage: selected.onMessage, loadHistory: selected.loadHistory },
+        selected,
       );
     }
   });
 
-  function select(scope, { onMessage, loadHistory } = {}) {
+  function select(scope, { onMessage, loadHistory, onTyping } = {}) {
+    if (scope?.channelId !== selected?.channelId) lastTypingAt = 0;
     const target = scope?.serverId && scope?.channelId
       ? {
         serverId: scope.serverId,
@@ -206,6 +215,7 @@ export function createChannelRealtime({
         membershipId: scope.membershipId || null,
         onMessage,
         loadHistory,
+        onTyping,
         ready: false,
         buffer: new Map(),
       }
@@ -258,13 +268,13 @@ export function createChannelRealtime({
             errorCode: problem?.errorCode || 'REALTIME_UNAVAILABLE',
           });
           // REST remains available when transport is offline, but never load history after an explicit denial.
-          const isDisconnected = hub.state === HubConnectionState.Disconnected || hub.state === 'Disconnected';
-          if (!problem && isDisconnected && error?.message !== 'Channel subscription rejected'
-            && await target.loadHistory() && current(target)) {
-            flush();
-          }
-          if ((!problem || problem.status === 503) && error?.message !== 'Channel subscription rejected' && current(target)) {
-            schedule(target);
+          if ((!problem || problem.status === 503) && error?.message !== 'Channel subscription rejected') {
+            if (await target.loadHistory() && current(target)) {
+              flush();
+            }
+            if (current(target)) {
+              schedule(target);
+            }
           }
         }
       }
@@ -275,6 +285,15 @@ export function createChannelRealtime({
   return {
     select,
     flush,
+    reportTyping(serverId, channelId) {
+      const target = selected;
+      const now = Date.now();
+      if (!target || !current(target) || subscribed?.serverId !== serverId || subscribed.channelId !== channelId
+        || target.serverId !== serverId || target.channelId !== channelId
+        || hub.state !== HubConnectionState.Connected || now - lastTypingAt < 2200) return;
+      lastTypingAt = now;
+      void hub.invoke('ReportChannelTyping', { serverId, channelId }).catch(() => {});
+    },
     stop() {
       closed = true;
       clearTimeout(retryTimer);

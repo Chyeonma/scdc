@@ -118,7 +118,11 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         finally { entry.Gate.Release(); }
     }
 
-    public async Task ReportGroupTyping(JsonElement payload)
+    public Task ReportGroupTyping(JsonElement payload) => ReportConversationTyping(payload, ConversationKind.Group);
+
+    public Task ReportDirectTyping(JsonElement payload) => ReportConversationTyping(payload, ConversationKind.Direct);
+
+    private async Task ReportConversationTyping(JsonElement payload, ConversationKind kind)
     {
         var space = Parse(payload);
         var entry = Entry();
@@ -126,17 +130,41 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         await entry.Gate.WaitAsync(token);
         try
         {
-            if (entry.Closed || !entry.HasSpace(space)) return;
-            var now = clock.GetUtcNow();
-            if (now - entry.LastGroupTypingAt < TimeSpan.FromSeconds(2)) return;
-            entry.LastGroupTypingAt = now;
+            if (entry.Closed || !entry.HasSpace(space) || !AcceptTyping(entry)) return;
             await CheckSession(entry.Actor);
             await using var scope = scopes.CreateAsyncScope();
             if (!(await scope.ServiceProvider.GetRequiredService<ConversationAccess>()
-                .AuthorizeAsync(entry.Actor, space, token, ConversationKind.Group)).IsSuccess) return;
+                .AuthorizeAsync(entry.Actor, space, token, kind)).IsSuccess) return;
         }
         finally { entry.Gate.Release(); }
-        await groupEvents.TypingAsync(space, entry.Actor.UserId, token);
+        await groupEvents.TypingAsync(space, entry.Actor.UserId, kind, token);
+    }
+
+    public async Task ReportChannelTyping(JsonElement payload)
+    {
+        var (serverId, channelId) = ParseChannel(payload);
+        var entry = Entry();
+        var token = Context.ConnectionAborted;
+        await entry.Gate.WaitAsync(token);
+        try
+        {
+            if (entry.Closed || !entry.Channels.TryGetValue(channelId, out var sub)
+                || sub.ServerId != serverId || !AcceptTyping(entry)) return;
+            await CheckSession(entry.Actor);
+            await using var scope = scopes.CreateAsyncScope();
+            if (!await scope.ServiceProvider.GetRequiredService<ChannelRealtimeAccess>()
+                .WithTypingAccessAsync(entry.Actor, serverId, channelId, sub.MembershipId, null, token)) return;
+        }
+        finally { entry.Gate.Release(); }
+        await groupEvents.ChannelTypingAsync(serverId, channelId, entry.Actor.UserId, token);
+    }
+
+    private bool AcceptTyping(ConversationRegistry.Connection entry)
+    {
+        var now = clock.GetUtcNow();
+        if (now - entry.LastTypingAt < TimeSpan.FromSeconds(2)) return false;
+        entry.LastTypingAt = now;
+        return true;
     }
     private ConversationRegistry.Connection Entry() => registry.Find(Context.ConnectionId) ?? throw Problem(401, "Common.Unauthorized");
     private async Task CheckSession(AuthenticatedSession actor)

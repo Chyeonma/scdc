@@ -2,6 +2,9 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { getAccessToken, sessionStore } from '../api.js';
 import { validateDmText } from '../dmTextPolicy.js';
 import { initials } from '../components/ServerRail.jsx';
+import { MessageActions, MessageReactions } from '../components/MessageActions.jsx';
+import { TypingIndicator, useTypingUsers } from '../components/TypingIndicator.jsx';
+import { useMessageReactions } from '../useMessageReactions.js';
 import {
   deleteChannelMessage,
   editChannelMessage,
@@ -53,20 +56,27 @@ export function ChannelChat({
   mode = DEFAULT_CHANNEL_CHAT_MODE,
   source: injectedSource = null,
   onOpenProfile,
+  notify,
+  onConnectionState,
   onChannelUnavailable,
 }) {
   const channelId = channel.id;
+  const { users: typingUsers, clearTyping, resetTyping, receiveTyping } = useTypingUsers(channelId, actorId);
   const source = useMemo(
     () => injectedSource || createChannelChatSource({ mode, apiAdapter: defaultApiAdapter }),
     [injectedSource, mode],
   );
   const [, setVersion] = useState(0);
   const [connectionState, setConnectionState] = useState('offline');
+  useEffect(() => {
+    onConnectionState?.(source.mode === 'mock' ? 'online' : connectionState);
+  }, [source.mode, connectionState, onConnectionState]);
   const active = useRef(true);
   const realtime = useRef(null);
   const requests = useRef(new Set());
   const historyRequest = useRef(null);
   const historyGeneration = useRef(0);
+  const inFlightLatest = useRef(null);
   const locked = useRef(new Map());
   const timeline = useRef(null);
   const composer = useRef(null);
@@ -80,6 +90,9 @@ export function ChannelChat({
 
   const readSpace = (id) => spacesRef.current[id] || emptyChannelSpaceState();
   const state = readSpace(channelId);
+  const reactionPath = source.mode === 'api' && channel.kind === 'text' && !state.unavailable
+    ? `/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}/messages` : null;
+  const reactions = useMessageReactions(reactionPath, actorId, state.rows);
   const validation = validateDmText(state.draft);
 
   const updateSpace = (id, updater) => {
@@ -137,6 +150,7 @@ export function ChannelChat({
       getToken: getAccessToken,
       isCurrent: () => active.current && sessionStore.getSnapshot()?.user?.id === actorId,
       onState: (status) => {
+        if (active.current && status === 'offline') resetTyping();
         if (active.current) setConnectionState(status);
       },
       onProblem: (problem) => {
@@ -199,23 +213,69 @@ export function ChannelChat({
 
   useEffect(() => {
     if (channel.kind !== 'text') return undefined;
+    inFlightLatest.current = null;
     if (source.mode === 'mock') {
       void loadHistory(false);
     } else {
+      if (!readSpace(channelId).historyLoaded) {
+        void loadHistory(false);
+      }
       void realtime.current?.select(
         { serverId, channelId, membershipId },
         {
-          loadHistory: () => loadHistory(false),
-          onMessage: (event) => handleRealtimeMessage(channelId, event),
+          loadHistory: () => loadHistory(false, { silent: readSpace(channelId).historyLoaded }),
+          onMessage: (event) => {
+            clearTyping(event.message.author?.id);
+            handleRealtimeMessage(channelId, event);
+          },
+          onTyping: receiveTyping,
         },
       );
     }
     return () => {
       historyGeneration.current++;
+      inFlightLatest.current = null;
       historyRequest.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actorId, serverId, channelId, membershipId, source, channel.kind]);
+
+  // Automatic background polling: fast recovery if initial load/realtime failed,
+  // plus gentle delta sync when idle so users never have to hit F5 or click Reload manually.
+  useEffect(() => {
+    if (source.mode === 'mock' || channel.kind !== 'text' || state.unavailable) return undefined;
+    const poll = (requireRecoveryOnly) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const cached = readSpace(channelId);
+      if (cached.unavailable || cached.historyLoading || cached.mutationBusy || locked.current.has(channelId)) return;
+      const needsRecovery = !cached.historyLoaded || Boolean(cached.historyError) || connectionState !== 'online';
+      if (requireRecoveryOnly && !needsRecovery) return;
+      if (connectionState === 'offline' && realtime.current && !inFlightLatest.current) {
+        void realtime.current.select(
+          { serverId, channelId, membershipId },
+          {
+            loadHistory: () => loadHistory(false, { silent: true }),
+            onMessage: (event) => handleRealtimeMessage(channelId, event),
+          },
+        );
+        return;
+      }
+      void loadHistory(false, { silent: true });
+    };
+
+    const recoveryTimer = window.setInterval(() => poll(true), 3000);
+    const deltaTimer = window.setInterval(() => poll(false), 10000);
+    const onWake = () => poll(false);
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearInterval(recoveryTimer);
+      window.clearInterval(deltaTimer);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actorId, serverId, channelId, membershipId, source, channel.kind, state.unavailable, connectionState]);
 
   useLayoutEffect(() => {
     const node = timeline.current;
@@ -245,12 +305,19 @@ export function ChannelChat({
     return sessionStore.getSnapshot()?.user?.id === actorId;
   }
 
-  async function loadHistory(older) {
+  async function loadHistory(older, { silent = false } = {}) {
     const targetChannel = channelId;
     const cached = readSpace(targetChannel);
     if (!targetChannel || cached.unavailable || (older && (!cached.nextCursor || cached.historyLoading))) {
       return false;
     }
+    if (!older && inFlightLatest.current
+      && inFlightLatest.current.channelId === targetChannel
+      && inFlightLatest.current.generation === historyGeneration.current) {
+      return inFlightLatest.current.promise;
+    }
+    if (silent && cached.historyLoading) return false;
+
     historyRequest.current?.abort();
     const generation = ++historyGeneration.current;
     const request = new AbortController();
@@ -260,72 +327,86 @@ export function ChannelChat({
       ? { top: timeline.current.scrollTop, height: timeline.current.scrollHeight }
       : null;
 
-    updateSpace(targetChannel, (s) => ({ ...s, historyLoading: true, historyError: null }));
-    try {
-      const current = () => active.current && !request.signal.aborted
-        && generation === historyGeneration.current && isSameSessionActor();
-
-      if (!older && cached.historyLoaded) {
-        const done = await recoverChannelHistory({
-          cache: cached,
-          isCurrent: current,
-          read: (params) => source.getMessages(actorId, serverId, targetChannel, { ...params, signal: request.signal }),
-          merge: (items) => {
-            if (items.some((m) => m.author?.id === actorId && m.clientMessageId === locked.current.get(targetChannel))) {
-              locked.current.delete(targetChannel);
-            }
-            updateSpace(targetChannel, (s) => ({ ...s, rows: mergeChannelMessages(s.rows, items) }));
-          },
-          progress: (patch) => updateSpace(targetChannel, (s) => ({ ...s, ...patch })),
-        });
-        if (!done || !current()) return false;
-        updateSpace(targetChannel, (s) => ({ ...s, historyLoading: false, historyError: null }));
-        return true;
-      }
-
-      const page = await source.getMessages(actorId, serverId, targetChannel, {
-        before: older ? cached.nextCursor : null,
-        signal: request.signal,
-      });
-      if (!current()) return false;
-      const node = timeline.current;
-      scrollChange.current = {
-        id: targetChannel,
-        older,
-        top: beforeScroll?.top ?? node?.scrollTop ?? 0,
-        height: beforeScroll?.height ?? node?.scrollHeight ?? 0,
-      };
-      updateSpace(targetChannel, (s) => ({
-        ...s,
-        rows: older ? mergeChannelMessages(s.rows, page.items) : mergeChannelLatestPage(s.rows, page),
-        nextCursor: page.nextCursor,
-        resumeCursor: older ? s.resumeCursor : page.resumeCursor,
-        throughSequence: page.throughSequence,
-        historyLoading: false,
-        historyLoaded: true,
-        historyError: null,
-        failedOlder: false,
-      }));
-      return true;
-    } catch (error) {
-      if (!active.current || request.signal.aborted || generation !== historyGeneration.current) return false;
-      if (isChannelAccessLost(error)) {
-        purgeChannel(targetChannel, describeChannelChatError(error).message);
-        return false;
-      }
-      if (beforeScroll) scrollChange.current = { id: targetChannel, older: true, ...beforeScroll };
-      const described = describeChannelChatError(error);
-      updateSpace(targetChannel, (s) => ({
-        ...s,
-        historyLoading: false,
-        historyError: described.message,
-        historyErrorCode: described.code,
-        failedOlder: older,
-      }));
-      return false;
-    } finally {
-      requests.current.delete(request);
+    if (!silent) {
+      updateSpace(targetChannel, (s) => ({ ...s, historyLoading: true, historyError: null }));
     }
+
+    const execute = async () => {
+      try {
+        const current = () => active.current && !request.signal.aborted
+          && generation === historyGeneration.current && isSameSessionActor();
+
+        if (!older && cached.historyLoaded) {
+          const done = await recoverChannelHistory({
+            cache: cached,
+            isCurrent: current,
+            read: (params) => source.getMessages(actorId, serverId, targetChannel, { ...params, signal: request.signal }),
+            merge: (items) => {
+              if (items.some((m) => m.author?.id === actorId && m.clientMessageId === locked.current.get(targetChannel))) {
+                locked.current.delete(targetChannel);
+              }
+              updateSpace(targetChannel, (s) => ({ ...s, rows: mergeChannelMessages(s.rows, items) }));
+            },
+            progress: (patch) => updateSpace(targetChannel, (s) => ({ ...s, ...patch })),
+          });
+          if (!done || !current()) return false;
+          updateSpace(targetChannel, (s) => ({ ...s, historyLoading: false, historyError: null }));
+          return true;
+        }
+
+        const page = await source.getMessages(actorId, serverId, targetChannel, {
+          before: older ? cached.nextCursor : null,
+          signal: request.signal,
+        });
+        if (!current()) return false;
+        const node = timeline.current;
+        scrollChange.current = {
+          id: targetChannel,
+          older,
+          top: beforeScroll?.top ?? node?.scrollTop ?? 0,
+          height: beforeScroll?.height ?? node?.scrollHeight ?? 0,
+        };
+        updateSpace(targetChannel, (s) => ({
+          ...s,
+          rows: older ? mergeChannelMessages(s.rows, page.items) : mergeChannelLatestPage(s.rows, page),
+          nextCursor: page.nextCursor,
+          resumeCursor: older ? s.resumeCursor : page.resumeCursor,
+          throughSequence: page.throughSequence,
+          historyLoading: false,
+          historyLoaded: true,
+          historyError: null,
+          failedOlder: false,
+        }));
+        return true;
+      } catch (error) {
+        if (!active.current || request.signal.aborted || generation !== historyGeneration.current) return false;
+        if (isChannelAccessLost(error)) {
+          purgeChannel(targetChannel, describeChannelChatError(error).message);
+          return false;
+        }
+        if (beforeScroll) scrollChange.current = { id: targetChannel, older: true, ...beforeScroll };
+        const described = describeChannelChatError(error);
+        updateSpace(targetChannel, (s) => ({
+          ...s,
+          historyLoading: false,
+          historyError: described.message,
+          historyErrorCode: described.code,
+          failedOlder: older,
+        }));
+        return false;
+      } finally {
+        requests.current.delete(request);
+      }
+    };
+
+    if (!older) {
+      const promise = execute().finally(() => {
+        if (inFlightLatest.current?.promise === promise) inFlightLatest.current = null;
+      });
+      inFlightLatest.current = { channelId: targetChannel, generation, promise };
+      return promise;
+    }
+    return execute();
   }
 
   async function send(existingRow = null) {
@@ -417,6 +498,19 @@ export function ChannelChat({
     composer.current?.focus();
   }
 
+  function quoteMessage(row, name) {
+    const text = row.content.replace(/\s+/g, ' ').trim();
+    const excerpt = Array.from(text).slice(0, 120).join('');
+    const quote = `> ${name}: ${excerpt}${excerpt.length < text.length ? '…' : ''}\n\n`;
+    updateSpace(channelId, s => ({
+      ...s,
+      draft: quote + s.draft,
+      draftRevision: (s.draftRevision || 0) + 1,
+      validationError: null,
+    }));
+    composer.current?.focus();
+  }
+
   async function mutate(row, deleting) {
     const targetChannel = channelId;
     const current = readSpace(targetChannel);
@@ -449,7 +543,6 @@ export function ChannelChat({
       updateSpace(targetChannel, (s) => ({
         ...s,
         rows: mergeChannelMessages(s.rows, [response]),
-        actionMenu: null,
         edit: null,
         deleting: null,
         mutationError: null,
@@ -505,17 +598,6 @@ export function ChannelChat({
 
   return <section className="community-channel-chat" aria-label={`Trò chuyện phòng ${channel.name}`}>
     <div className="channel-chat-toolbar">
-      <span className="channel-chat-status" data-state={source.mode === 'mock' ? 'online' : connectionState} role="status">
-        {state.historyLoading || connectionState === 'recovering'
-          ? 'Đang đồng bộ lịch sử…'
-          : source.mode === 'mock'
-            ? 'Chế độ dữ liệu giả'
-            : connectionState === 'online'
-              ? `Trực tuyến · #${channel.name}`
-              : connectionState === 'connecting'
-                ? `Đang kết nối · #${channel.name}`
-                : `Ngoại tuyến · #${channel.name}`}
-      </span>
       <button
         type="button"
         className="btn btn--secondary channel-chat-reload"
@@ -559,6 +641,7 @@ export function ChannelChat({
         {state.mutationError && (
           <p className="chat-notice" role="alert">{state.mutationError}</p>
         )}
+        {reactions.error && <p className="chat-notice" role="alert">{reactions.error}</p>}
 
         {state.historyError && (
           <div className="chat-notice" role="alert">
@@ -593,8 +676,10 @@ export function ChannelChat({
         <div className="chat-message-list">
           {state.rows.map((row, index) => {
             const mine = row.author?.id === actorId;
-            const actionable = mine && Boolean(row.id) && !row.deletedAt;
-            const actionsOpen = state.actionMenu === row.id;
+            const actionable = Boolean(row.id) && !row.deletedAt;
+            const react = actionable && !mine && reactionPath ? emoji => void reactions.toggle(row, emoji) : undefined;
+            const reactionValues = reactions.values[row.id];
+            const reactionBusy = reactions.busy?.has(row.id);
             const name = row.author?.displayName || row.author?.username || 'Thành viên';
             const unavailableAuthor = row.author?.availability === 'unavailable';
             const day = messageDay(row.createdAt);
@@ -624,54 +709,6 @@ export function ChannelChat({
                     )
                   )}
                   <div className="chat-message-body">
-                    {actionable && (
-                      <div
-                        className="chat-message-menu"
-                        onBlur={(event) => {
-                          if (actionsOpen && !event.currentTarget.contains(event.relatedTarget)) {
-                            updateSpace(channelId, (s) => ({ ...s, actionMenu: null }));
-                          }
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="chat-message-more"
-                          aria-label="Tùy chọn tin nhắn"
-                          aria-expanded={actionsOpen}
-                          onClick={() => updateSpace(channelId, (s) => ({ ...s, actionMenu: actionsOpen ? null : row.id }))}
-                        >
-                          ⋯
-                        </button>
-                        <div role="group" aria-label="Thao tác tin nhắn" className={`chat-message-tools${actionsOpen ? ' is-open' : ''}`}>
-                          <button
-                            type="button"
-                            disabled={Boolean(state.mutationBusy)}
-                            onClick={() => updateSpace(channelId, (s) => ({
-                              ...s,
-                              actionMenu: null,
-                              edit: { id: row.id, text: row.content ?? '', version: row.version },
-                              deleting: null,
-                              mutationError: null,
-                            }))}
-                          >
-                            Sửa
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(state.mutationBusy)}
-                            onClick={() => updateSpace(channelId, (s) => ({
-                              ...s,
-                              actionMenu: null,
-                              deleting: { id: row.id, version: row.version },
-                              edit: null,
-                              mutationError: null,
-                            }))}
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                      </div>
-                    )}
                     <div className="chat-message-meta">
                       <strong>{mine ? 'Bạn' : name}</strong>
                       {unavailableAuthor && <small>(Tài khoản không khả dụng)</small>}
@@ -681,15 +718,16 @@ export function ChannelChat({
                     <p className={`dm-text-content${row.deletedAt ? ' is-deleted' : ''}`}>
                       {row.deletedAt ? 'Tin nhắn đã bị xóa.' : row.content}
                     </p>
-                    {(mine || row.status !== 'sent') && (
-                      <div className="chat-message-footer channel-chat-footer">
-                        <small role="status" className="chat-send-state">
+                    {(actionable || mine || row.status !== 'sent') && (
+                      <div className="chat-message-footer">
+                        {actionable && <MessageReactions values={reactionValues} onReact={react} busy={reactionBusy} />}
+                        {(mine || row.status !== 'sent') && <small role="status" className="chat-send-state">
                           {row.status === 'sent'
                             ? 'Đã gửi'
                             : row.status === 'sending'
                               ? 'Đang gửi…'
                               : `Gửi chưa xác nhận: ${row.error}`}
-                        </small>
+                        </small>}
                         {row.status === 'error' && !row.nonRetryable && (
                           <button type="button" disabled={busy} onClick={() => void send(row)}>
                             Thử gửi lại
@@ -699,6 +737,31 @@ export function ChannelChat({
                           <button type="button" disabled={busy} onClick={() => discardFailedRow(row.clientMessageId)}>
                             Bỏ tin lỗi
                           </button>
+                        )}
+                        {actionable && (
+                          <MessageActions
+                            content={row.content}
+                            notify={notify}
+                            own={mine}
+                            onReply={mine ? undefined : () => quoteMessage(row, name)}
+                            replyLabel="Trích dẫn để trả lời"
+                            onReact={react}
+                            reactions={reactionValues}
+                            reactionBusy={reactionBusy}
+                            mutationBusy={Boolean(state.mutationBusy)}
+                            onEdit={mine ? () => updateSpace(channelId, (s) => ({
+                              ...s,
+                              edit: { id: row.id, text: row.content ?? '', version: row.version },
+                              deleting: null,
+                              mutationError: null,
+                            })) : undefined}
+                            onDelete={mine ? () => updateSpace(channelId, (s) => ({
+                              ...s,
+                              deleting: { id: row.id, version: row.version },
+                              edit: null,
+                              mutationError: null,
+                            })) : undefined}
+                          />
                         )}
                       </div>
                     )}
@@ -771,6 +834,7 @@ export function ChannelChat({
     </div>
 
     <div className="composer-container dm-text-composer channel-chat-composer">
+      <TypingIndicator users={typingUsers} rows={state.rows} />
       <div className="chat-composer-row">
         <textarea
           aria-label="Nội dung tin nhắn phòng"
@@ -782,6 +846,7 @@ export function ChannelChat({
           disabled={busy}
           onChange={(event) => {
             const draft = event.target.value;
+            if (draft.trim()) realtime.current?.reportTyping(serverId, channelId);
             updateSpace(channelId, (s) => ({
               ...s,
               draft,

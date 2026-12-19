@@ -45,7 +45,8 @@ test('shared public URL → real join → default member detail/list/reload on m
   await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
   await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Bạn chưa được cấp quyền quản lý.')).toBeVisible();
+  await expect(page.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
+  await expect(page.getByText('Bạn chưa được cấp quyền quản lý.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: '../../artifacts/community-step6-joined.png', fullPage: true });

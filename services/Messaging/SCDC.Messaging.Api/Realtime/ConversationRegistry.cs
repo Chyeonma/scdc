@@ -19,7 +19,7 @@ public sealed class ConversationRegistry
         public SemaphoreSlim Gate { get; } = new(1);
         public ConcurrentDictionary<Guid, byte> Spaces { get; } = new();
         public ConcurrentDictionary<Guid, ChannelSubscription> Channels { get; } = new();
-        public DateTimeOffset LastGroupTypingAt { get; set; }
+        public DateTimeOffset LastTypingAt { get; set; }
         public bool Closed { get; set; }
         public int SubscriptionCount => Spaces.Count + Channels.Count;
         public bool HasSpace(Guid spaceId) => Spaces.ContainsKey(spaceId);

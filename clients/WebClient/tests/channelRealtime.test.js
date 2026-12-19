@@ -78,6 +78,24 @@ const makeEvent = (version = '1', {
   },
 });
 
+test('channel typing sends once while subscribed and ignores other rooms', async () => {
+  const s = setup();
+  const onTyping = [];
+  const options = { onMessage: s.onMessage, loadHistory: async () => true, onTyping: event => onTyping.push(event.userId) };
+  await s.rt.select({ serverId: 'srv-1', channelId: 'ch-1' }, options);
+  s.rt.reportTyping('srv-1', 'other');
+  s.rt.reportTyping('srv-1', 'ch-1');
+  s.rt.reportTyping('srv-1', 'ch-1');
+  const receive = s.hub.handlers.get('ChannelTyping');
+  receive({ serverId: 'other', channelId: 'ch-1', userId: 'wrong-server' });
+  receive({ serverId: 'srv-1', channelId: 'ch-1', userId: 'peer' });
+  await s.rt.select({ serverId: 'srv-1', channelId: 'ch-2' }, options);
+  receive({ serverId: 'srv-1', channelId: 'ch-1', userId: 'late' });
+  assert.deepEqual(onTyping, ['peer']);
+  assert.deepEqual(s.hub.calls.filter(call => call[0] === 'ReportChannelTyping'), [['ReportChannelTyping', 'srv-1', 'ch-1']]);
+  await s.rt.stop();
+});
+
 function setup(hub = new MockChatHub()) {
   let rows = [{ author: { id: 'user-1' }, clientMessageId: 'op-1', status: 'sending', content: 'nội dung v1' }];
   let actorCurrent = true;

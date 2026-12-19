@@ -49,7 +49,11 @@ public static class MessagingModule
         services.AddScoped<IGroupMessageData>(p => p.GetRequiredService<MessagingData>());
         services.AddScoped(p => new CreateGroupHandler(p.GetRequiredService<IGroupData>(), p.GetRequiredService<IMessagingAuthority>(), p.GetRequiredService<TimeProvider>()));
         services.AddScoped(p => new ListGroupsHandler(p.GetRequiredService<IGroupData>(), p.GetRequiredService<IMessagingAuthority>()));
+        services.AddScoped(p => new ManageGroupHandler(p.GetRequiredService<IGroupData>(), p.GetRequiredService<IMessagingAuthority>(),
+            p.GetRequiredService<PrivateConversationMembership>(), p.GetRequiredService<TimeProvider>()));
         services.AddScoped<IGroupMessageLikes, GroupMessageLikes>();
+        services.AddScoped<IMessageReactionData>(p => p.GetRequiredService<MessagingData>());
+        services.AddScoped<IMessageReactions, MessageReactions>();
         services.AddScoped<PrivateConversationMembership>();
         services.AddScoped<IDirectConversationService, DirectConversationService>();
         services.AddScoped<IConversationInbox, ConversationInbox>();

@@ -65,6 +65,11 @@ export function getChannelOperation(actorId, serverId, clientOperationId, signal
 export function updateChannel(actorId, serverId, channelId, body, signal, actorMembershipId) {
   return api(channelPath(serverId, channelId), { actorId, method: 'PATCH', body, signal, retry: false, actorMembershipId });
 }
+export function deleteChannel(actorId, serverId, channelId, expectedVersion, signal, actorMembershipId) {
+  return api(`${channelPath(serverId, channelId)}?${new URLSearchParams({ expectedVersion })}`, {
+    actorId, method: 'DELETE', signal, retry: false, actorMembershipId, expectedStatus: 204,
+  });
+}
 export function getChannelAccess(actorId, serverId, channelId, signal) {
   return api(`${channelPath(serverId, channelId)}/access`, { actorId, signal });
 }

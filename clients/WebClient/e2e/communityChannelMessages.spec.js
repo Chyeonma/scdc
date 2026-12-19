@@ -75,6 +75,12 @@ test('mobile channel history pagination, send, multi-user reload catch-up, and r
   }
 
   await loginAndOpenChannel(page, member, server.id, channel.name);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  const memberSettings = page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true });
+  await expect(memberSettings).toBeVisible();
+  await expect(memberSettings.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
+  await memberSettings.getByRole('button', { name: 'Đóng', exact: true }).click();
+
   const chat = page.locator('.community-channel-chat');
   await expect(chat.locator('.channel-chat-message')).toHaveCount(50);
   await expect(chat.getByText('Tin lịch sử #51', { exact: true })).toBeVisible();
@@ -115,6 +121,12 @@ test('mobile channel history pagination, send, multi-user reload catch-up, and r
 test('local COM-024 validation blocks empty, invisible and >2000 UTF-16 input without issuing POST', async ({ page, request }) => {
   const { member, server, channel } = await setupServerAndChannel(request, 'phong-kiem-tra');
   await loginAndOpenChannel(page, member, server.id, channel.name);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  const memberSettings = page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true });
+  await expect(memberSettings).toBeVisible();
+  await expect(memberSettings.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
+  await memberSettings.getByRole('button', { name: 'Đóng', exact: true }).click();
+
   const chat = page.locator('.community-channel-chat');
   await expect(chat.getByRole('heading', { name: `Chưa có tin nhắn trong #${channel.name}`, exact: true })).toBeVisible();
 
@@ -142,6 +154,12 @@ test('local COM-024 validation blocks empty, invisible and >2000 UTF-16 input wi
 test('503/network failure never auto-replays POST; explicit Thử gửi lại reuses exact clientMessageId, and 409 OPERATION_CONFLICT allows Bỏ tin lỗi', async ({ page, request }) => {
   const { member, server, channel } = await setupServerAndChannel(request, 'phong-thu-lai');
   await loginAndOpenChannel(page, member, server.id, channel.name);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  const memberSettings = page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true });
+  await expect(memberSettings).toBeVisible();
+  await expect(memberSettings.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
+  await memberSettings.getByRole('button', { name: 'Đóng', exact: true }).click();
+
   const chat = page.locator('.community-channel-chat');
   await expect(chat.getByRole('heading', { name: `Chưa có tin nhắn trong #${channel.name}`, exact: true })).toBeVisible();
 
@@ -218,6 +236,12 @@ test('real ACL revocation purges cached messages, clears draft and hides compose
   expect(seed.status()).toBe(200);
 
   await loginAndOpenChannel(page, member, server.id, channel.name);
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  const memberSettings = page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true });
+  await expect(memberSettings).toBeVisible();
+  await expect(memberSettings.getByText('Quyền quản lý hiện tại')).toHaveCount(0);
+  await memberSettings.getByRole('button', { name: 'Đóng', exact: true }).click();
+
   const chat = page.locator('.community-channel-chat');
   await expect(chat.getByText('Tin nội bộ trước khi khóa quyền', { exact: true })).toBeVisible();
 
@@ -258,14 +282,17 @@ test('two accounts receive live ChannelMessageChanged without reload, deduplicat
     const ownerChat = ownerPage.locator('.community-channel-chat');
     const memberChat = memberPage.locator('.community-channel-chat');
 
-    await expect(ownerChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(ownerPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
 
     // Owner sends message -> Member receives it live via ChatHub without clicking reload; Owner has 1 deduplicated row!
     await ownerChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Chào trực tiếp từ chủ phòng!');
+    await expect(memberChat.locator('.chat-typing')).toContainText('đang nhắn tin');
+    await expect(ownerChat.locator('.chat-typing')).toBeEmpty();
     await ownerChat.getByRole('button', { name: /Gửi/ }).click();
 
     await expect(memberChat.getByText('Chào trực tiếp từ chủ phòng!', { exact: true })).toBeVisible();
+    await expect(memberChat.locator('.chat-typing')).toBeEmpty();
     await expect(ownerChat.locator('.channel-chat-message')).toHaveCount(1);
     await expect(memberChat.locator('.channel-chat-message')).toHaveCount(1);
 
@@ -280,7 +307,7 @@ test('two accounts receive live ChannelMessageChanged without reload, deduplicat
     // Simulate network drop on memberCtx, send 55 messages (> 1 page of 50!) while member is offline,
     // then restore network and verify automatic multi-page `after` catch-up (50 + 5) + live stream handoff!
     await memberCtx.setOffline(true);
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'offline');
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'offline');
 
     for (let i = 1; i <= 55; i++) {
       const res = await request.post(`/api/v1/servers/${server.id}/channels/${channel.id}/messages`, {
@@ -291,7 +318,7 @@ test('two accounts receive live ChannelMessageChanged without reload, deduplicat
     }
 
     await memberCtx.setOffline(false);
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online', { timeout: 15_000 });
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online', { timeout: 15_000 });
     await expect(memberChat.getByText('Tin gửi lúc thành viên rớt mạng #1', { exact: true })).toBeVisible();
     await expect(memberChat.getByText('Tin gửi lúc thành viên rớt mạng #55', { exact: true })).toBeVisible();
     await expect(memberChat.locator('.channel-chat-message')).toHaveCount(57);
@@ -329,11 +356,14 @@ test('full-screen Discord-style workspace locks outer page scroll, builds catego
   await page.goto(`/#community/${server.id}`);
   await expect(page.getByRole('button', { name: 'Xem phòng cộng đồng' })).toHaveCount(0);
 
-  // Verify Server Settings ("⚙️ Cài đặt trang") holds server info, membership, and permissions
+  // Verify Server Settings ("⚙️ Cài đặt trang") hides permissions under a `^` toggle (collapsed by default) for owner
   await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   const settingsDialog = page.getByRole('dialog', { name: 'Cài đặt trang cộng đồng', exact: true });
   await expect(settingsDialog.getByText('Bạn là chủ sở hữu.', { exact: true })).toBeVisible();
   await expect(settingsDialog.getByText('Đang tham gia', { exact: true })).toBeVisible();
+  await expect(settingsDialog.getByText('Quản lý phòng', { exact: true })).toHaveCount(0);
+  await settingsDialog.getByRole('button', { name: /Quyền quản lý hiện tại/ }).click();
+  await expect(settingsDialog.getByText('Quản lý phòng', { exact: true })).toBeVisible();
   await settingsDialog.getByRole('button', { name: 'Đóng', exact: true }).click();
 
   // Open #phong-khoi-dau and verify full-width, locked-viewport Discord geometry (ONLY timeline scrolls!)
@@ -360,8 +390,24 @@ test('full-screen Discord-style workspace locks outer page scroll, builds catego
   expect(metrics.layoutWidth).toBeGreaterThanOrEqual(1180);
   expect(metrics.timelineScroll).toBeGreaterThan(metrics.timelineClient);
 
-  // Apply Discord Channel-List Pack ("✨ Mẫu bộ phòng") -> populates categorized sidebar automatically
-  await page.getByRole('button', { name: /Mẫu bộ phòng/ }).click();
+  const divider = page.getByRole('separator', { name: 'Chỉnh độ rộng danh sách phòng' });
+  const sidebarWidth = () => page.locator('.channel-sidebar').evaluate(element => element.getBoundingClientRect().width);
+  const initialWidth = await sidebarWidth();
+  const dividerBox = await divider.boundingBox();
+  const dividerX = dividerBox.x + dividerBox.width / 2;
+  const dividerY = dividerBox.y + dividerBox.height / 2;
+  await page.mouse.move(dividerX, dividerY);
+  await page.mouse.down();
+  await page.mouse.move(dividerX + 72, dividerY, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(sidebarWidth).toBe(initialWidth + 72);
+  await divider.press('Home');
+  await expect.poll(sidebarWidth).toBe(220);
+
+  const detail = page.locator('.community-channel-detail');
+  // Open Discord Channel-List Pack from the ☰ menu -> populates categorized sidebar automatically
+  await detail.getByRole('button', { name: 'Menu chức năng phòng', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu chức năng phòng', exact: true }).getByRole('button', { name: /Mẫu danh sách phòng kiểu Discord/ }).click();
   const packDialog = page.getByRole('dialog', { name: 'Mẫu danh sách phòng kiểu Discord', exact: true });
   await expect(packDialog).toBeVisible();
   await packDialog.getByRole('button', { name: /Tạo \d+ phòng đã chọn/ }).click();
@@ -374,7 +420,6 @@ test('full-screen Discord-style workspace locks outer page scroll, builds catego
   await expect(sidebar.getByRole('button', { name: 'Mở phòng chao-mung', exact: true })).toBeVisible();
   await expect(sidebar.getByRole('button', { name: 'Mở phòng thong-bao', exact: true })).toBeVisible();
 
-  const detail = page.locator('.community-channel-detail');
   // Main chat view is pure & uncluttered: no permanent tabbar or ACL form exposed
   await expect(detail.locator('.channel-tabbar')).toHaveCount(0);
   await expect(detail.locator('.community-access-editor')).toHaveCount(0);
@@ -460,7 +505,7 @@ test('member role revocation (UC-COM-21) and role deletion (UC-COM-20) cut off l
   try {
     await loginAndOpenChannel(memberPage, member, server.id, channel.name);
     const memberChat = memberPage.locator('.community-channel-chat');
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
     await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toBeVisible();
 
     // Member starts typing an unsent draft
@@ -504,7 +549,7 @@ test('member role revocation (UC-COM-21) and role deletion (UC-COM-20) cut off l
 
     await memberPage.reload();
     await memberPage.getByRole('button', { name: `Mở phòng ${channel.name}`, exact: true }).click();
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
     await expect(memberChat.getByText('Tài liệu mật chỉ dành cho vai trò VIP', { exact: true })).toBeVisible();
     await memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Nháp lần 2 trước khi xóa vai trò');
 
@@ -548,8 +593,8 @@ test('author edits and deletes own channel message live across two accounts, own
 
     const ownerChat = ownerPage.locator('.community-channel-chat');
     const memberChat = memberPage.locator('.community-channel-chat');
-    await expect(ownerChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
-    await expect(memberChat.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(ownerPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
+    await expect(memberPage.locator('.channel-chat-status')).toHaveAttribute('data-state', 'online');
 
     // Member sends message -> both tabs see it
     await memberChat.getByLabel('Nội dung tin nhắn phòng', { exact: true }).fill('Tin gốc cần chỉnh sửa');
@@ -562,6 +607,8 @@ test('author edits and deletes own channel message live across two accounts, own
     const msgId = await memberMsgRow.getAttribute('data-message-id');
 
     // Server owner sees NO edit/delete menu on member's message, and direct API PATCH/DELETE returns 403 AUTHOR_REQUIRED!
+    await ownerMsgRow.getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
+    await expect(ownerMsgRow.getByRole('button', { name: 'Sao chép nội dung' })).toBeVisible();
     await expect(ownerMsgRow.getByRole('button', { name: 'Sửa', exact: true })).toHaveCount(0);
     await expect(ownerMsgRow.getByRole('button', { name: 'Xóa', exact: true })).toHaveCount(0);
 
@@ -579,7 +626,7 @@ test('author edits and deletes own channel message live across two accounts, own
     expect((await ownerDelRes.json()).errorCode).toBe('AUTHOR_REQUIRED');
 
     // Author opens Sửa: invalid empty input keeps editor open and shows alert without calling PATCH
-    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
     await memberMsgRow.getByRole('button', { name: 'Sửa', exact: true }).click();
     const editBox = memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true });
     await expect(editBox).toHaveValue('Tin gốc cần chỉnh sửa');
@@ -598,7 +645,7 @@ test('author edits and deletes own channel message live across two accounts, own
 
     // Concurrent edit conflict (409 VERSION_CONFLICT): open Sửa at v2, block realtime momentarily or bump via API while offline/before flush,
     // verify stale save reconciles current v3 content instead of overwriting!
-    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
     await memberMsgRow.getByRole('button', { name: 'Sửa', exact: true }).click();
     await expect(memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true })).toBeVisible();
 
@@ -615,7 +662,7 @@ test('author edits and deletes own channel message live across two accounts, own
     await expect(memberMsgRow.getByLabel('Sửa nội dung tin nhắn', { exact: true })).toHaveCount(0);
 
     // Author deletes message -> confirmation alertdialog -> live tombstone "Tin nhắn đã bị xóa." on both tabs + survives reload!
-    await memberMsgRow.hover();
+    await memberMsgRow.getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
     await memberMsgRow.getByRole('button', { name: 'Xóa', exact: true }).click();
     const delDialog = memberMsgRow.getByRole('alertdialog', { name: 'Xác nhận xóa tin nhắn', exact: true });
     await expect(delDialog).toBeVisible();
@@ -623,6 +670,7 @@ test('author edits and deletes own channel message live across two accounts, own
 
     await expect(memberMsgRow.getByText('Tin nhắn đã bị xóa.', { exact: true })).toBeVisible();
     await expect(ownerMsgRow.getByText('Tin nhắn đã bị xóa.', { exact: true })).toBeVisible();
+    await expect(memberMsgRow.getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true })).toHaveCount(0);
     await expect(memberMsgRow.getByRole('button', { name: 'Sửa', exact: true })).toHaveCount(0);
     await expect(memberMsgRow.getByRole('button', { name: 'Xóa', exact: true })).toHaveCount(0);
 

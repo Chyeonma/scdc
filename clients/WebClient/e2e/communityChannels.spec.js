@@ -20,14 +20,14 @@ async function managed(page, request) {
   await expect(page.getByRole('heading', { name: 'Cộng đồng của tôi' })).toBeVisible();
   await page.goto(`/#community/${server.id}`);
   await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '+ Tạo phòng mới', exact: true })).toBeEnabled(); return { owner, server };
+  await expect(page.getByRole('button', { name: 'Tạo phòng trong THÔNG TIN & BẮT ĐẦU', exact: true })).toBeEnabled(); return { owner, server };
 }
 const createForm = (page) => page.locator('.community-channel-create');
 const detail = (page) => page.locator('.community-channel-detail');
 const acl = (page) => page.locator('.community-access-editor');
 async function openCreateModal(page) {
   if ((await createForm(page).count()) === 0) {
-    await page.getByRole('button', { name: '+ Tạo phòng mới', exact: true }).click();
+    await page.getByRole('button', { name: 'Tạo phòng trong THÔNG TIN & BẮT ĐẦU', exact: true }).click();
   }
   await expect(createForm(page)).toBeVisible();
 }
@@ -45,7 +45,7 @@ async function create(page, server, name = 'Phòng chung', topic = '') {
   const saved = await response; expect(saved.status()).toBe(201); const channel = await saved.json();
   await expect(createForm(page)).toHaveCount(0);
   await expect(detail(page).getByRole('heading', { name, exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '+ Tạo phòng mới', exact: true })).toBeEnabled(); return channel;
+  await expect(page.getByRole('button', { name: 'Tạo phòng trong THÔNG TIN & BẮT ĐẦU', exact: true })).toBeEnabled(); return channel;
 }
 async function join(request, server, target) {
   const response = await request.post(`/api/v1/servers/${server.id}/join`, { headers: auth(target) });
@@ -57,6 +57,33 @@ async function saveAcl(page, server, channel) {
   expect((await response).status()).toBe(200);
   await expect(acl(page).getByRole('button', { name: 'Lưu quyền xem', exact: true })).toBeEnabled();
 }
+
+test('channel deletion removes the room and revokes member history access', async ({ page, request }) => {
+  const { owner, server } = await managed(page, request);
+  const member = await account(request);
+  await join(request, server, member);
+  const membership = await request.get(`/api/v1/servers/${server.id}`, { headers: auth(member) });
+  expect(membership.status()).toBe(200);
+  const memberServer = await membership.json();
+  const channel = await create(page, server, 'Phòng xóa thử');
+  const path = `/api/v1/servers/${server.id}/channels/${channel.id}`;
+  expect((await request.delete(`${path}?expectedVersion=${channel.version}`, { headers: auth(member, memberServer) })).status()).toBe(403);
+  expect((await request.get(`${path}/messages`, { headers: auth(member) })).status()).toBe(200);
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Xóa phòng', exact: true }).click();
+  const deleting = page.waitForResponse(response => response.request().method() === 'DELETE' && response.url().includes(path));
+  await page.getByRole('button', { name: 'Xác nhận xóa phòng' }).click();
+  const result = await deleting;
+  expect([202, 204]).toContain(result.status());
+  if (result.status() === 202) {
+    const { statusUrl } = await result.json();
+    await expect.poll(async () => (await (await request.get(statusUrl, { headers: auth(owner) })).json()).phase).toBe('committed');
+    await page.getByRole('button', { name: 'Kiểm tra tiến trình thay đổi', exact: true }).click();
+  }
+  await expect(page.getByRole('button', { name: `Mở phòng ${channel.name}` })).toHaveCount(0);
+  expect((await request.get(`${path}/messages`, { headers: auth(member) })).status()).toBe(404);
+  expect((await request.get(path, { headers: auth(owner) })).status()).toBe(404);
+});
 
 test('mobile real create/edit and everyone deny with personal allow persist and filter a member', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -207,7 +234,7 @@ test('manage_channel_access member can self-remove view and UI drops hidden meta
   expect((await request.put(`/api/v1/servers/${server.id}/members/${target.session.user.id}/roles`, { headers: auth(owner, server), data: { membershipId: membership.membershipId, expectedVersion: membership.version, roleIds: [roleId] } })).status()).toBe(200);
   await page.evaluate((session) => { localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session)); window.dispatchEvent(new StorageEvent('storage', { key: 'scdc.chat.session.v1' })); }, target.session);
   await page.getByRole('button', { name: 'Mở phòng Phòng sẽ bị ẩn', exact: true }).click();
-  await expect(page.getByRole('button', { name: '+ Tạo phòng mới', exact: true })).toHaveCount(0);
+  await expect(page.locator('.discord-category-add')).toHaveCount(0);
   await openSettings(page);
   await expect(acl(page).getByRole('button', { name: 'Lưu quyền xem', exact: true })).toBeEnabled();
   await expect(createForm(page)).toHaveCount(0); await expect(page.getByRole('button', { name: 'Sửa thông tin phòng', exact: true })).toHaveCount(0);

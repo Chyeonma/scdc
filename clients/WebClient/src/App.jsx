@@ -3,8 +3,9 @@ import { sessionStore, getMe, listGroupConversations } from './api.js';
 import { initials, ServerRail } from './components/ServerRail.jsx';
 import { SubSidebar } from './components/SubSidebar.jsx';
 import { ChatHeader } from './components/ChatHeader.jsx';
+import { GroupSettings } from './components/GroupSettings.jsx';
 import { ChatMemberProfile } from './components/ChatMemberProfile.jsx';
-import { ChatSidebarResize, minInboxWidth, maxInboxWidth } from './components/ChatSidebarResize.jsx';
+import { ChatSidebarResize, useChatSidebarWidth } from './components/ChatSidebarResize.jsx';
 import { UserSettingsModal } from './components/UserSettingsModal.jsx';
 import { CreateServerModal } from './components/CreateServerModal.jsx';
 import { CreateDmModal } from './components/CreateDmModal.jsx';
@@ -101,27 +102,25 @@ function Application({ session, onAuthRequired }) {
   function setIsHomeActive(value) { window.location.hash = value ? 'home' : 'communities'; }
 
   const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
   const notify = useCallback((type, message) => {
+    clearTimeout(toastTimer.current);
     setToast({ type, message });
-    setTimeout(() => setToast(null), 4500);
+    toastTimer.current = setTimeout(() => setToast(null), 4500);
   }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const [currentUser, setCurrentUser] = useState(null);
   const [userStatus, setUserStatus] = useState('online');
   const [activeDmId, setActiveDmId] = useState(null);
   const [activeGroupId, setActiveGroupId] = useState(null);
+  const [groupSettingsId, setGroupSettingsId] = useState(null);
   const [connectionState, setConnectionState] = useState('offline');
   const [showUserSettings, setShowUserSettings] = useState(false);
   const [showCreateServer, setShowCreateServer] = useState(false);
   const [showCreateDm, setShowCreateDm] = useState(false);
   const [threadOpen, setThreadOpen] = useState(false);
   const [memberProfile, setMemberProfile] = useState(null);
-  const [inboxWidth, setInboxWidth] = useState(() => {
-    try {
-      const stored = Number(localStorage.getItem('scdc.chat.inboxWidth'));
-      if (stored >= minInboxWidth && stored <= maxInboxWidth) return stored;
-    } catch { /* Storage may be unavailable in a private context. */ }
-    return 300;
-  });
+  const [inboxWidth, setInboxWidth] = useChatSidebarWidth('scdc.chat.inboxWidth', 300);
   const searchTrigger = useRef(null);
   const dms = useMemo(() => inbox.items.map(conversation => ({ ...conversation,
     spaceId: conversation.id, spaceType: 1,
@@ -130,6 +129,7 @@ function Application({ session, onAuthRequired }) {
   const activeDm = dms.find(dm => dm.spaceId === activeDmId) || dms[0];
   const groups = useMemo(() => groupInbox.items.map(group => ({ ...group, spaceId: group.id, spaceType: 2 })), [groupInbox.items]);
   const activeGroup = groups.find(group => group.id === activeGroupId) || groups[0];
+  const settingsGroup = isHomeActive && groupMode ? groups.find(group => group.id === groupSettingsId) : null;
   const selectedGroupId = activeGroup?.id;
   const conversation = groupMode ? activeGroup : activeDm;
   const conversationTitle = conversation?.name || conversation?.user?.displayName || conversation?.user?.username;
@@ -157,26 +157,26 @@ function Application({ session, onAuthRequired }) {
   }, [actorId, isHomeActive, showCreateDm, showUserSettings, showCreateServer, memberProfile, openConversationSearch]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem('scdc.chat.inboxWidth', String(inboxWidth)); } catch { /* Size stays in memory. */ }
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [inboxWidth]);
-
-  useEffect(() => {
-    if (!actorId || !isHomeActive || !groupMode) return;
-    const checkGroups = () => {
-      if (document.visibilityState === 'visible') refreshGroups(loadedGroupCount, selectedGroupId);
+    if (!actorId || !isHomeActive) return;
+    const refreshDms = inbox.refreshInBackground;
+    const loadedDmCount = inbox.items.length;
+    const selectedDmId = activeDm?.id;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (groupMode) refreshGroups(loadedGroupCount, selectedGroupId);
+      else refreshDms(loadedDmCount, selectedDmId);
     };
-    const timer = window.setInterval(checkGroups, 8000);
-    window.addEventListener('focus', checkGroups);
-    document.addEventListener('visibilitychange', checkGroups);
+    const steadyMs = (groupMode ? groupInbox.status : inbox.status) === 'error' ? 3500 : 8000;
+    const timer = window.setInterval(check, steadyMs);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focus', checkGroups);
-      document.removeEventListener('visibilitychange', checkGroups);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
     };
-  }, [actorId, isHomeActive, groupMode, refreshGroups, loadedGroupCount, selectedGroupId]);
+  }, [actorId, isHomeActive, groupMode, refreshGroups, loadedGroupCount, selectedGroupId, groupInbox.status,
+    inbox.refreshInBackground, inbox.items.length, activeDm?.id, inbox.status]);
 
   function selectInbox(showGroups) {
     if (showGroups) {
@@ -220,7 +220,7 @@ function Application({ session, onAuthRequired }) {
     notify('success', `Đã xác nhận cộng đồng "${server.name}".`);
   }
   const toastView = toast && <div className="toast-container">
-    <div className={`toast toast--${toast.type}`}>
+    <div className={`toast toast--${toast.type}`} role={toast.type === 'error' ? 'alert' : 'status'}>
       <span>{toast.message}</span>
       <button type="button" className="toast-close-btn" onClick={() => setToast(null)}>✕</button>
     </div>
@@ -261,6 +261,7 @@ function Application({ session, onAuthRequired }) {
             : isChannels
               ? <CommunityChannels key={`${actorId}:${activeServerId}:channels`} actorId={actorId} author={currentUser || session.user}
                 serverId={activeServerId}
+                notify={notify}
                 onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
                 onOpenProfile={setMemberProfile}
                 onOpenUserSettings={() => setShowUserSettings(true)}
@@ -268,6 +269,7 @@ function Application({ session, onAuthRequired }) {
                 backLabel={communityReturnTo.startsWith('#discover') ? '← Kết quả tìm kiếm' : '← Cộng đồng của tôi'} />
               : <CommunityDetail key={`${actorId}:${activeServerId}`} actorId={actorId} author={currentUser || session.user}
                 serverId={activeServerId}
+                notify={notify}
                 onBack={() => { window.location.hash = communityReturnTo; }}
                 onJoined={list.reload}
                 onManage={() => { window.location.hash = `community/${activeServerId}/roles`; }}
@@ -289,11 +291,26 @@ function Application({ session, onAuthRequired }) {
         icon={conversationTitle ? initials(conversationTitle) : groupMode ? '#' : '@'}
         onOpenProfile={!groupMode && activeDm?.user ? () => setMemberProfile(activeDm.user) : undefined}
         onBack={threadOpen ? () => setThreadOpen(false) : undefined}
-        connectionState={connectionState} isDirectMessage={true} />
+        connectionState={connectionState} showConnectionStatus={Boolean(conversation)} isDirectMessage={true}
+        onGroupSettings={groupMode && activeGroup ? () => setGroupSettingsId(activeGroup.id) : undefined} />
       <DmChat key={actorId} actorId={actorId} author={currentUser || session.user}
         conversation={conversation} groupMode={groupMode} threadOpen={threadOpen} onStart={openConversationSearch} onOpenProfile={setMemberProfile}
-        onCommitted={groupMode ? undefined : inbox.refresh} onConnectionState={setConnectionState} />
+        notify={notify} onCommitted={groupMode ? undefined : inbox.refresh} onConnectionState={setConnectionState} />
     </main>}
+    {settingsGroup && <GroupSettings key={settingsGroup.id} group={settingsGroup} actorId={actorId}
+      onClose={() => setGroupSettingsId(null)}
+      onRenamed={updated => {
+        groupInbox.opened(updated);
+        setGroupSettingsId(null);
+        notify('success', 'Đã lưu tên nhóm.');
+      }}
+      onDeleted={id => {
+        void groupInbox.removed(id);
+        setGroupSettingsId(null);
+        setActiveGroupId(null);
+        setThreadOpen(false);
+        notify('success', 'Đã xóa nhóm.');
+      }} />}
       {/* USER SETTINGS MODAL */}
       {showUserSettings && (
         <UserSettingsModal

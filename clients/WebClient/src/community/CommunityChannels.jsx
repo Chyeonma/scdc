@@ -1,5 +1,7 @@
 import { readPendingPolicy, savePendingPolicy, clearPendingPolicy } from './pendingPolicy.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChatSidebarResize, useChatSidebarWidth } from '../components/ChatSidebarResize.jsx';
+import { ConnectionIndicator } from '../components/ConnectionIndicator.jsx';
 import {
   getAccessChange,
   getServer,
@@ -8,6 +10,7 @@ import {
   getChannelOperation,
   createChannel,
   updateChannel,
+  deleteChannel,
   getChannelAccess,
   replaceChannelAccess,
   getRoles,
@@ -25,8 +28,11 @@ import {
   addChannelPageFromTemplate,
   addChecklistItem,
   addResourceItem,
+  addServerCategory,
+  assignChannelCategory,
   groupChannelsByCategory,
   loadChannelPages,
+  loadServerCategories,
   purgeChannelPages,
   removeChannelPage,
   toggleChecklistItem,
@@ -51,7 +57,9 @@ export function CommunityChannels({
   backLabel = '← Cộng đồng của tôi',
   onOpenProfile,
   onOpenUserSettings,
+  notify,
 }) {
+  const [sidebarWidth, setSidebarWidth] = useChatSidebarWidth('scdc.chat.channelSidebarWidth', 268);
   const [data, setData] = useState(() => (initialServer ? { ...empty(), server: initialServer } : empty()));
   const [detail, setDetail] = useState(null);
   const chatSpacesRef = useRef({});
@@ -63,7 +71,12 @@ export function CommunityChannels({
   const pending = pendingState.body;
   const [showCreateModal, setShowCreateModal] = useState(() => Boolean(pending || pendingState.error));
   const [showServerSettings, setShowServerSettings] = useState(false);
+  const [showServerPermissions, setShowServerPermissions] = useState(false);
   const [packModalState, setPackModalState] = useState({ open: false, packId: DISCORD_CHANNEL_PACKS[0].id });
+  const [categoryState, setCategoryState] = useState(() => loadServerCategories(window.localStorage, serverId));
+  const [showCategoryForm, setShowCategoryForm] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [targetCategoryId, setTargetCategoryId] = useState('info');
   const [collapsedCats, setCollapsedCats] = useState({});
   const [name, setName] = useState(pending?.name || '');
   const [topic, setTopic] = useState(pending?.topic || '');
@@ -75,6 +88,10 @@ export function CommunityChannels({
 
   useEffect(() => {
     activeTabsRef.current = {};
+    setCategoryState(loadServerCategories(window.localStorage, serverId));
+    setShowCategoryForm(false);
+    setNewCategoryName('');
+    setShowServerPermissions(false);
     try { setAcceptedChange(readPendingPolicy(window.sessionStorage, actorId, serverId)); } catch { setAcceptedChange(null); }
   }, [actorId, serverId]);
 
@@ -84,7 +101,9 @@ export function CommunityChannels({
   const selecting = useRef(null);
   const mutation = useRef(null);
   const selectedId = useRef(null);
+  const detailChannelIdRef = useRef(null);
   const disposed = useRef(false);
+  detailChannelIdRef.current = detail?.channel?.id || null;
 
   const readDetail = useCallback(async (server, id, signal) => {
     const channel = await getChannel(actorId, serverId, id, signal);
@@ -97,18 +116,26 @@ export function CommunityChannels({
     return { channel, acl, roles: roles.items, members: members.items, nextCursor: members.nextCursor };
   }, [actorId, serverId]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
+    const isBackground = background === true;
+    if (isBackground && (reading.current || mutation.current)) return;
     reading.current?.abort();
-    selecting.current?.abort();
+    if (!isBackground) selecting.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
-    setData(empty());
-    setDetail(null);
+    if (!isBackground) {
+      setData(empty());
+      setDetail(null);
+    }
     try {
       const server = await getServer(actorId, serverId, controller.signal);
       const page = await getChannels(actorId, serverId, { signal: controller.signal });
+      if (!selectedId.current && page.items.length > 0 && !isBackground) {
+        const defaultChannel = page.items.find((item) => item.kind === 'text') || page.items[0];
+        selectedId.current = defaultChannel.id;
+      }
       let selected = null;
-      if (selectedId.current) {
+      if (selectedId.current && (!isBackground || detailChannelIdRef.current !== selectedId.current)) {
         const previousId = selectedId.current;
         try {
           selected = await readDetail(server, previousId, controller.signal);
@@ -122,10 +149,13 @@ export function CommunityChannels({
       }
       if (controller.signal.aborted || disposed.current) return;
       setData({ server, ...page, loading: false });
-      setDetail(selected);
+      if (!isBackground || selected) {
+        setDetail((old) => selected || (selectedId.current ? old : null));
+      }
       setUncertain(false);
     } catch (error) {
       if (controller.signal.aborted || disposed.current) return;
+      if (isBackground && ![401, 403, 404].includes(error.status)) return;
       if ([401, 403, 404].includes(error.status)) {
         chatSpacesRef.current = {};
       }
@@ -135,6 +165,8 @@ export function CommunityChannels({
       }
       setData({ ...empty(), loading: false, error });
       setDetail(null);
+    } finally {
+      if (reading.current === controller) reading.current = null;
     }
   }, [actorId, serverId, readDetail, onReloadServer]);
 
@@ -148,6 +180,24 @@ export function CommunityChannels({
       mutation.current?.abort();
     };
   }, [load]);
+
+  // Automatic background polling for server/channels list & transient startup error recovery.
+  useEffect(() => {
+    if (busy || uncertain || acceptedChange) return undefined;
+    const pollMs = data.error && ![401, 403, 404].includes(data.error.status) ? 3500 : 12000;
+    const trigger = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void load(true);
+    };
+    const timer = window.setInterval(trigger, pollMs);
+    window.addEventListener('focus', trigger);
+    document.addEventListener('visibilitychange', trigger);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', trigger);
+      document.removeEventListener('visibilitychange', trigger);
+    };
+  }, [load, busy, uncertain, acceptedChange, data.error]);
 
   const allowed = Boolean(data.server && !data.loading && !busy && !uncertain && !acceptedChange);
   const canCreate = data.server?.effectivePermissions.includes('manage_channels');
@@ -197,6 +247,8 @@ export function CommunityChannels({
       if (body) {
         clearPendingChannel(window.sessionStorage, actorId, serverId, body.clientOperationId);
         setPendingState({ body: null });
+        const nextCat = assignChannelCategory(window.localStorage, serverId, [result.id, result.name], targetCategoryId);
+        setCategoryState(nextCat);
         setName('');
         setTopic('');
         setShowCreateModal(false);
@@ -265,6 +317,13 @@ export function CommunityChannels({
             data.server?.myMembership?.membershipId,
           );
           if (!firstCreatedId) firstCreatedId = created.id;
+          const catMap = {
+            'THÔNG TIN & BẮT ĐẦU': 'info',
+            'KÊNH TRÒ CHUYỆN': 'chat',
+            'HOẠT ĐỘNG & HỖ TRỢ': 'support',
+          };
+          const resolvedCatId = catMap[room.category] || 'chat';
+          setCategoryState(assignChannelCategory(window.localStorage, serverId, [created.id, created.name], resolvedCatId));
           createdCount++;
         } catch (err) {
           if (err.problem?.errorCode === 'NAME_CONFLICT') continue;
@@ -325,13 +384,28 @@ export function CommunityChannels({
     perform((signal) => createChannel(actorId, serverId, body, signal, data.server?.myMembership?.membershipId), body);
   }
 
-  function openCreateWithTemplate(tpl = null) {
+  function openCreateWithTemplate(tpl = null, categoryId = null) {
     setErrors({});
+    if (categoryId) setTargetCategoryId(categoryId);
     if (tpl && !pending) {
       setName(tpl.name);
       setTopic(tpl.topic);
+    } else if (!tpl && !pending) {
+      setName('');
+      setTopic('');
     }
     setShowCreateModal(true);
+  }
+
+  function handleCreateCategory(event) {
+    event.preventDefault();
+    const { state: nextState, created } = addServerCategory(window.localStorage, serverId, newCategoryName);
+    if (!created) return;
+    setCategoryState(nextState);
+    setCollapsedCats((prev) => ({ ...prev, [created.id]: false }));
+    setTargetCategoryId(created.id);
+    setNewCategoryName('');
+    setShowCategoryForm(false);
   }
 
   function toggleCategory(catId) {
@@ -400,12 +474,18 @@ export function CommunityChannels({
   }
 
   const activeServer = data.server || initialServer;
-  const groupedCategories = groupChannelsByCategory(data.items);
+  const groupedCategories = groupChannelsByCategory(data.items, categoryState);
+  const visibleCategories = canCreate
+    ? groupedCategories
+    : groupedCategories.filter((cat) => cat.items.length > 0);
   const displayUser = author?.displayName || author?.username || 'Tài khoản';
+  const isServerOwner = Boolean(activeServer && activeServer.ownerUserId === actorId);
+  const serverPermissions = activeServer?.effectivePermissions || [];
+  const isServerAdmin = Boolean(isServerOwner || serverPermissions.length > 0);
 
   return (
     <main className="community-stage channel-workspace-stage" aria-busy={data.loading || busy}>
-      <div className="community-channel-layout channel-app-grid">
+      <div className="community-channel-layout channel-app-grid" style={{ '--channel-sidebar-width': `${sidebarWidth}px` }}>
         <aside className="community-section channel-sidebar" aria-label="Danh sách phòng">
           <div className="discord-server-header">
             <div className="discord-server-header__top">
@@ -417,11 +497,14 @@ export function CommunityChannels({
                 <button
                   type="button"
                   className="btn btn--secondary btn-sm discord-settings-trigger"
-                  onClick={() => setShowServerSettings(true)}
+                  onClick={() => {
+                    setShowServerPermissions(false);
+                    setShowServerSettings(true);
+                  }}
                   aria-label="Cài đặt trang"
                   title="Xem thông tin máy chủ, tư cách thành viên và quản lý vai trò"
                 >
-                  ⚙️ Cài đặt trang
+                  <span aria-hidden="true">⚙</span>
                 </button>
               )}
             </div>
@@ -435,27 +518,6 @@ export function CommunityChannels({
                 {backLabel}
               </button>
             </div>
-
-            {data.server && canCreate && (
-              <div className="discord-sidebar-actions">
-                <button
-                  type="button"
-                  className="btn btn--primary btn-sm channel-create-trigger"
-                  disabled={!allowed}
-                  onClick={() => openCreateWithTemplate()}
-                >
-                  + Tạo phòng mới
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn-sm discord-pack-trigger"
-                  disabled={!allowed}
-                  onClick={() => setPackModalState({ open: true, packId: DISCORD_CHANNEL_PACKS[0].id })}
-                >
-                  ✨ Mẫu bộ phòng
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="channel-sidebar__scroll">
@@ -465,63 +527,104 @@ export function CommunityChannels({
               </div>
             )}
 
+            {data.server && canCreate && (
+              <div className="discord-category-toolbar">
+                <span>DANH MỤC PHÒNG</span>
+                <button
+                  type="button"
+                  className="discord-add-category-btn"
+                  disabled={!allowed}
+                  onClick={() => setShowCategoryForm((v) => !v)}
+                  aria-label="Tạo danh mục mới"
+                >
+                  {showCategoryForm ? 'Đóng' : '+ Danh mục'}
+                </button>
+              </div>
+            )}
+
+            {data.server && canCreate && showCategoryForm && (
+              <form className="discord-inline-category-form" onSubmit={handleCreateCategory}>
+                <input
+                  type="text"
+                  aria-label="Tên danh mục mới"
+                  placeholder="Ví dụ: Thông tin bắt đầu…"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  maxLength={60}
+                  autoFocus
+                />
+                <button type="submit" className="btn btn--primary btn-sm" disabled={!newCategoryName.trim()}>
+                  Tạo
+                </button>
+              </form>
+            )}
+
             {data.server && (
               <div className="community-channel-list">
-                {groupedCategories
-                  .filter((cat) => cat.items.length > 0)
-                  .map((cat) => {
-                    const isCollapsed = Boolean(collapsedCats[cat.id]);
-                    return (
-                      <div className="discord-category-group" key={cat.id}>
-                        <div className="discord-category-row">
+                {visibleCategories.map((cat) => {
+                  const isCollapsed = Boolean(collapsedCats[cat.id]);
+                  return (
+                    <div className="discord-category-group" key={cat.id}>
+                      <div className="discord-category-row">
+                        <button
+                          type="button"
+                          className="discord-category-toggle"
+                          onClick={() => toggleCategory(cat.id)}
+                          aria-expanded={!isCollapsed}
+                        >
+                          <span className={`discord-category-chevron${isCollapsed ? ' is-collapsed' : ''}`} aria-hidden="true">
+                            ▾
+                          </span>
+                          <span>{cat.label}</span>
+                        </button>
+                        {canCreate && (
                           <button
                             type="button"
-                            className="discord-category-toggle"
-                            onClick={() => toggleCategory(cat.id)}
-                            aria-expanded={!isCollapsed}
+                            className="discord-category-add"
+                            disabled={!allowed}
+                            onClick={() => openCreateWithTemplate(null, cat.id)}
+                            title={`Tạo phòng trong ${cat.label}`}
+                            aria-label={`Tạo phòng trong ${cat.label}`}
                           >
-                            <span className={`discord-category-chevron${isCollapsed ? ' is-collapsed' : ''}`} aria-hidden="true">
-                              ▾
-                            </span>
-                            <span>{cat.label}</span>
+                            +
                           </button>
-                          {canCreate && (
+                        )}
+                      </div>
+
+                      {!isCollapsed && cat.items.map((channel) => {
+                        const isActive = detail?.channel?.id === channel.id;
+                        return (
+                          <article className={`community-channel${isActive ? ' is-active' : ''}`} key={channel.id}>
                             <button
                               type="button"
-                              className="discord-category-add"
+                              className="channel-nav-btn"
                               disabled={!allowed}
-                              onClick={() => openCreateWithTemplate(cat.defaultTemplate)}
-                              title={`Tạo phòng trong mục ${cat.label}`}
-                              aria-label={`Thêm nhanh vào ${cat.label}`}
+                              onClick={() => select(channel.id)}
+                              aria-label={`Mở phòng ${channel.name}`}
+                              aria-current={isActive ? 'true' : undefined}
                             >
-                              +
+                              <span className="channel-nav-btn__prefix" aria-hidden="true">
+                                {channel.kind === 'text' ? '#' : '🔊'}
+                              </span>
+                              <span className="channel-nav-btn__name">{channel.name}</span>
                             </button>
-                          )}
-                        </div>
+                          </article>
+                        );
+                      })}
 
-                        {!isCollapsed && cat.items.map((channel) => {
-                          const isActive = detail?.channel?.id === channel.id;
-                          return (
-                            <article className={`community-channel${isActive ? ' is-active' : ''}`} key={channel.id}>
-                              <button
-                                type="button"
-                                className="channel-nav-btn"
-                                disabled={!allowed}
-                                onClick={() => select(channel.id)}
-                                aria-label={`Mở phòng ${channel.name}`}
-                                aria-current={isActive ? 'true' : undefined}
-                              >
-                                <span className="channel-nav-btn__prefix" aria-hidden="true">
-                                  {channel.kind === 'text' ? '#' : '🔊'}
-                                </span>
-                                <span className="channel-nav-btn__name">{channel.name}</span>
-                              </button>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
+                      {!isCollapsed && canCreate && cat.items.length === 0 && (
+                        <button
+                          type="button"
+                          className="discord-empty-cat-add"
+                          disabled={!allowed}
+                          onClick={() => openCreateWithTemplate(null, cat.id)}
+                        >
+                          + Tạo phòng trong mục này
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -574,6 +677,8 @@ export function CommunityChannels({
           </div>
         </aside>
 
+        <ChatSidebarResize width={sidebarWidth} onChange={setSidebarWidth} label="Chỉnh độ rộng danh sách phòng" />
+
         <section className="community-section community-channel-detail channel-main-panel">
           {(data.loading || data.error || (notice && !createDialogOpen) || pendingState.error) && (
             <div className="channel-pinned-banners">
@@ -606,6 +711,7 @@ export function CommunityChannels({
               chatSpacesRef={chatSpacesRef}
               activeTabsRef={activeTabsRef}
               onOpenProfile={onOpenProfile}
+              notify={notify}
               onChannelUnavailable={load}
               detail={detail}
               allowed={allowed && !detail.membersLoading}
@@ -613,6 +719,14 @@ export function CommunityChannels({
               onQuickCreateChannel={(tpl) => openCreateWithTemplate(tpl)}
               onOpenDiscordPacks={() => setPackModalState({ open: true, packId: DISCORD_CHANNEL_PACKS[0].id })}
               onUpdate={(body) => perform((signal) => updateChannel(actorId, serverId, detail.channel.id, body, signal, data.server?.myMembership?.membershipId))}
+              onDelete={() => perform(async (signal) => {
+                const { id, version } = detail.channel;
+                await deleteChannel(actorId, serverId, id, version, signal, data.server?.myMembership?.membershipId);
+                delete chatSpacesRef.current[id];
+                delete activeTabsRef.current[id];
+                purgeChannelPages(window.localStorage, actorId, serverId, id);
+                selectedId.current = null;
+              })}
               onAccess={(body) => perform((signal) => replaceChannelAccess(actorId, serverId, detail.channel.id, body, signal, data.server?.myMembership?.membershipId))}
               onMoreMembers={moreMembers}
             />
@@ -621,11 +735,67 @@ export function CommunityChannels({
               <div className="channel-welcome-stage">
                 <span className="channel-welcome-stage__mark" aria-hidden="true">#</span>
                 <h2>Chào mừng đến {data.server.name}</h2>
-                <p>Chọn một kênh ở thanh danh mục bên trái để trò chuyện, hoặc khởi tạo nhanh cấu trúc phòng theo mẫu Discord.</p>
+                <p>
+                  {data.items.length === 0 && canCreate
+                    ? 'Cộng đồng mới chưa có phòng nào. Hãy chọn nhanh một mẫu bộ phòng bên dưới để khởi tạo hàng loạt, hoặc tự tạo phòng & danh mục theo ý bạn.'
+                    : 'Chọn một phòng ở thanh danh mục bên trái để bắt đầu trò chuyện.'}
+                </p>
+
+                {data.items.length === 0 && canCreate && (
+                  <>
+                    <div className="channel-welcome-cta-row">
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        disabled={!allowed}
+                        onClick={() => openCreateWithTemplate(null, 'chat')}
+                      >
+                        + Tạo phòng tùy ý
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={!allowed}
+                        onClick={() => setShowCategoryForm(true)}
+                      >
+                        + Tạo danh mục mới
+                      </button>
+                    </div>
+
+                    <div className="channel-welcome-block">
+                      <p className="eyebrow">MẪU BỘ PHÒNG KHỞI TẠO NHANH CHO CỘNG ĐỒNG MỚI</p>
+                      <div className="discord-welcome-packs">
+                        {DISCORD_CHANNEL_PACKS.map((pack) => (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            className="discord-welcome-pack-card"
+                            disabled={!allowed}
+                            onClick={() => setPackModalState({ open: true, packId: pack.id })}
+                          >
+                            <div className="discord-welcome-pack-card__head">
+                              <span className="discord-welcome-pack-card__icon" aria-hidden="true">{pack.icon}</span>
+                              <div>
+                                <strong>{pack.title}</strong>
+                                <small>{pack.channels.length} kênh phân mục sẵn</small>
+                              </div>
+                            </div>
+                            <p>{pack.subtitle}</p>
+                            <div className="discord-welcome-pack-card__tags">
+                              {pack.channels.slice(0, 4).map((ch) => (
+                                <span key={ch.name}>#{ch.name}</span>
+                              ))}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {data.items.length > 0 && (
                   <div className="channel-welcome-block">
-                    <p className="eyebrow">VÀO NHANH KÊNH HIỆN CÓ</p>
+                    <p className="eyebrow">VÀO NHANH PHÒNG HIỆN CÓ</p>
                     <div className="channel-quick-cards">
                       {data.items.slice(0, 4).map((ch) => (
                         <button
@@ -637,37 +807,6 @@ export function CommunityChannels({
                         >
                           <strong>#{ch.name}</strong>
                           <span>{ch.topic || 'Nhấn để mở trò chuyện & các trang mẫu trong phòng'}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {canCreate && (
-                  <div className="channel-welcome-block">
-                    <p className="eyebrow">MẪU DANH SÁCH PHÒNG KIỂU DISCORD (1 CHẠM)</p>
-                    <div className="discord-welcome-packs">
-                      {DISCORD_CHANNEL_PACKS.map((pack) => (
-                        <button
-                          key={pack.id}
-                          type="button"
-                          className="discord-welcome-pack-card"
-                          disabled={!allowed}
-                          onClick={() => setPackModalState({ open: true, packId: pack.id })}
-                        >
-                          <div className="discord-welcome-pack-card__head">
-                            <span className="discord-welcome-pack-card__icon" aria-hidden="true">{pack.icon}</span>
-                            <div>
-                              <strong>{pack.title}</strong>
-                              <small>{pack.channels.length} kênh phân mục sẵn</small>
-                            </div>
-                          </div>
-                          <p>{pack.subtitle}</p>
-                          <div className="discord-welcome-pack-card__tags">
-                            {pack.channels.slice(0, 4).map((ch) => (
-                              <span key={ch.name}>#{ch.name}</span>
-                            ))}
-                          </div>
                         </button>
                       ))}
                     </div>
@@ -723,6 +862,40 @@ export function CommunityChannels({
                   Có yêu cầu tạo chưa được xác nhận. Kiểm tra kết quả của yêu cầu đã lưu.
                 </p>
               )}
+              {!pending && (
+                <div className="channel-template-picker">
+                  <span className="channel-template-picker__label">Gợi ý tạo nhanh (tùy chọn)</span>
+                  <div className="channel-template-chips">
+                    {QUICK_CHANNEL_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className={`channel-template-chip${name === tpl.name ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          setName(tpl.name);
+                          setTopic(tpl.topic);
+                        }}
+                      >
+                        <span aria-hidden="true">{tpl.icon}</span>
+                        <span>{tpl.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <label htmlFor="community-channel-create-category">Danh mục chứa phòng</label>
+              <select
+                id="community-channel-create-category"
+                value={targetCategoryId}
+                onChange={(event) => setTargetCategoryId(event.target.value)}
+                disabled={!allowed}
+              >
+                {groupedCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.label}</option>
+                ))}
+              </select>
+
               <label htmlFor="community-channel-create-name">Tên phòng mới</label>
               <input
                 id="community-channel-create-name"
@@ -788,7 +961,7 @@ export function CommunityChannels({
             aria-label="Cài đặt trang cộng đồng"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="community-modal-header">
+            <header className="community-modal-header server-settings-modal-header">
               <div>
                 <p className="eyebrow">CÀI ĐẶT MÁY CHỦ</p>
                 <h2>Cài đặt trang · {activeServer.name}</h2>
@@ -809,50 +982,84 @@ export function CommunityChannels({
                   {initials(activeServer.name)}
                 </span>
                 <div className="server-settings-hero__copy">
-                  <h3>{activeServer.name}</h3>
-                  <div className="community-badges">
-                    <span>{activeServer.visibility === 'private' ? 'Riêng tư' : 'Công khai'}</span>
-                    {activeServer.visibility === 'public' && (
-                      <span>{activeServer.joinMode === 'approval' ? 'Chờ duyệt tham gia' : 'Tham gia ngay'}</span>
-                    )}
+                  <div className="server-settings-hero__title-row">
+                    <h3>{activeServer.name}</h3>
+                    <div className="community-badges">
+                      <span>{activeServer.visibility === 'private' ? 'Riêng tư' : 'Công khai'}</span>
+                      {activeServer.visibility === 'public' && (
+                        <span>{activeServer.joinMode === 'approval' ? 'Chờ duyệt tham gia' : 'Tham gia ngay'}</span>
+                      )}
+                    </div>
                   </div>
-                  <p className="community-description">{activeServer.description || 'Chưa có mô tả.'}</p>
+                  <p className="community-description">{activeServer.description || 'Chưa có mô tả cho cộng đồng này.'}</p>
                 </div>
               </div>
 
               <section className="server-settings-section">
                 <h3>Tư cách của bạn</h3>
-                <div className="community-status-pills">
-                  <span className="community-status-pill is-highlight">
-                    {activeServer.myMembership?.status === 'active' ? 'Đang tham gia' : 'Thành viên'}
-                  </span>
-                  <span className="community-status-pill">
-                    {activeServer.ownerUserId === actorId ? 'Bạn là chủ sở hữu.' : 'Bạn là thành viên.'}
-                  </span>
-                  {activeServer.myMembership?.joinedAt && (
-                    <span className="community-status-pill is-muted">
-                      Tham gia từ {new Date(activeServer.myMembership.joinedAt).toLocaleDateString('vi-VN')}
+                <div className="server-settings-grid">
+                  <div className="server-settings-stat">
+                    <span className="server-settings-stat__label">Trạng thái</span>
+                    <span className="community-status-pill is-highlight">
+                      {activeServer.myMembership?.status === 'active' ? 'Đang tham gia' : 'Thành viên'}
                     </span>
+                  </div>
+                  <div className="server-settings-stat">
+                    <span className="server-settings-stat__label">Vai trò</span>
+                    <span className="community-status-pill">
+                      {isServerOwner ? 'Bạn là chủ sở hữu.' : isServerAdmin ? 'Quản trị viên' : 'Bạn là thành viên.'}
+                    </span>
+                  </div>
+                  {activeServer.myMembership?.joinedAt && (
+                    <div className="server-settings-stat">
+                      <span className="server-settings-stat__label">Ngày tham gia</span>
+                      <span className="community-status-pill is-muted">
+                        Tham gia từ {new Date(activeServer.myMembership.joinedAt).toLocaleDateString('vi-VN')}
+                      </span>
+                    </div>
                   )}
                 </div>
               </section>
 
-              <section className="server-settings-section">
-                <h3>Quyền quản lý hiện tại</h3>
-                {activeServer.effectivePermissions?.length ? (
-                  <ul className="community-permission-chips">
-                    {activeServer.effectivePermissions.map((code) => (
-                      <li key={code}>{permissionLabels[code] || 'Quyền quản lý khác'}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="community-help">Bạn chưa được cấp quyền quản lý.</p>
-                )}
-              </section>
+              {isServerAdmin && (
+                <section className="server-settings-section server-permissions-accordion">
+                  <button
+                    type="button"
+                    className="server-permissions-toggle"
+                    aria-expanded={showServerPermissions}
+                    onClick={() => setShowServerPermissions((prev) => !prev)}
+                  >
+                    <div className="server-permissions-toggle__title">
+                      <span>Quyền quản lý hiện tại</span>
+                      <small>{serverPermissions.length} quyền</small>
+                    </div>
+                    <span
+                      className={`server-permissions-chevron${showServerPermissions ? ' is-open' : ''}`}
+                      aria-hidden="true"
+                    >
+                      ^
+                    </span>
+                  </button>
+
+                  {showServerPermissions && (
+                    <div className="server-permissions-body">
+                      {serverPermissions.length ? (
+                        <ul className="community-permission-chips">
+                          {serverPermissions.map((code) => (
+                            <li key={code}>{permissionLabels[code] || 'Quyền quản lý khác'}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="community-help">Bạn chưa được cấp quyền quản lý.</p>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
 
-            <div className="community-modal-actions">
-              {activeServer.ownerUserId === actorId && onManage && (
+            <div className="community-modal-actions server-settings-footer">
+              {isServerOwner && onManage && (
                 <button
                   type="button"
                   className="btn btn--primary"
@@ -895,6 +1102,7 @@ function ChannelEditor({
   chatSpacesRef,
   activeTabsRef,
   onOpenProfile,
+  notify,
   onChannelUnavailable,
   detail,
   allowed,
@@ -902,10 +1110,13 @@ function ChannelEditor({
   onQuickCreateChannel,
   onOpenDiscordPacks,
   onUpdate,
+  onDelete,
   onAccess,
   onMoreMembers,
 }) {
   const { channel, acl, roles = [], members = [] } = detail;
+  const [connectionState, setConnectionState] = useState('connecting');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const hasSettings = Boolean(canEdit || acl);
 
   const [activeTab, setActiveTabState] = useState(() => {
@@ -1041,7 +1252,10 @@ function ChannelEditor({
           <span className="channel-room-hash" aria-hidden="true">
             {channel.kind === 'text' ? '#' : '🔊'}
           </span>
-          <h2>{channel.name}</h2>
+          <div className="chat-header__title-line">
+            <h2 title={channel.name}>{channel.name}</h2>
+            {channel.kind === 'text' && <ConnectionIndicator className="channel-chat-status" state={connectionState} />}
+          </div>
           <span className="channel-room-divider" aria-hidden="true" />
           <p className="community-description channel-room-topic">
             {channel.topic || 'Chưa có chủ đề.'}
@@ -1082,6 +1296,8 @@ function ChannelEditor({
           channel={channel}
           spacesRef={chatSpacesRef}
           onOpenProfile={onOpenProfile}
+          notify={notify}
+          onConnectionState={setConnectionState}
           onChannelUnavailable={handleUnavailable}
         />
       </div>
@@ -1142,6 +1358,18 @@ function ChannelEditor({
                     Lưu thông tin phòng
                   </button>
                 </form>
+              )}
+              {channel.kind === 'text' && (
+                <div className="channel-settings-delete">
+                  {confirmDelete ? <>
+                    <p>Xóa phòng “{channel.name}” cho toàn bộ thành viên?</p>
+                    <div className="channel-settings-actions">
+                      <button className="btn btn--danger" type="button" disabled={!allowed} onClick={onDelete}>Xác nhận xóa phòng</button>
+                      <button className="btn btn--secondary" type="button" onClick={() => setConfirmDelete(false)}>Hủy</button>
+                    </div>
+                  </> : <button className="btn btn--danger" type="button" disabled={!allowed}
+                    onClick={() => setConfirmDelete(true)}>Xóa phòng</button>}
+                </div>
               )}
             </div>
           )}

@@ -332,7 +332,7 @@ test('browser DM reconnects after API restart and a forced IP change without res
       await context.addInitScript(value => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(value)), session);
       const page = await context.newPage();
       await page.goto('/#home');
-      await expect(page.getByText('Đã kết nối cập nhật', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible({ timeout: 30_000 });
       pages.push(page);
     }
     const send = async (text) => {
@@ -345,7 +345,7 @@ test('browser DM reconnects after API restart and a forced IP change without res
     const gatewayId = await compose('ps', '-q', 'web-client');
     await compose('restart', 'chat-service');
     await expect.poll(async () => (await request.get('/api/v1/health')).status(), { timeout: 30_000 }).toBe(200);
-    for (const page of pages) await expect(page.getByText('Đã kết nối cập nhật', { exact: true })).toBeVisible({ timeout: 30_000 });
+    for (const page of pages) await expect(page.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible({ timeout: 30_000 });
     await send(`After restart ${randomUUID()}`);
 
     const oldId = await compose('ps', '-q', 'chat-service');
@@ -363,7 +363,7 @@ test('browser DM reconnects after API restart and a forced IP change without res
     expect(await compose('ps', '-q', 'web-client')).toBe(gatewayId);
     await expect.poll(async () => (await request.get('/api/v1/health')).status(), { timeout: 30_000 }).toBe(200);
     for (const page of pages) {
-      await expect(page.getByText('Đã kết nối cập nhật', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(page.locator('.dm-text-message').filter({ hasText: first })).toHaveCount(1);
     }
     await send(`After IP change ${randomUUID()}`);
@@ -402,12 +402,15 @@ test('group UI creates a private conversation and keeps replies, likes and realt
   expect((await request.get(messages, { headers: headers(outsider) })).status()).toBe(404);
   const sent = await request.post(messages, { headers: headers(b), data: { clientMessageId: randomUUID(), content: 'Group live message' } });
   expect(sent.status()).toBe(200); const parent = await sent.json();
+  const likeQuery = new URLSearchParams({ emoji: '👍' });
+  expect((await request.put(`${messages}/${parent.id}/reactions?${likeQuery}`, { headers: headers(b) })).status()).toBe(403);
+  expect((await request.put(`${messages}/${parent.id}/like`, { headers: headers(b) })).status()).toBe(403);
+  expect((await request.get(`${messages}/reactions?ids=${parent.id}`, { headers: headers(outsider) })).status()).toBe(404);
   const row = page.locator(`[data-message-id="${parent.id}"]`);
   await expect(row).toContainText('Group live message');
-  await row.locator('.dm-text-content').hover();
-  await row.getByRole('button', { name: 'Thích tin nhắn', exact: true }).click();
-  await expect(row.getByRole('button', { name: 'Bỏ thích tin nhắn', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await row.locator('.dm-text-content').hover();
+  await row.getByRole('button', { name: 'Thả cảm xúc', exact: true }).click();
+  await row.getByRole('button', { name: 'Thích', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Thích, 1 lượt', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await row.getByRole('button', { name: 'Trả lời', exact: true }).click();
   await page.getByRole('textbox', { name: 'Nội dung tin nhắn', exact: true }).fill('A group reply');
   const reply = page.waitForResponse(r => new URL(r.url()).pathname === messages && r.request().method() === 'POST');
@@ -418,4 +421,139 @@ test('group UI creates a private conversation and keeps replies, likes and realt
   const items = (await history.json()).items;
   expect(items.find(m => m.id === parent.id).likes).toEqual({ count: 1, likedByMe: false });
   expect(items.at(-1).reply.id).toBe(parent.id);
+  const ownRow = page.locator(`[data-message-id="${items.at(-1).id}"]`);
+  await expect(ownRow.getByRole('button', { name: 'Thả cảm xúc' })).toHaveCount(0);
 });
+
+test('direct reactions persist, stay scoped and reject the author', async ({ request }) => {
+  const a = await actor(request), b = await actor(request), outsider = await actor(request);
+  const direct = await request.post('/api/v1/direct-conversations', { headers: headers(a), data: { peerUserId: b.user.id } });
+  expect(direct.ok()).toBeTruthy();
+  await checkReactions(request, `/api/v1/direct-conversations/${(await direct.json()).id}/messages`, a, b, outsider);
+});
+
+test('group settings rename and delete only for the owner', async ({ page, request }) => {
+  const owner = await actor(request), member = await actor(request), other = await actor(request);
+  const id = randomUUID();
+  const name = 'Group settings check';
+  expect((await request.post('/api/v1/group-conversations', {
+    headers: headers(owner), data: { id, name, memberIds: [member.user.id, other.user.id] },
+  })).status()).toBe(200);
+  const route = `/api/v1/group-conversations/${id}`;
+  expect((await request.patch(route, { headers: headers(member), data: { name: 'No edit', expectedName: name } })).status()).toBe(403);
+  expect((await request.delete(route, { headers: headers(member) })).status()).toBe(403);
+
+  await page.addInitScript(session => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session)), owner);
+  await page.goto('/#home');
+  await page.getByRole('button', { name: 'Chat nhóm', exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  const status = page.getByRole('status', { name: 'Đã kết nối cập nhật' });
+  await expect(status).toHaveAttribute('data-state', 'online');
+  await expect(status).toBeEmpty();
+
+  const open = page.getByRole('button', { name: 'Cài đặt nhóm' });
+  const dialog = page.getByRole('dialog', { name: 'Cài đặt nhóm' });
+  await open.click();
+  await dialog.getByLabel('Tên nhóm').fill('Renamed gateway group');
+  await dialog.getByRole('button', { name: 'Lưu tên nhóm' }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed gateway group' })).toBeVisible();
+  await open.click();
+  await dialog.getByRole('button', { name: 'Xóa nhóm', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận xóa nhóm' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Renamed gateway group' })).toHaveCount(0);
+  expect((await request.get(`${route}/messages`, { headers: headers(member) })).status()).toBe(404);
+  const list = await request.get('/api/v1/group-conversations', { headers: headers(member) });
+  expect((await list.json()).items.some(group => group.id === id)).toBe(false);
+});
+
+test('typing waves stay on the receiving side of direct and group chats', async ({ browser, request }) => {
+  const a = await actor(request), b = await actor(request), c = await actor(request);
+  await conversation(request, a, b);
+  const group = await request.post('/api/v1/group-conversations', {
+    headers: headers(a), data: { id: randomUUID(), name: 'Typing check', memberIds: [b.user.id, c.user.id] },
+  });
+  expect(group.status()).toBe(200);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })]);
+  try {
+    const pages = await Promise.all(contexts.map(async (context, index) => {
+      await context.addInitScript(session => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session)), [a, b][index]);
+      const page = await context.newPage();
+      await page.goto('/#home');
+      return page;
+    }));
+    for (const mode of ['Trực tiếp', 'Chat nhóm']) {
+      for (const page of pages) {
+        await page.getByRole('button', { name: mode, exact: true }).click();
+        await expect(page.locator('.dm-connection-state')).toHaveAttribute('data-state', 'online');
+      }
+      const draft = pages[0].getByRole('textbox', { name: 'Nội dung tin nhắn' });
+      await draft.fill('Typing check');
+      if (mode === 'Chat nhóm') {
+        await expect.poll(async () => {
+          await draft.press('Space');
+          return pages[1].locator('.chat-typing').textContent();
+        }, { intervals: [500, 500, 1000] }).toContain('đang nhắn tin');
+        await draft.fill('Typing check');
+      }
+      await expect(pages[1].locator('.chat-typing')).toContainText('đang nhắn tin');
+      await expect(pages[1].locator('.chat-typing__dots i')).toHaveCount(3);
+      await expect(pages[0].locator('.chat-typing')).toBeEmpty();
+      await pages[0].getByRole('button', { name: 'Gửi', exact: true }).click();
+      await expect(pages[1].getByText('Typing check', { exact: true }).last()).toBeVisible();
+      await expect(pages[1].locator('.chat-typing')).toBeEmpty();
+      if (mode === 'Trực tiếp') {
+        const message = pages[1].locator('.dm-text-message').filter({ hasText: 'Typing check' });
+        const composer = pages[1].locator('.dm-text-composer');
+        const before = await message.boundingBox();
+        const composerBefore = await composer.boundingBox();
+        await message.getByRole('button', { name: 'Tùy chọn tin nhắn' }).click();
+        expect(await message.boundingBox()).toEqual(before);
+        expect(await composer.boundingBox()).toEqual(composerBefore);
+        await message.getByRole('button', { name: 'Sao chép nội dung' }).click();
+        await expect(pages[1].locator('.toast-container')).toHaveText(/Đã sao chép tin nhắn/);
+        expect(await message.boundingBox()).toEqual(before);
+        expect(await composer.boundingBox()).toEqual(composerBefore);
+      }
+    }
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
+test('channel reactions persist, stay scoped and reject the author', async ({ request }) => {
+  const a = await actor(request), b = await actor(request), outsider = await actor(request);
+  const serverResponse = await request.post('/api/v1/servers', { headers: headers(a),
+    data: { clientOperationId: randomUUID(), name: 'Reactions gateway', visibility: 'public' } });
+  expect(serverResponse.status()).toBe(201);
+  const server = await serverResponse.json();
+  const roomResponse = await request.post(`/api/v1/servers/${server.id}/channels`, {
+    headers: { ...headers(a), 'X-SCDC-Membership-Id': server.myMembership.membershipId },
+    data: { clientOperationId: randomUUID(), name: 'reactions' },
+  });
+  expect(roomResponse.status()).toBe(201);
+  expect((await request.post(`/api/v1/servers/${server.id}/join`, { headers: headers(b) })).status()).toBe(200);
+  const room = await roomResponse.json();
+  await checkReactions(request, `/api/v1/servers/${server.id}/channels/${room.id}/messages`, a, b, outsider);
+});
+
+async function checkReactions(request, path, author, reader, outsider) {
+  const sent = await request.post(path, { headers: headers(author), data: { clientMessageId: randomUUID(), content: 'Reaction check' } });
+  expect(sent.status()).toBe(200);
+  const { id } = await sent.json();
+  const read = `${path}/reactions?ids=${id}`;
+  const set = `${path}/${id}/reactions?${new URLSearchParams({ emoji: '🎉' })}`;
+  expect((await request.put(set, { headers: headers(author) })).status()).toBe(403);
+  expect((await request.get(read, { headers: headers(outsider) })).status()).toBe(404);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await request.put(set, { headers: headers(reader) });
+    expect(result.status()).toBe(200);
+    expect(await result.json()).toEqual([{ emoji: '🎉', count: 1, reactedByMe: true }]);
+  }
+  const loaded = await request.get(read, { headers: headers(author) });
+  expect(loaded.status()).toBe(200);
+  expect((await loaded.json())[id]).toEqual([{ emoji: '🎉', count: 1, reactedByMe: false }]);
+  const removed = await request.delete(set, { headers: headers(reader) });
+  expect(removed.status()).toBe(200);
+  expect(await removed.json()).toEqual([]);
+}

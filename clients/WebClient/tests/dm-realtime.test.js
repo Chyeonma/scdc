@@ -57,7 +57,7 @@ test('group presence and like notifications stay in the selected subscription', 
   const likes = [];
   const options = { onMessage: s.onMessage, loadHistory: async () => true,
     onTyping: event => typing.push(event.userId), onLikesChanged: event => likes.push(event.messageId) };
-  await s.rt.select('group', options);
+  await s.rt.select('group', { ...options, group: true });
   s.rt.reportTyping('other');
   s.rt.reportTyping('group');
   s.rt.reportTyping('group');
@@ -67,7 +67,11 @@ test('group presence and like notifications stay in the selected subscription', 
   s.hub.handlers.get('GroupLikesChanged')({ conversationId: 'group', messageId: 'included' });
   await s.rt.select('next', options);
   s.hub.handlers.get('GroupTyping')({ conversationId: 'group', userId: 'late' });
-  assert.deepEqual(typing, ['member']);
+  s.hub.handlers.get('GroupTyping')({ conversationId: 'next', userId: 'wrong-kind' });
+  s.rt.reportTyping('next');
+  s.hub.handlers.get('DirectTyping')({ conversationId: 'next', userId: 'direct-peer' });
+  assert.deepEqual(s.hub.calls.filter(call => call[0] === 'ReportDirectTyping'), [['ReportDirectTyping','next']]);
+  assert.deepEqual(typing, ['member', 'direct-peer']);
   assert.deepEqual(likes, ['included']);
   await s.rt.stop();
 });

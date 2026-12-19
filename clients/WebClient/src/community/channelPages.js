@@ -1,7 +1,10 @@
 const STORAGE_PREFIX = 'scdc.channel.pages.v1';
+const SERVER_CATEGORY_PREFIX = 'scdc.server.categories.v1';
 
 const storageKey = (actorId, serverId, channelId) =>
   `${STORAGE_PREFIX}:${actorId}:${serverId}:${channelId}`;
+
+const categoryStorageKey = (serverId) => `${SERVER_CATEGORY_PREFIX}:${serverId}`;
 
 const uid = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -315,16 +318,97 @@ export function categorizeChannelName(rawName = '') {
   return 'chat';
 }
 
-export function groupChannelsByCategory(channels = []) {
-  const buckets = new Map(DISCORD_CHANNEL_CATEGORIES.map((cat) => [cat.id, []]));
+export function groupChannelsByCategory(channels = [], categoryState = null) {
+  const customCategories = Array.isArray(categoryState?.customCategories) ? categoryState.customCategories : [];
+  const assignments = categoryState?.assignments && typeof categoryState.assignments === 'object'
+    ? categoryState.assignments
+    : {};
+  const allCategories = [...DISCORD_CHANNEL_CATEGORIES, ...customCategories];
+  const validIds = new Set(allCategories.map((cat) => cat.id));
+  const buckets = new Map(allCategories.map((cat) => [cat.id, []]));
+
   for (const ch of channels) {
-    const catId = categorizeChannelName(ch.name);
-    buckets.get(catId)?.push(ch);
+    const byId = ch?.id ? assignments[ch.id] : null;
+    const byName = assignments[normalizeKey(ch?.name)];
+    const assigned = validIds.has(byId) ? byId : validIds.has(byName) ? byName : categorizeChannelName(ch?.name);
+    buckets.get(assigned)?.push(ch);
   }
-  return DISCORD_CHANNEL_CATEGORIES.map((cat) => ({
+  return allCategories.map((cat) => ({
     ...cat,
     items: buckets.get(cat.id) || [],
   }));
+}
+
+export function loadServerCategories(storage, serverId) {
+  const emptyState = { customCategories: [], assignments: {} };
+  if (!storage || !serverId) return emptyState;
+  try {
+    const raw = storage.getItem(categoryStorageKey(serverId));
+    if (!raw) return emptyState;
+    const parsed = JSON.parse(raw);
+    return {
+      customCategories: Array.isArray(parsed?.customCategories)
+        ? parsed.customCategories.filter((c) => c?.id && c?.label)
+        : [],
+      assignments: parsed?.assignments && typeof parsed.assignments === 'object' ? parsed.assignments : {},
+    };
+  } catch {
+    return emptyState;
+  }
+}
+
+function saveServerCategories(storage, serverId, nextState) {
+  if (!storage || !serverId) return;
+  try {
+    storage.setItem(categoryStorageKey(serverId), JSON.stringify(nextState));
+  } catch {
+    // Ignore storage errors so UI state updates remain uninterrupted.
+  }
+}
+
+export function addServerCategory(storage, serverId, rawLabel) {
+  const trimmed = String(rawLabel || '').trim();
+  const current = loadServerCategories(storage, serverId);
+  if (!trimmed) return { state: current, created: null };
+  const label = trimmed.toLocaleUpperCase('vi-VN');
+  const existing = [...DISCORD_CHANNEL_CATEGORIES, ...current.customCategories].find(
+    (cat) => normalizeKey(cat.label) === normalizeKey(label),
+  );
+  if (existing) return { state: current, created: existing };
+  const created = {
+    id: `cat-${uid().slice(0, 8)}`,
+    label,
+    custom: true,
+    defaultTemplate: null,
+  };
+  const nextState = {
+    ...current,
+    customCategories: [...current.customCategories, created],
+  };
+  saveServerCategories(storage, serverId, nextState);
+  return { state: nextState, created };
+}
+
+export function assignChannelCategory(storage, serverId, channelKeys, categoryId) {
+  const current = loadServerCategories(storage, serverId);
+  if (!categoryId || !channelKeys) return current;
+  const validIds = new Set([
+    ...DISCORD_CHANNEL_CATEGORIES.map((c) => c.id),
+    ...current.customCategories.map((c) => c.id),
+  ]);
+  if (!validIds.has(categoryId)) return current;
+  const keys = Array.isArray(channelKeys) ? channelKeys : [channelKeys];
+  const nextAssignments = { ...current.assignments };
+  for (const key of keys) {
+    if (!key) continue;
+    const normalized = typeof key === 'string' && key.includes('-') && /^[0-9a-f-]{36}$/i.test(key)
+      ? key
+      : normalizeKey(key);
+    if (normalized) nextAssignments[normalized] = categoryId;
+  }
+  const nextState = { ...current, assignments: nextAssignments };
+  saveServerCategories(storage, serverId, nextState);
+  return nextState;
 }
 
 export const DISCORD_CHANNEL_PACKS = [

@@ -415,6 +415,14 @@ export function createGroupConversation(body, { signal, expectedActorId } = {}) 
   return api('/group-conversations', { method: 'POST', body, retry: false, signal, expectedActorId });
 }
 
+export function renameGroupConversation(id, body, actorId, signal) {
+  return api(`/group-conversations/${encodeURIComponent(id)}`, { method: 'PATCH', body, actorId, signal, retry: false });
+}
+
+export function deleteGroupConversation(id, actorId, signal) {
+  return api(`/group-conversations/${encodeURIComponent(id)}`, { method: 'DELETE', actorId, signal, retry: false, expectedStatus: 204 });
+}
+
 export function listGroupConversations({ cursor = null, limit = 20, signal, expectedActorId } = {}) {
   const parameters = new URLSearchParams({ limit: String(limit) });
   if (cursor !== null) parameters.set('cursor', cursor);

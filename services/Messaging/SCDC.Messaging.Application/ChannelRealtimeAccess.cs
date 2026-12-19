@@ -80,6 +80,31 @@ internal sealed class ChannelRealtimeAccess(
         }
     }
 
+    public async Task<bool> WithTypingAccessAsync(AuthenticatedSession actor, Guid serverId, Guid channelId,
+        Guid membershipId, Func<CancellationToken, Task>? deliver, CancellationToken token)
+    {
+        if (actor.AccessExpiresAt <= clock.GetUtcNow()) return false;
+        try
+        {
+            var (identity, community) = await access.AcquireAsync(actor,
+                deliver is null ? IdentityPurpose.ChannelSend : IdentityPurpose.ChannelRead,
+                serverId, channelId, token, membershipId);
+            await using var owner = await data.BeginChannelAsync(identity, community, token);
+            if (await data.LockChannelSpaceAsync(serverId, channelId, writer: false, token) is null) return false;
+            if (deliver is not null)
+            {
+                await data.EnsureChannelAccessAsync(identity, community, token);
+                using var delivery = CancellationTokenSource.CreateLinkedTokenSource(token);
+                delivery.CancelAfter(TimeSpan.FromMilliseconds(500));
+                await deliver(delivery.Token).WaitAsync(delivery.Token);
+            }
+            await owner.CommitAsync(token);
+            return true;
+        }
+        catch (MessagingAccessFailure) { return false; }
+        catch (MessagingUnavailableException) { return false; }
+    }
+
     public async Task<Result> DeliverAsync(
         AuthenticatedSession actor,
         Guid serverId,

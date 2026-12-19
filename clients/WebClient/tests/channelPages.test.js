@@ -5,6 +5,9 @@ import {
   PAGE_TEMPLATE_CATALOG,
   DISCORD_CHANNEL_CATEGORIES,
   DISCORD_CHANNEL_PACKS,
+  loadServerCategories,
+  addServerCategory,
+  assignChannelCategory,
   groupChannelsByCategory,
   filterMissingPackChannels,
   loadChannelPages,
@@ -128,5 +131,38 @@ test('Discord channel categories group rooms cleanly and Discord starter packs s
   const missing = filterMissingPackChannels(classicPack, [{ id: '1', name: 'CHAO-MUNG' }]);
   assert.equal(missing.some((ch) => ch.name === 'chao-mung'), false);
   assert.ok(missing.length >= 3);
+});
+
+test('custom categories and channel assignments persist cleanly per server and place custom channels correctly', () => {
+  const storage = createMemoryStorage();
+  const initial = loadServerCategories(storage, 'srv-cat-1');
+  assert.deepEqual(initial, { customCategories: [], assignments: {} });
+
+  const { state: afterEmpty, created: ignored } = addServerCategory(storage, 'srv-cat-1', '   ');
+  assert.equal(ignored, null);
+  assert.equal(afterEmpty.customCategories.length, 0);
+
+  const { state: withCat, created } = addServerCategory(storage, 'srv-cat-1', 'Nhóm dự án');
+  assert.ok(created);
+  assert.equal(created.label, 'NHÓM DỰ ÁN');
+  assert.equal(withCat.customCategories.length, 1);
+
+  // Deduplicates matching category names (case-insensitive)
+  const { state: afterDup, created: dup } = addServerCategory(storage, 'srv-cat-1', 'nhóm dự án');
+  assert.equal(dup.id, created.id);
+  assert.equal(afterDup.customCategories.length, 1);
+
+  const afterAssign = assignChannelCategory(storage, 'srv-cat-1', ['11111111-1111-1111-1111-111111111111', 'Sprint 1'], created.id);
+  const grouped = groupChannelsByCategory(
+    [
+      { id: '11111111-1111-1111-1111-111111111111', name: 'Sprint 1', kind: 'text' },
+      { id: '22222222-2222-2222-2222-222222222222', name: 'ngau-nhien', kind: 'text' },
+    ],
+    afterAssign,
+  );
+  const customGroup = grouped.find((g) => g.id === created.id);
+  assert.deepEqual(customGroup.items.map((c) => c.name), ['Sprint 1']);
+  const defaultChat = grouped.find((g) => g.id === 'chat');
+  assert.deepEqual(defaultChat.items.map((c) => c.name), ['ngau-nhien']);
 });
 

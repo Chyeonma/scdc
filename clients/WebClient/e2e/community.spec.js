@@ -55,6 +55,8 @@ test('real login → empty list → private create → detail → list → reloa
   await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
   await expect(page.getByText('Bạn là chủ sở hữu.', { exact: true })).toBeVisible();
   await expect(page.getByText('Đang tham gia', { exact: true })).toBeVisible();
+  await expect(page.getByText('Quản lý phòng', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /Quyền quản lý hiện tại/ }).click();
   await expect(page.getByText('Quản lý phòng', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await page.getByRole('button', { name: '← Cộng đồng của tôi' }).click();
