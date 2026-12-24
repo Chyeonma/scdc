@@ -76,6 +76,9 @@ DO $$ BEGIN
     IF to_regclass('identity.operator_requests') IS NOT NULL THEN
         REVOKE UPDATE,DELETE ON identity.operator_requests FROM scdc_identity;
     END IF;
+    IF to_regclass('identity.current_security_events') IS NOT NULL THEN
+        REVOKE INSERT,UPDATE,DELETE ON identity.current_security_events FROM scdc_identity;
+    END IF;
 END $$;
 
 DO $$ BEGIN

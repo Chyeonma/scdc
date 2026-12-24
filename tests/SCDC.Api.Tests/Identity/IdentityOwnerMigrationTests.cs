@@ -92,6 +92,22 @@ public sealed class IdentityOwnerMigrationTests : IAsyncLifetime
         Assert.Equal(true,await Scalar(runtime,"SELECT has_table_privilege(current_user,'identity.operator_requests','INSERT')"));
         await Assert.ThrowsAsync<PostgresException>(()=>Execute(runtime,"DELETE FROM identity.operator_requests"));
     }
+    [Fact]
+    public async Task Retention_upgrade_requires_operator_baseline_preserves_original_terminal_time_and_replays_by_checksum()
+    {
+        var file=IdentityOwnerMigration.RetentionFileName;
+        var upgrade=await File.ReadAllTextAsync(Path.Combine(Root,"database/postgres/identity",file));
+        await Assert.ThrowsAsync<MigrationPreflightException>(()=>IdentityOwnerMigration.ApplyAsync(target,file,upgrade));
+        await Apply();
+        await IdentityOwnerMigration.ApplyAsync(target,IdentityOwnerMigration.OperatorFileName,await File.ReadAllTextAsync(Path.Combine(Root,"database/postgres/identity",IdentityOwnerMigration.OperatorFileName)));
+        var user=await Seed("Migration fixture");var operation=Guid.NewGuid();
+        await Execute(target,$"INSERT INTO identity.access_changes(operation_id,user_id,routing_generation,owners,phase,payload,command_fingerprint,committed_at) VALUES('{operation}','{user}',1,ARRAY['Community','Messaging'],1,'{{}}','{new string('a',64)}',clock_timestamp()-interval '8 days')");
+        Assert.True(await IdentityOwnerMigration.ApplyAsync(target,file,upgrade));
+        Assert.False(await IdentityOwnerMigration.ApplyAsync(target,file,upgrade));
+        Assert.Equal(true,await Scalar(target,$"SELECT terminal_at=committed_at FROM identity.access_changes WHERE operation_id='{operation}'"));
+        await Assert.ThrowsAsync<MigrationPreflightException>(()=>IdentityOwnerMigration.ApplyAsync(target,file,upgrade+"\n-- drift"));
+    }
+
     private async Task<Guid> Seed(string displayName)
     {
         var id = Guid.NewGuid();

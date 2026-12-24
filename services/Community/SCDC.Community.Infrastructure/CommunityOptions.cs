@@ -5,6 +5,15 @@ public sealed class CommunityOptions
     public const string SectionName = "Modules:Community";
     public string KeyRingPath { get; set; } = "";
     public OperationKeyOptions Operations { get; set; } = new();
+    public CommunityInvitationOptions Invitations { get; set; } = new();
+}
+
+public sealed class CommunityInvitationOptions
+{
+    public string PublicOrigin { get; set; } = "http://localhost:3000";
+    internal bool IsValid() => Uri.TryCreate(PublicOrigin, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
+        && uri.AbsolutePath == "/" && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo);
 }
 
 public sealed class OperationKeyOptions

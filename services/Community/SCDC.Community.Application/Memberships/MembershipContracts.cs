@@ -6,5 +6,5 @@ namespace SCDC.Modules.Community.Features.Memberships.Application;
 
 public interface IMembershipService
 {
-    Task<Result<MembershipView>> JoinAsync(AccountActor actor, Guid serverId, CancellationToken cancellationToken);
+    Task<Result<JoinOutcome>> JoinAsync(AccountActor actor, Guid serverId, CancellationToken cancellationToken);
 }

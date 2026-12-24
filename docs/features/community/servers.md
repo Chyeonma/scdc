@@ -6,7 +6,7 @@ Phần Servers của Community sở hữu thông tin server, chế độ công k
 
 <a id="implementation"></a>
 
-**Trạng thái** (nền `900e226`, 2026-10-13):
+**Trạng thái — 2026-11-30, nhánh `feat/community-w09-w10`:** đã thêm sửa metadata/visibility chỉ chủ, đổi join mode theo quyền và hủy yêu cầu đang chờ cùng commit khi chuyển riêng tư. [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md) ghi phạm vi và kết quả; chuyển chủ/rời vẫn thuộc COM-W11. Chờ review và merge.
 
 | Chức năng | Trạng thái | Bằng chứng |
 |---|---|---|
@@ -412,8 +412,8 @@ Dữ liệu và cách ghi bằng chứng: [dùng chung](../messaging/channel-mes
 
 Phụ thuộc chung: [kế hoạch](../../project/planning.md#community-work-items), [migration](mechanics.md#schema-migration), [vòng đời dữ liệu](../../system/data-lifecycle.md).
 
-- Đổi sang riêng tư cần bằng chứng cùng Memberships.
-- Chuyển chủ cần bằng chứng với việc người nhận rời và guard Identity.
+- COM-W09 đã có API/UI và migration trên nhánh triển khai; chờ review/merge theo [kiểm chứng COM-W09/W10](../../records/verification/community/admission-invitations.md). Chủ sửa metadata; `manage_join_mode` chỉ đổi cách tham gia.
+- COM-W11 còn chuyển chủ và rời, cần bằng chứng người nhận rời/mất hiệu lực. Permit/fence đích theo Q01 trong [hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#câu-hỏi-kỹ-thuật-phải-xử-lý-trong-task) là đầu vào kỹ thuật dùng chung; quy tắc chuyển chủ đã chốt (DEC-076).
 - Tên và tìm kiếm Unicode, version, chống trùng, mapping dữ liệu cũ của tạo và tìm đã có bằng chứng ([đối chiếu test](../../records/verification/community/README.md)); những bằng chứng đó không áp cho đổi sang riêng tư hay chuyển chủ.
 
 ---

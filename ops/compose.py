@@ -98,6 +98,8 @@ class Stack:
         self.gates()
         self.tool("identity-email-migration", "--check")
         self.tool("identity-account-migration", "--check")
+        if not self.rollback:
+            self.tool("community-admission-migration", "--check")
 
     def prepare(self):
         self.tool("identity-keygen")
@@ -128,6 +130,7 @@ class Stack:
                 self.gates()
                 self.tool("identity-email-migration")
                 self.tool("identity-account-migration")
+                self.tool("community-admission-migration")
             self.preflight()
             if action in ("setup", "up"):
                 self.run("up", "-d", "--no-build", "--remove-orphans")

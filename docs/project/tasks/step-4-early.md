@@ -8,7 +8,7 @@ Quy tắc khi nhận việc ở đây:
 - Giao diện làm với **dữ liệu giả** theo [hợp đồng](../../contracts/README.md); không viết backend. Hợp đồng đổi thì giao diện phải sửa theo.
 - Người review là người phụ trách service tương ứng; họ quyết định thẻ có còn đúng hướng không.
 
-**Cập nhật — 2026-11-29:** E4-01 đã tích hợp worker vào Identity hiện tại; năm thẻ còn lại đủ phụ thuộc để nhận việc trong phạm vi ghi trên thẻ. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API trong môi trường phát triển cô lập; đã vào main qua PR #66. Giao diện email và các khoảng trống Identity đã có [ACC-W01 đến 09](step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient); áp dụng phụ thuộc ghi trên từng thẻ.
+**Cập nhật — 2026-11-30:** E4-01 đã tích hợp worker vào Identity hiện tại. E4-06 đã có bản rà tài liệu và nguồn, chờ Sáng review; E4-02 đến E4-05 còn đủ phụ thuộc để nhận việc trong phạm vi ghi trên thẻ. [S3-04](../../records/verification/authentication/s3-04-2026-11-29.md) đã kiểm chứng Gmail thật và API trong môi trường phát triển cô lập; đã vào main qua PR #66. Giao diện email và các khoảng trống Identity đã có [ACC-W01 đến 09](step-4.md#acc-w01--đăng-ký-mở-link-xác-minh-và-gửi-lại-email-trên-webclient); áp dụng phụ thuộc ghi trên từng thẻ.
 
 ## E4-01 · Ghép hoặc bỏ nhánh worker email
 - Nhãn: tech
@@ -57,3 +57,4 @@ Quy tắc khi nhận việc ở đây:
 - Xong khi: các trang liên quan và đầu vào COM-W09, COM-W10 nhất quán; mỗi câu hỏi chặn có người theo dõi và task xử lý. Không đóng toàn bộ OQ-003/OQ-004 khi tính năng và bằng chứng còn thiếu; không tạo DEC mới cho quy tắc đã được xác nhận.
 - Phụ thuộc: không.
 - Khả năng bắt đầu: **Có thể làm ngay — 2026-11-24**. Rà tài liệu và tách phần việc theo chính sách đã chốt, không chờ backend STEP-4.
+- Kết quả: **Đã rà tài liệu và nguồn — 2026-11-30; chờ Sáng review.** [Hồ sơ E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) đối chiếu `main@7b6824c`, tách phần đã chốt/chưa triển khai và Q01–Q03 có Vg theo dõi, Sáng review trong COM-W09/W10. Đã cập nhật trang thành viên, lời mời, phòng, server, cơ chế và truy vết; sửa mô tả transaction cũ và đầu vào hai task. Giữ DEC-105, không đặt hạn purge hoặc limiter bắt buộc; OQ-003/OQ-004 và các task chức năng vẫn mở. Đây không phải lần nghiệm thu runtime; chưa có xác nhận review của Sáng.

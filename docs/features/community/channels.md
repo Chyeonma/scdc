@@ -6,11 +6,11 @@ Phần Channels của Community sở hữu thông tin phòng, loại phòng, dan
 
 <a id="implementation"></a>
 
-**Trạng thái** (nền `900e226`, 2026-10-13):
+**Trạng thái — 2026-11-30, `main@7b6824c`:** phòng chữ và ACL đã có trên host Community riêng; tạo phòng phối hợp Messaging qua gRPC/mTLS, mỗi bên dùng transaction riêng. Xóa phòng, tin/realtime phòng và phòng thoại chưa triển khai. [Rà E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) đối chiếu nguồn hiện tại; bằng chứng `900e226` ngày 2026-10-13 là lịch sử MVP.
 
 | Chức năng | Trạng thái | Bằng chứng |
 |---|---|---|
-| Tạo phòng chữ (một phần UC-COM-16) | Đã có backend và giao diện; phòng, không gian chat, bản ghi chống trùng, outbox ghi cùng lúc | [Phòng chữ và ACL](../../records/verification/community/channels-access.md) |
+| Tạo phòng chữ (một phần UC-COM-16) | Backend/UI đã có; journal chuẩn bị/xác nhận/hủy, GET đối chiếu và transaction riêng theo owner | [Giao thức](#s2-02-channel-protocol), [kiểm chứng host/database riêng](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md) |
 | Danh sách, chi tiết (một phần UC-COM-17); sửa thông tin (UC-COM-18) | Đã kiểm thử; UC-COM-17 chưa có lịch sử tin | [Phòng chữ và ACL](../../records/verification/community/channels-access.md) |
 | Cấu hình ACL qua HTTP (một phần UC-COM-22) | Đã kiểm thử; thuật toán và quyền ở [quyền](access-control.md) | [Phòng chữ và ACL](../../records/verification/community/channels-access.md) |
 | Xóa phòng (UC-COM-19); phòng thoại, Media | Chỉ có thiết kế | [Kế hoạch](../../project/planning.md#community-work-items) |
@@ -131,14 +131,14 @@ Quy tắc quyền xem chỉ định nghĩa ở [quyền](access-control.md#view-
 **Các bước:**
 
 1. Kiểm tra lại quyền xem, `manage_channels`, version.
-2. Trong cùng transaction (MVP): chuyển phòng và không gian chat sang đã xóa, tăng version quyền, ghi sự kiện thu hồi. Phòng thoại phối hợp với Media.
-3. Sau commit: phòng biến mất khỏi danh sách; chặn đọc, gửi, vào, vào lại; ngắt kết nối và đóng nội dung trên giao diện ([UC-COM-25](../messaging/channel-messaging.md#uc-com-25)).
+2. Community điều phối thay đổi vòng đời và thu hồi theo [D05](../../system/access-revocation.md#v1-authorization-coordination). Community, Messaging và Media (phòng thoại) giữ transaction, fence và journal của mình; không dùng transaction xuyên database. COM-W08 phải hoàn thiện giao thức xóa và phục hồi trước triển khai.
+3. Khi quyết định xóa đã commit: phòng biến mất khỏi danh sách; chặn đọc, gửi, vào, vào lại; ngắt kết nối và đóng nội dung trên giao diện ([UC-COM-25](../messaging/channel-messaging.md#uc-com-25)). Chỉ báo hoàn tất theo trạng thái bền đã xác nhận.
 
-**Ngoại lệ:** quyền hay version cũ, hoặc phòng đã xóa: không tạo phòng mới. Xóa tranh với gửi tin hay vào cuộc gọi: theo guard và thứ tự commit; tin đã commit trước vẫn giữ. Lỗi thì rollback tất cả. Ngắt media cần bằng chứng riêng.
+**Ngoại lệ:** quyền hay version cũ, hoặc phòng đã xóa: không tạo phòng mới. Xóa tranh với gửi tin hay vào cuộc gọi: theo permit/fence và thứ tự commit; tin đã commit trước vẫn giữ. Lỗi rollback transaction cục bộ; kết quả liên service chưa rõ phải đối chiếu journal, không giả định rollback được mọi owner. Ngắt media cần bằng chứng riêng.
 
 **Kết quả:** phòng không truy cập được, không khôi phục được trong v1; giữ ID và nội dung (DEC-105). Không xóa server hay backup.
 
-Transaction ở trên giả định một ứng dụng và một database. Khi tách database ở v1, giao thức xóa phòng còn phải thiết kế; D14 chỉ chốt điều kiện tạo phòng.
+Thiết kế MVP từng giả định một ứng dụng và một database; giả định này không áp dụng cho host hiện tại. D14 chỉ chốt điều kiện tạo phòng, không chứng minh đã có giao thức xóa. Giữ nội dung online theo DEC-105, chưa đặt thời hạn purge.
 
 <a id="ux"></a>
 
@@ -196,17 +196,17 @@ Màn hình hẹp và trạng thái chung: [giao diện chung](mechanics.md#ux).
 
 ### API và quyền
 
-- MVP có GET và POST danh sách phòng, GET và PATCH một phòng (theo OpenAPI).
+- Runtime có GET và POST danh sách phòng, GET và PATCH một phòng; chưa có DELETE. OpenAPI có cả endpoint mục tiêu chưa chạy.
 - POST: loại mặc định là chữ, chủ đề null. Phòng thoại bị từ chối (chưa có Media).
 - PATCH: chỉ tên và chủ đề, kèm `expectedVersion`; chủ đề null để xóa.
 - ACL có API riêng ([cấu hình ACL](access-control.md#acl-api)). Request giới hạn kích thước; không tự gửi lại thao tác ghi.
-- v1: chờ ngắn, hủy, bù ([D17, D19](#v1-channel-creation-response)); tra cứu ([D18](#v1-channel-operation-recovery)). Hợp đồng chi tiết chưa có.
+- Tạo phòng chờ ngắn, hủy, bù ([D17, D19](#v1-channel-creation-response)); tra cứu ([D18](#v1-channel-operation-recovery)). Hợp đồng chi tiết và trạng thái runtime tại [giao thức phòng](#s2-02-channel-protocol) và [Coordination REST](../../contracts/coordination.openapi.json).
 
 **Guard quản lý:** lease Identity → server (chia sẻ khi đọc, cập nhật khi ghi) → phòng. Mọi route một phòng kiểm tra quyền xem **trước** quyền quản lý; phòng ẩn, đã xóa hay thuộc server khác trả 404, kể cả người có `manage_channels` hay `manage_channel_access`. Cần phiên hợp lệ, tài khoản hoạt động và đã xác minh, server và tư cách hợp lệ. Quyền xem tính theo [chính sách chuẩn](access-control.md#view-permissions).
 
 **Danh sách:** lọc theo cùng chính sách trong SQL trước LIMIT; cursor gắn người dùng, server, giới hạn, mục đích, hạn 24 giờ; không hứa bản chụp cố định.
 
-**Tạo phòng (MVP):** ghi không gian chat Messaging qua `IChatSpaceLifecycle` trên cùng kết nối và transaction; Community chỉ ghi schema của mình. Đọc và ghi tin phòng phải dùng [guard phòng](mechanics.md#transactions); chưa có. Writer và Hub của DM có guard riêng, không cấp quyền phòng.
+**Tạo phòng (hiện tại):** [ChannelProvisionCoordinator](../../../services/Community/SCDC.Community.Infrastructure/ChannelProvisionCoordinator.cs) lưu quyết định ở Community và gọi Messaging qua gRPC; mỗi owner tự commit theo [giao thức phòng](#s2-02-channel-protocol). `IChatSpaceLifecycle` và transaction chung là thiết kế MVP đã bỏ ở S2-10. Đọc/ghi tin phòng còn phải nối permit/fence; writer và Hub DM không cấp quyền phòng.
 
 **Sự kiện (MVP):** tạo phòng và sửa thông tin tăng `accessVersion` của server và ghi outbox (chỉ ID, lý do, version) cùng transaction; không phát tên, ACL hay danh sách thành viên. Sửa thông tin tăng version phòng; sửa mà không đổi gì thì không tăng. Version và sự kiện khi đổi ACL: [quyền](access-control.md#acl-api).
 
@@ -231,7 +231,7 @@ Phòng thoại chưa tạo phòng trên LiveKit, chưa giữ chỗ, chưa cấp 
 
 **Lý do:** "đã tạo xong" nghĩa là dữ liệu nền đã đủ. **Đổi lại:** tạo phòng phụ thuộc Messaging hoặc Media phải đáp ứng. Chuẩn bị xong không đảm bảo service luôn sẵn sàng về sau.
 
-- S2-09 đã chuyển [ChannelService](../../../services/Community/SCDC.Community.Application/Channels/ChannelService.cs) sang [ChannelProvisionCoordinator](../../../services/Community/SCDC.Community.Infrastructure/ChannelProvisionCoordinator.cs): Community giữ reservation và quyết định, Messaging chuẩn bị/xác nhận/hủy bằng transaction riêng. S2-10 đã bỏ hợp đồng `IChatSpaceLifecycle` cũ; adapter vẫn chạy trong process tới STEP-3.
+- S2-09 đã chuyển [ChannelService](../../../services/Community/SCDC.Community.Application/Channels/ChannelService.cs) sang [ChannelProvisionCoordinator](../../../services/Community/SCDC.Community.Infrastructure/ChannelProvisionCoordinator.cs): Community giữ reservation và quyết định, Messaging chuẩn bị/xác nhận/hủy bằng transaction riêng. S2-10 bỏ `IChatSpaceLifecycle`; S3-09/S3-10 và S3-07/S3-08 đã đưa hai owner sang host/database riêng, nối qua gRPC/mTLS. Adapter trong process chỉ còn dùng trong fixture component.
 - Không có rollback chung. Một service có thể đã commit khi service kia chưa xong; đối chiếu và xử lý theo quyết định đã lưu. Không công bố phòng từ kết quả một phần. Tham khảo [Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga).
 - Quyền phải giữ tới bước hoàn tất ([D05](../../system/access-revocation.md#v1-authorization-coordination)). Kết quả chuẩn bị đến muộn không tự công bố nếu quyền hay tài nguyên đã mất hiệu lực.
 
@@ -287,7 +287,7 @@ Community không đọc hay ghi DB của Messaging, Media. Sự kiện sau commi
 - Nút Tạo hiện "đang xử lý" ngay.
 - Chỉ báo lỗi khi server đã xác nhận hủy; timeout ở trình duyệt hay RPC không đủ để kết luận.
 - Không tự POST lại. Chưa rõ thì dùng cùng `clientOperationId` và nội dung, rồi GET (D18). Đóng màn hình không thay quyết định ở server.
-- MVP hiện trả `201` hoặc `200` kèm Channel DTO trong transaction chung.
+- Runtime hiện trả `201` hoặc `200` kèm Channel DTO sau quyết định Community; hợp đồng chi tiết tại [S2-02](#s2-02-channel-protocol). Transaction chung chỉ thuộc lịch sử MVP.
 
 <a id="v1-channel-operation-recovery"></a>
 
@@ -307,7 +307,7 @@ Community không đọc hay ghi DB của Messaging, Media. Sự kiện sau commi
 - GET chỉ đọc; không tạo, không tiếp tục, không kích hoạt xử lý. Worker của Community chạy độc lập.
 - Gửi lại POST thủ công vẫn dùng nguyên khóa và nội dung, có kiểm tra fingerprint. Không tạo khóa mới chỉ vì mất phản hồi.
 - Không tìm thấy bản ghi không chứng minh request chưa tới: có thể đang trên đường, hoặc đã quá hạn lưu.
-- MVP hiện giữ khóa và nội dung trong `sessionStorage` theo người dùng và server để gửi lại thủ công; tra cứu v1 chưa làm.
+- WebClient đã giữ tham chiếu thao tác và dùng GET đối chiếu theo người dùng/server; request ghi chỉ gửi lại thủ công. Triển khai chờ ngắn, hủy/dọn và GET đã có từ S2-09; [giao thức](#s2-02-channel-protocol) ghi quyền tra cứu.
 
 <a id="v1-channel-creation-interruption"></a>
 
@@ -342,7 +342,7 @@ Phải chặn thao tác cũ sống lại, và chỉ dọn đúng dữ liệu c�
 
 ### S2-02 — Chuẩn bị, xác nhận và hủy phòng chữ
 
-Hợp đồng đích là [ChannelProvisioning](../../contracts/grpc/messaging/coordination.proto); adapter STEP-2 chạy trong process nhưng không nhận connection/transaction của Community. Phòng thoại sẽ dùng owner Media với cùng quy tắc quyết định; chưa bật tạo phòng thoại khi chưa có owner thật.
+Hợp đồng là [ChannelProvisioning](../../contracts/grpc/messaging/coordination.proto). Adapter STEP-2 ban đầu chạy trong process nhưng không nhận connection/transaction của Community; runtime sau STEP-3 dùng gRPC/mTLS giữa host/database riêng. Phòng thoại sẽ dùng owner Media với cùng quy tắc quyết định; chưa bật tạo phòng thoại khi chưa có owner thật.
 
 | Nơi lưu | Dữ liệu thiết kế |
 |---|---|
@@ -396,9 +396,9 @@ sequenceDiagram
 
 POST vẫn 201/200 khi hoàn tất; đã hủy trả `409 CHANNEL_CREATION_CANCELLED`; chưa rõ trả `503 OPERATION_OUTCOME_UNKNOWN` với status URL. Không trả 202 để cho phép tạo phòng tiếp tục vô hạn. GET trả phase, version, cleanupPending và resource ID khi được phép; 404 không chứng minh request chưa tới. Gửi lại cùng khóa phải kiểm tra fingerprint và quyền; đã hủy thì cùng khóa vẫn kết thúc, Retry mới dùng khóa/channel ID mới. Cleanup cũ không lọc theo tên nên không xóa lần tạo mới.
 
-**Runtime S2-09:** coordinator và worker Community lưu reservation, quyết định và việc gửi Confirm/Cancel; adapter Messaging chỉ được resolve bằng key Community và tự mở transaction owner. Cả tạo mới và đổi tên phòng kiểm tra tên đang được giữ chỗ. Deadline quyết định 5 giây, RPC 2 giây, transaction owner 1 giây; worker nhận lại lease hết hạn sau restart. Hai bảng provision giữ dấu hủy và chống đổi quyết định terminal; runtime không được DELETE. Migration tiếp nhận phòng chữ cũ với mapping bền, giữ nguyên fingerprint/key và lịch sử outbox.
+**Runtime S2-09 và STEP-3:** coordinator và worker Community lưu reservation, quyết định và việc gửi Confirm/Cancel; runtime gọi adapter Messaging qua gRPC/mTLS và Messaging tự mở transaction owner. Fixture component vẫn có adapter trong process. Cả tạo mới và đổi tên phòng kiểm tra tên đang được giữ chỗ. Deadline quyết định 5 giây, RPC 2 giây, transaction owner 1 giây; worker nhận lại lease hết hạn sau restart. Hai bảng provision giữ dấu hủy và chống đổi quyết định terminal; runtime không được DELETE. Migration tiếp nhận phòng chữ cũ với mapping bền, giữ nguyên fingerprint/key và lịch sử outbox.
 
-Confirm chậm: `IChannelReadyPermitIssuer` chỉ cấp proof khi operation đã COMPLETED và actor còn xem được phòng; proof gắn operation, fingerprint, permit Identity cho Messaging và scope Community hiện tại. Messaging kiểm floor Identity/membership/ACL/lifecycle và hạn trước khi kích hoạt đúng space PREPARED. Đây là adapter nội bộ để đường tin phòng dùng sau này; chưa có API tin phòng hay RPC qua mạng. Space đang chuẩn bị không qua được DM/Hub hiện hữu; trigger owner cũng chặn ghi message/member/outbox vào space chưa ready. Hướng dẫn nâng cấp tại [S2-09](../../guides/development.md#s2-09-upgrade).
+Confirm chậm: `IChannelReadyPermitIssuer` chỉ cấp proof khi operation đã COMPLETED và actor còn xem được phòng; proof gắn operation, fingerprint, permit Identity cho Messaging và scope Community hiện tại. Messaging kiểm floor Identity/membership/ACL/lifecycle và hạn trước khi kích hoạt đúng space PREPARED. RPC readiness/activate đã có và được kiểm chứng qua mạng ở STEP-3; chưa có caller production từ API tin phòng. Space đang chuẩn bị không qua được DM/Hub hiện hữu; trigger owner cũng chặn ghi message/member/outbox vào space chưa ready. Hướng dẫn nâng cấp tại [S2-09](../../guides/development.md#s2-09-upgrade) và [cutover Community](../../../database/postgres/community/README.md).
 
 | Mã | Tình huống | Kết quả mong đợi |
 |---|---|---|
@@ -423,16 +423,16 @@ Confirm chậm: `IChannelReadyPermitIssuer` chỉ cấp proof khi operation đã
 
 Giao diện sửa quyền: [trình sửa ACL](access-control.md#acl-editor-ui). Server luôn kiểm tra lại quyền dưới khóa.
 
-Bằng chứng API, DB, transaction chung và Chromium: [hồ sơ](../../records/verification/community/channels-access.md). HTTP guard hay outbox không chứng minh thu hồi realtime hay Media.
+Bằng chứng API, DB, transaction chung và Chromium của MVP: [hồ sơ lịch sử](../../records/verification/community/channels-access.md). Host/database riêng và RPC: [S3-09/S3-10](../../records/verification/architecture/s3-10-phase-3-2026-11-26.md), [S3-07/S3-08](../../records/verification/architecture/s3-07-s3-08-2026-11-29.md). HTTP guard hay outbox không chứng minh thu hồi tin phòng realtime hoặc Media.
 
-### Xóa phòng và phòng thoại (giả định một ứng dụng)
+### Xóa phòng và phòng thoại (mục tiêu, chưa triển khai)
 
 <a id="delete-giao-dịch-của-thành-phần"></a>
 
 #### Transaction
 
-- **Xóa phòng:** Community chuyển sang đã xóa, tăng version và `accessVersion`; Messaging đánh dấu không gian chat đã xóa qua hợp đồng vòng đời; outbox thu hồi; tất cả cùng transaction. Không được có tình huống phòng đã xóa vẫn nhận tin. Không xóa tin hay backup ở đây.
-- **Phòng thoại:** cần Media. Đề xuất `IMediaRoomLifecycle` tạo bản ghi phòng trống cùng transaction và đánh dấu đang đóng khi xóa (giả định một ứng dụng); chưa có interface hay migration. Tạo phòng thoại v1 theo [D14](#v1-channel-provisioning). LiveKit theo [Media](../media/participation-lifecycle.md#provider); ngắt (DEC-099) cần bằng chứng riêng. Migration giữ loại "thoại" của phòng cũ, nhưng writer hiện chỉ tạo phòng chữ.
+- **Xóa phòng:** COM-W08 hoàn thiện điều phối lifecycle/fence, journal, outbox và phục hồi giữa các owner, theo [UC-COM-19](#uc-com-19). Mỗi owner tự commit; không khôi phục hợp đồng transaction chung đã bỏ. Phải chứng minh phòng đã xóa không nhận thêm tin và xử lý được lệnh đến muộn. Nội dung giữ online, chưa có hạn xóa (DEC-105); không thêm purge vào thao tác này.
+- **Phòng thoại:** COM-W13 phối hợp owner Media; tạo metadata và phòng trống theo [D14](#v1-channel-provisioning), không truyền transaction Community sang Media. Đề xuất `IMediaRoomLifecycle` dùng transaction chung thuộc giả định MVP cũ, không phải hợp đồng runtime. LiveKit theo [Media](../media/participation-lifecycle.md#provider); ngắt (DEC-099) cần bằng chứng riêng. Migration giữ loại "thoại" của phòng cũ, nhưng writer hiện chỉ tạo phòng chữ.
 
 <a id="acceptance"></a>
 
@@ -470,10 +470,11 @@ Dữ liệu và cách ghi bằng chứng: [dùng chung](../messaging/channel-mes
 
 Phụ thuộc chung: [kế hoạch](../../project/planning.md#community-work-items), [migration](mechanics.md#schema-migration), [vòng đời dữ liệu](../../system/data-lifecycle.md). Đã đạt và chưa đạt xem [hồ sơ kiểm thử](../../records/verification/community/README.md).
 
-- Xóa phòng nguyên tử và tranh chấp gửi với xóa; lịch sử và ghi tin phòng dùng guard; Hub và thu hồi.
+- COM-W08 làm xóa phòng qua điều phối bền giữa owner và chứng minh tranh chấp gửi/xóa; COM-W01–06, COM-W12 làm lịch sử, ghi tin, Hub và thu hồi theo phạm vi từng task. Không yêu cầu transaction nguyên tử xuyên service.
 - Phòng thoại phụ thuộc Media và bằng chứng ngắt riêng.
-- **v1 tạo phòng:** adapter trong process, schema, migration, hủy/dọn, deadline, lỗi và GET đối chiếu đã triển khai ở [S2-09](#s2-02-channel-protocol); giao thức qua mạng thuộc STEP-3. Giao thức xóa phòng giữa service và Media vẫn thuộc các gói tính năng tương ứng.
-- Kiểm thử v1 phải gồm: thành công tranh với hủy; mất phản hồi sau commit; lệnh đến muộn sau khi đã dọn; khởi động lại giữa lúc dọn; Thử lại sau khi hủy.
+- **Tạo phòng đã có:** schema, migration, hủy/dọn, deadline, lỗi và GET đối chiếu từ [S2-09](#s2-02-channel-protocol); gRPC/mTLS và host/database riêng đã kiểm chứng ở STEP-3. Không lập lại task tách mạng như việc chưa làm.
+- **Bằng chứng cần giữ khi sửa:** thành công tranh với hủy; mất phản hồi sau commit; lệnh đến muộn sau khi đã dọn; khởi động lại giữa lúc dọn; Thử lại sau khi hủy. Bằng chứng provision không đóng được COM-W08 hoặc các gate tin phòng/Media.
+- **Phạm vi:** DEC-105 giữ nội dung phòng đã xóa online và chưa đặt hạn; giới hạn tần suất bổ sung vẫn là đề xuất. [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) tách chúng khỏi đầu vào bắt buộc của COM-W09/W10.
 
 ---
 

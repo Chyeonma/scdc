@@ -19,6 +19,9 @@ public sealed class CommunityDatabaseReadiness(IConfiguration configuration)
                     AND to_regclass('community.schema_migrations') IS NOT NULL
                     AND to_regclass('community.access_changes') IS NOT NULL
                     AND to_regclass('community.channel_provisions') IS NOT NULL
+                    AND to_regclass('community.join_requests') IS NOT NULL
+                    AND to_regclass('community.member_invitations') IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='community' AND table_name='invites' AND column_name='protected_token')
                     AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('identity','messaging'))
                     AND NOT has_schema_privilege(current_user,'community','CREATE')
                     AND NOT has_schema_privilege(current_user,'public','CREATE')

@@ -15,6 +15,8 @@ services:
       - ../../database/postgres/community/baseline.sql:/docker-entrypoint-initdb.d/002-baseline.sql:ro,z
       - ../../database/postgres/community/init.sh:/docker-entrypoint-initdb.d/003-runtime.sh:ro,z
       - ../../database/postgres/community/runtime-grants.sql:/opt/scdc/community/runtime-grants.sql:ro,z
+      - ../../database/postgres/community:/opt/scdc/community:ro,z
+      - ../../database/postgres/community/migrate-admission.sh:/docker-entrypoint-initdb.d/004-admission.sh:ro,z
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U scdc_community_preview_admin -d scdc_community']
       interval: 2s

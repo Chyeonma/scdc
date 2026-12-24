@@ -6,10 +6,27 @@ using SCDC.Identity.Api.OpenApi;
 using SCDC.Identity.Api.InternalRpc;
 using SCDC.Modules.Identity.Infrastructure.Transport;
 using SCDC.Modules.Identity;
+using SCDC.Modules.Identity.Infrastructure.Email;
 
 
 
 var builder = WebApplication.CreateBuilder(args);
+if(args.Contains("--rotate-email-key",StringComparer.Ordinal))
+{
+    try
+    {
+        builder.Services.AddIdentityEmailKeys(builder.Configuration);
+        await using var rotation=builder.Build(); // No host start, listener, database or SMTP worker.
+        var key=rotation.Services.GetRequiredService<IdentityEmailKeyRing>().Rotate();
+        Console.WriteLine($"Identity email Data Protection key activated: {key:D}. Restart every Identity writer before reopening traffic.");
+    }
+    catch
+    {
+        Console.Error.WriteLine("Identity email key rotation failed; check key ring and certificate configuration without removing historical keys.");
+        Environment.ExitCode=1;
+    }
+    return;
+}
 if (args.Contains("--initialize-jwt-keys", StringComparer.Ordinal))
 {
     IdentityModule.InitializeSigningKeys(builder.Configuration);

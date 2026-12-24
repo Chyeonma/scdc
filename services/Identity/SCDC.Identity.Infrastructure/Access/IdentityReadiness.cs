@@ -16,6 +16,7 @@ internal sealed class IdentityReadiness(IdentityDbContext database, ISessionStor
             var migrated = await database.Database.SqlQuery<bool>($"""
                 SELECT to_regclass('identity.account_token_policies') IS NOT NULL
                     AND to_regclass('identity.operator_requests') IS NOT NULL
+                    AND to_regprocedure('identity.purge_technical_data(timestamp with time zone,integer)') IS NOT NULL
                     AND to_regclass('identity.email_deliveries') IS NOT NULL
                     AND to_regprocedure('identity.utf16_length(text)') IS NOT NULL AS "Value"
                 """).SingleAsync(ct);

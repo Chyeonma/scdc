@@ -48,6 +48,13 @@ try
     // This is an administrator/migrator connection, never a runtime module login.
     var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Migration")
         ?? throw new InvalidOperationException("ConnectionStrings__Migration must be configured.");
+    if (CommunityOwnerMigration.Supports(Path.GetFileName(args[0])))
+    {
+        if (args.Length != 1) throw new MigrationPreflightException("Community admission upgrades do not accept a data map.");
+        var changed = await CommunityOwnerMigration.ApplyAsync(connection, Path.GetFileName(args[0]), await File.ReadAllTextAsync(args[0]));
+        Console.WriteLine(changed ? "Community admission upgrade applied." : "Community admission upgrade already applied with matching checksum.");
+        return 0;
+    }
     if (IdentityOwnerMigration.Supports(Path.GetFileName(args[0])))
     {
         if (args.Length != 1) throw new MigrationPreflightException("Identity account upgrades do not accept a data map.");

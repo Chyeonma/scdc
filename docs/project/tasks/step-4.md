@@ -4,7 +4,7 @@ Thẻ Trello của [STEP-4](../planning.md#step-4). Cách đồng bộ xem [READ
 
 Đã công bố 15 thẻ Community/Media theo yêu cầu ngày 2026-11-25. Bổ sung 9 thẻ Identity `ACC-W01` đến `ACC-W09` ngày 2026-11-29 theo [hồ sơ rà soát](../../records/planning/identity-step-4-audit-2026-11-29.md); tổng cộng 24 thẻ. Nội dung được đồng bộ lên Trello sau khi merge vào main; chưa tự chuyển trạng thái thẻ.
 
-Mã `COM-W` và `V1-MEDIA` dùng lại trong [kế hoạch](../planning.md#community-work-items); `ACC-W` theo [đặc tả tài khoản](../../features/accounts/README.md). Community/Media giữ các phụ thuộc STEP-3 hiện có. Các thẻ Identity ghi phụ thuộc riêng: phần đủ đầu vào có thể làm ngay sau S3-02/S3-03, không chờ Media; nghiệm thu xuyên bốn service nằm ở ACC-W09. Giao diện với dữ liệu giả và rà hợp đồng Community/Media nằm ở [việc làm sớm](step-4-early.md). Mobile, thông báo, gửi file và AI chưa có task triển khai trong file này.
+Mã `COM-W` và `V1-MEDIA` dùng lại trong [kế hoạch](../planning.md#community-work-items); `ACC-W` theo [đặc tả tài khoản](../../features/accounts/README.md). Community/Media áp dụng phụ thuộc ghi trên từng thẻ; [E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md) làm rõ backend COM-W09/W10 không phải chờ tích hợp Media. Các thẻ Identity ghi phụ thuộc riêng: phần đủ đầu vào có thể làm ngay sau S3-02/S3-03, không chờ Media; nghiệm thu xuyên bốn service nằm ở ACC-W09, người dùng tự thực hiện theo yêu cầu riêng. Giao diện với dữ liệu giả và rà hợp đồng Community/Media nằm ở [việc làm sớm](step-4-early.md). Mobile, thông báo, gửi file và AI chưa có task triển khai trong file này.
 
 Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](../planning.md#step-4) với các task hiện hành, dùng permit, fence và transaction cục bộ theo STEP-2; không khôi phục transaction xuyên service.
 
@@ -54,7 +54,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Đầu ra: công cụ giới hạn quyền cho [UC-ACC-12](../../features/accounts/account-state.md#flows) và [RB-ACCOUNT](../../guides/operations.md#account-support), dùng ca sử dụng Identity và coordinator thu hồi hiện hành. Nhận user ID, môi trường/phạm vi, quyết định/lý do và trạng thái/version kỳ vọng; phân quyền, audit và từ chối sai phạm vi trước khi ghi. Không xây trang quản trị hoặc công cụ cập nhật SQL bỏ qua coordinator.
 - Xong khi: khóa chặn truy cập, thu hồi phiên/token, đổi stamp và ghi audit nhất quán với protocol bền; commit/timeout/restart không để trạng thái nửa chừng. Mở khóa yêu cầu đăng nhập lại, không tự xác minh, không khôi phục phiên/token cũ. Hồ sơ, lịch sử, membership và chủ server được giữ; thử sai quyền/version, gửi lại thao tác và khóa đồng thời với đăng nhập/refresh/gửi tin. Bằng chứng Identity–Community–DM đạt AC-DATA-02/03 và TC-DATA-01; tin phòng và Media được đối chiếu bổ sung ở ACC-W09 theo ngưỡng 5 giây.
 - Phụ thuộc: S3-02/S3-03. Ngày 2026-11-29 người dùng đã duyệt quy trình CLI với quyền riêng, bắt buộc ghi người thực hiện/lý do; khóa thu hồi mọi phiên, mở khóa phải đăng nhập/xác minh nếu thiếu. Chỉ chốt phần quy trình của OQ-011; không tự chỉ định người vận hành hoặc đóng phần nhân sự/nghiệm thu còn lại.
-- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-29; chờ review/merge.** Application điều phối CLI/mTLS với quyền ghim chứng thư, giới hạn môi trường/target/action và trạng thái/version; ghi audit, thu hồi phiên/link và đổi stamp qua coordinator bền. Đạt ca gửi trùng, mất ACK, timeout/restart, khóa đồng thời login/refresh/send, giữ chủ server/lịch sử và mở khóa không tự xác minh. 521/521 backend, 44/44 browser Identity, 97/97 test công cụ đạt. [Hồ sơ ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md). Quyền mặc định tắt, chưa cấp người thật; tin phòng/Media đủ các đường tiếp tục ACC-W09.
+- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-29; đã merge qua PR #69.** Application điều phối CLI/mTLS với quyền ghim chứng thư, giới hạn môi trường/target/action và trạng thái/version; ghi audit, thu hồi phiên/link và đổi stamp qua coordinator bền. Đạt ca gửi trùng, mất ACK, timeout/restart, khóa đồng thời login/refresh/send, giữ chủ server/lịch sử và mở khóa không tự xác minh. 521/521 backend, 44/44 browser Identity, 97/97 test công cụ đạt. [Hồ sơ ACC-W06](../../records/verification/authentication/acc-w06-2026-11-29.md). Quyền mặc định tắt, chưa cấp người thật; tin phòng/Media đủ các đường tiếp tục ACC-W09.
 
 ## ACC-W07 · Dọn dữ liệu kỹ thuật và audit do Identity sở hữu
 - Nhãn: tech
@@ -62,6 +62,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Đầu ra: worker/batch dọn của Identity theo [ma trận thời hạn](../../system/data-lifecycle.md#inventory), migration/index và quyền runtime tối thiểu nếu cần. Rà dependency của session/refresh, account token/policy, delivery/outbox, audit và ledger thu hồi trước khi xóa; tiếp tục cơ chế xóa envelope đã có.
 - Xong khi: dữ liệu kỹ thuật đã kết thúc dọn nội dung sau 7 ngày, audit theo 90 ngày và bỏ IP/user-agent sau 7 ngày, tính từ sự kiện gốc. Không xóa token đã dùng trong chuỗi refresh còn hoạt động, cooldown, stamp, fence/epoch, dấu chống trùng hoặc bản ghi coordinator chưa hoàn tất. Có ca trước/đúng/sau mốc, chạy lại, hai worker, chết giữa lô và FK; sau dọn vẫn phát hiện reuse, từ chối token cũ, gửi lại đúng cooldown và phục hồi tác vụ thu hồi. Không tự xóa tài khoản hoặc dữ liệu Community/Messaging; AC-DATA-06–09, phần v1 của DATA-GAP-03/06.
 - Phụ thuộc: S3-03, E4-01 và schema coordinator hiện tại. Có thể bắt đầu ngay; backup/khôi phục và lưu giữ log toàn hệ thống nằm ngoài thẻ này.
+- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-30; chờ review/merge.** Worker/function owner dọn chi tiết hết hạn theo lô, giữ session ID, chuỗi active, cooldown, stamp/fence và biên nhận; view audit che IP/UA đúng hạn, quyền sửa/xóa trực tiếp vẫn bị chặn. 533/533 backend đạt; sau khi cố định thời hạn UTC, 9/9 ca retention/migration đạt, gồm DST. Kiểm tra API xác nhận reuse, phiên cũ bị chặn, cooldown và replay operator sau khi bỏ payload. [Hồ sơ ACC-W07](../../records/verification/authentication/acc-w07-2026-11-30.md). Chỉ đóng phạm vi Identity; owner khác và log/backup toàn hệ thống còn riêng.
 
 ## ACC-W08 · Kiểm chứng cấu hình và vòng đời khóa email ngoài Development
 - Nhãn: tech
@@ -69,6 +70,7 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Đầu ra: đối chiếu cấu hình email và triển khai thử Identity ngoài Development theo [email](../../features/accounts/email-links.md#status) và [hướng dẫn host](../../../services/Identity/README.md#email-worker). Kiểm chứng origin HTTPS, token Development tắt, App Password/certificate qua file ngoài repo, key ring bền và chỉ Identity được mount; bổ sung hỗ trợ thay certificate nếu ca kiểm chứng phát hiện thiếu.
 - Xong khi: cấu hình thiếu/sai bị từ chối rõ; restart và thay certificate có chủ đích vẫn đọc được envelope cũ còn hạn và tạo/đọc được envelope mới. Runbook giữ khả năng đọc khóa cũ tới khi không còn dữ liệu cần chúng; không phát lại link hết hạn/đã dùng, không lộ credential/token trong log hay response. Dùng môi trường/key/certificate thử riêng; bằng chứng sender thử và SMTP thật được ghi tách biệt, không gửi email thật khi chưa có đầu vào được cấp.
 - Phụ thuộc: E4-01, S3-04. Có thể bắt đầu ngay với môi trường thử; không chọn nhà cung cấp công khai, thêm callback delivered/bounced hoặc thay khóa JWT/cursor trong thẻ này.
+- Kết quả: **Hoàn tất triển khai và kiểm chứng cục bộ — 2026-11-30; chờ review/merge.** Startup kiểm HTTPS, secret/certificate qua file và ring mã hóa bền, từ chối thiếu cert cũ hoặc ring plaintext; hỗ trợ certificate giải mã cũ và lệnh tạo key mới có chủ đích, không đổi JWT/cursor. 553/553 backend và 44/44 browser Identity đạt; sau rà DI key-management kiểm lại 20/20 ca liên quan, gồm CLI Development/Staging, host Staging thật, old/new envelope và không replay link hết hạn/đã dùng. 97/97 test công cụ đạt. [Hồ sơ ACC-W08](../../records/verification/authentication/acc-w08-2026-11-30.md), [runbook](../../guides/email-key-rotation.md). Dùng sender thử, không gửi Gmail thật; ACC-W09 và nghiệm thu xuyên service còn riêng.
 
 ## ACC-W09 · Hồi quy và nghiệm thu Identity trên hệ thống tích hợp
 - Nhãn: tech, docs
@@ -134,18 +136,22 @@ Rà lại ở buổi S3-12: đối chiếu phụ thuộc trong [kế hoạch](..
 - Phụ thuộc: COM-W06.
 
 ## COM-W09 · Thông tin server, cách tham gia, duyệt
+- Kết quả 2026-11-30: đã triển khai trên `feat/community-w09-w10`, chờ review/merge; [kiểm chứng API/UI, migration và ranh giới service](../../records/verification/community/admission-invitations.md). Không tự xác nhận reviewer hoặc chuyển cột Trello. ACC-W09 giữ riêng cho người dùng.
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
-- Đầu ra: sửa thông tin server, đổi riêng tư, yêu cầu tham gia và duyệt (UC-COM-04, 05, 07, 08); nối giao diện E4-04.
-- Xong khi: chứng minh duyệt, hủy, tham gia đồng thời; đổi sang riêng tư kết thúc yêu cầu đang chờ.
-- Phụ thuộc: STEP-3, E4-04.
+- Đầu ra: use case/API sửa metadata và visibility chỉ chủ; đổi join mode theo quyền riêng; tạo/xem trạng thái/list duyệt/approve/reject/cancel yêu cầu (UC-COM-04, 05, 07, 08); migration owner và nối giao diện E4-04. Dùng [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w09), giữ quy tắc DEC-072/073/096, không coi API mục tiêu là code đã có.
+- Thiết kế cần xử lý: Vg theo dõi Q01, Sáng review permit/fence tài khoản đích qua Identity trước khi bàn giao approve; không dùng RPC dưới transaction hoặc đọc DB Identity. Dùng chung hành vi membership với direct join và COM-W10, gồm `joined_elsewhere`; không viết lại quyền/epoch đã có.
+- Xong khi: chỉ một chuyển trạng thái pending thắng khi duyệt/từ chối/hủy/join đồng thời; người đích hợp lệ tới commit, version cũ không ghi đè; đổi sang riêng tư hủy pending cùng commit, sender đọc được lý do, giữ thành viên và lời mời hợp lệ. API/UI có bằng chứng cho AC-COM-03/08/10/29/30/40 và TC-COM-02/04/05/20, hồi quy tìm kiếm/direct join. Không thêm limiter thành gate v1.
+- Phụ thuộc: host/database Community và Identity từ S3-02/S3-03/S3-04/S3-09/S3-10 đã có; E4-06 cung cấp bản rà chờ review. Backend có thể bắt đầu độc lập Media; nối UI cần E4-04 được review. Nghiệm thu tin/realtime, Media và bốn service vẫn ở các task tương ứng.
 
 ## COM-W10 · Lời mời
+- Kết quả 2026-11-30: đã triển khai trên `feat/community-w09-w10`, chờ review/merge; [kiểm chứng](../../records/verification/community/admission-invitations.md) ghi envelope/key ring, counter chính xác, race, retry và giao diện thật. Ca người tạo rời thật vẫn phối hợp COM-W11; không đóng task tin/realtime/thông báo.
 - Nhãn: feat
 - Người làm: Vg · Review: Sáng
-- Đầu ra: link mời, lượt dùng, hạn, mời đích danh (UC-COM-09 đến 13); nối giao diện E4-04.
-- Xong khi: chứng minh lượt cuối, thu hồi và nhận đồng thời.
-- Phụ thuộc: STEP-3, E4-04.
+- Đầu ra: create/list/copy/revoke link, preview/join, mời đích danh private-only, inbox HTTP và accept/reject/cancel (UC-COM-09 đến 13); migration, chống trùng và nối UI E4-04 theo [đầu vào E4-06](../../records/planning/community-e4-06-audit-2026-11-30.md#đầu-vào-com-w10). Hạn/lượt/hiệu lực theo DEC-074/075/087/097 giữ nguyên; component tự sinh link không phải triển khai.
+- Thiết kế cần xử lý: Vg theo dõi Q02 bảo vệ/lấy lại secret và Q03 counter không giới hạn, Sáng review; dùng permit/fence đích Q01 từ COM-W09 cho gửi mời đích danh. Thống nhất contract, migration, adapter và kiểm thử trước bàn giao, không mượn purpose DM hoặc biến trần counter thành giới hạn lượt mới.
+- Xong khi: chứng minh tranh lượt cuối, revoke/join và accept/reject/cancel chỉ có kết quả hợp lệ; membership/lượt/trạng thái/outbox cùng commit Community; rollback không tiêu lượt, preview không giữ chỗ, retry không hồi sinh epoch cũ. Lời mời vẫn hiệu lực khi người tạo rời/mất quyền; token không vào log, storage trình duyệt hoặc danh sách, thiếu khóa không tự đổi token, restart giữ link cũ. Đối chiếu AC-COM-04/05/09/19/20/31/32/35/41 và TC-COM-06/07/08/13/17/21/23/24; giới hạn tần suất bổ sung vẫn là đề xuất.
+- Phụ thuộc: host/database Community và Identity từ S3-02/S3-03/S3-04/S3-09/S3-10 đã có; E4-06 cung cấp bản rà chờ review. Phối hợp hành vi membership/Q01 với COM-W09; nối UI cần E4-04 được review. Không chờ Media hoặc dịch vụ thông báo để làm backend/inbox HTTP; ca người tạo rời thật phối hợp COM-W11.
 
 ## COM-W11 · Chuyển chủ sở hữu và rời server
 - Nhãn: feat

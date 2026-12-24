@@ -3,7 +3,7 @@
   "info": {
     "title": "SCDC Community, permissions and channel text — target design",
     "version": "0.1.0-draft",
-    "description": "Community and channel-messaging contract. Create/view, public immediate join, public search, role/assignment and text-channel metadata/ACL capabilities are merged into main. Per-operation metadata identifies implemented and partial scope; topic documents describe current limits. Feature-branch fields retain development provenance. Voice creation, channel deletion, pending requests, invitations, message history/writers and realtime remain target design. No server deletion endpoint in v1. S2-07 adds actor membership headers, durable policy fencing/status and independent Community transactions."
+    "description": "Community and channel-messaging contract. Create/view, public immediate join, public search, role/assignment and text-channel metadata/ACL capabilities are merged into main. Per-operation metadata identifies implemented and partial scope; topic documents describe current limits. Feature-branch fields retain development provenance. Voice creation, channel deletion, message history/writers and realtime remain target design. No server deletion endpoint in v1. S2-07 adds actor membership headers, durable policy fencing/status and independent Community transactions. COM-W09/W10 on feat/community-w09-w10 implement owner metadata/visibility, join mode, pending requests and both invitation workflows. Human review/merge remain pending."
   },
   "servers": [
     {
@@ -282,7 +282,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -292,12 +292,15 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "owner",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/serverId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -309,7 +312,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/membership/me": {
@@ -366,7 +371,7 @@
       "post": {
         "operationId": "joinPublicServer",
         "summary": "Vào ngay hoặc gửi yêu cầu chờ duyệt",
-        "description": "Target contract includes immediate join and pending approval. The public/immediate package on feat/community-join implements 200 Membership with actor from claims and no body. Active public retries return the current membership without another event/version increment. Nonmembers on approval receive 409 JOIN_APPROVAL_REQUIRED without a membership/request; 202 and pending transitions remain unimplemented. Private/inactive/deleted/unknown return 404. Unclear mutation results must be reconciled through GET before an explicit retry.",
+        "description": "Public/immediate returns 200 Membership. Public/approval returns 202 JoinRequest with Location pointing to GET join-requests/me; repeated pending submissions return the same request. Private/inactive/deleted/unknown return 404. Active public retries return the current epoch without another use/event. Unclear results are reconciled with GET membership/me and join-requests/me before an explicit retry.",
         "responses": {
           "400": {
             "$ref": "#/components/responses/400"
@@ -390,7 +395,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Public/immediate membership committed on feat/community-join; active retry returns the same current epoch.",
+            "description": "Current active membership committed; an existing active public membership is idempotent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -400,17 +405,25 @@
             }
           },
           "202": {
-            "description": "Target pending request contract; not implemented by the public/immediate package.",
+            "description": "Pending request committed or existing pending request returned; no membership granted.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JoinRequest"
                 }
               }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Own request status URL."
+              }
             }
           }
         },
-        "x-scdc-implementation": "partial-on-main",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "current public server",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -419,7 +432,9 @@
           }
         ],
         "x-scdc-runtime-branch": "feat/community-join",
-        "x-scdc-design-document": "../features/community/memberships.md"
+        "x-scdc-design-document": "../features/community/memberships.md",
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-requests/me": {
@@ -450,7 +465,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -460,14 +475,16 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "sender; allowed to read own terminal reason after server becomes private",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/serverId"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-requests": {
@@ -498,7 +515,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -508,7 +525,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "review_join_requests",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -524,7 +541,9 @@
           {
             "$ref": "#/components/parameters/RequestStatus"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-requests/{requestId}/approve": {
@@ -555,7 +574,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -565,7 +584,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "review_join_requests",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -574,6 +593,9 @@
           },
           {
             "$ref": "#/components/parameters/requestId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -585,7 +607,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-requests/{requestId}/reject": {
@@ -616,7 +640,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -626,7 +650,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "review_join_requests",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -635,6 +659,9 @@
           },
           {
             "$ref": "#/components/parameters/requestId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -646,7 +673,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-requests/{requestId}": {
@@ -677,7 +706,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -687,7 +716,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "request sender",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -700,7 +729,9 @@
           {
             "$ref": "#/components/parameters/ExpectedVersion"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/join-mode": {
@@ -731,7 +762,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -741,12 +772,15 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_join_mode",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/serverId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -758,7 +792,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/invites": {
@@ -789,7 +825,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -799,7 +835,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -812,12 +848,14 @@
           {
             "$ref": "#/components/parameters/Limit"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       },
       "post": {
         "operationId": "createInvite",
         "summary": "Tạo link mời",
-        "description": "Tạo link mời",
+        "description": "Operation UUID plus normalized expiry/maxUses fingerprint. Explicit replay reuses the original secret while usable and returns current metadata; unusable replay has inviteUrl=null. Different body under the same key returns 409 OPERATION_CONFLICT. List/outbox never contain token or URL.",
         "responses": {
           "400": {
             "$ref": "#/components/responses/400"
@@ -841,7 +879,7 @@
             "$ref": "#/components/responses/503"
           },
           "201": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -851,7 +889,7 @@
             }
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -861,12 +899,15 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/serverId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -878,14 +919,16 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/invites/{inviteId}/link": {
       "get": {
         "operationId": "getInviteLink",
         "summary": "Sao chép lại link còn hiệu lực",
-        "description": "Decrypt protected token only for current authorized actor and usable invite; no-store. Missing key -> 503, no silent token replacement.",
+        "description": "Current manage_invites permission required. Returns the original URL from a per-server/per-invite Data Protection envelope (Community.InviteSecret.v1) only while usable. Cache-Control: no-store. Missing/revoked keys return 503 INVITE_KEY_UNAVAILABLE; no replacement token is issued.",
         "responses": {
           "400": {
             "$ref": "#/components/responses/400"
@@ -909,7 +952,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -919,7 +962,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -929,7 +972,9 @@
           {
             "$ref": "#/components/parameters/inviteId"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/invites/{inviteId}": {
@@ -960,10 +1005,10 @@
             "$ref": "#/components/responses/503"
           },
           "204": {
-            "description": "Committed result; target design, endpoint not implemented."
+            "description": "Committed Community result."
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -975,8 +1020,13 @@
           },
           {
             "$ref": "#/components/parameters/ExpectedVersion"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/invites/preview": {
@@ -1007,7 +1057,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1017,7 +1067,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "valid account/session",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "requestBody": {
@@ -1029,7 +1079,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/invites/join": {
@@ -1060,7 +1112,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1070,7 +1122,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "valid account/session",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "requestBody": {
@@ -1082,7 +1134,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/member-invitations": {
@@ -1113,7 +1167,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1123,7 +1177,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -1139,7 +1193,9 @@
           {
             "$ref": "#/components/parameters/InvitationStatus"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       },
       "post": {
         "operationId": "createMemberInvitation",
@@ -1168,7 +1224,7 @@
             "$ref": "#/components/responses/503"
           },
           "201": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1178,7 +1234,7 @@
             }
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1188,12 +1244,15 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites; server private; recipient active/verified",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/serverId"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
         ],
         "requestBody": {
@@ -1205,7 +1264,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/member-invitations": {
@@ -1236,7 +1297,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1246,7 +1307,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "recipient",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -1259,7 +1320,9 @@
           {
             "$ref": "#/components/parameters/InvitationStatus"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/member-invitations/{invitationId}/accept": {
@@ -1290,7 +1353,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1300,14 +1363,16 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "recipient",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
           {
             "$ref": "#/components/parameters/invitationId"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/member-invitations/{invitationId}/reject": {
@@ -1338,7 +1403,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1348,7 +1413,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "recipient",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -1365,7 +1430,9 @@
               }
             }
           }
-        }
+        },
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/member-invitations/{invitationId}": {
@@ -1396,7 +1463,7 @@
             "$ref": "#/components/responses/503"
           },
           "200": {
-            "description": "Committed result; target design, endpoint not implemented.",
+            "description": "Committed Community result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1406,7 +1473,7 @@
             }
           }
         },
-        "x-scdc-implementation": "not-implemented",
+        "x-scdc-implementation": "implemented-on-feature-branch",
         "x-scdc-access": "manage_invites",
         "x-scdc-retry": "GET may retry after refresh; mutation requires retry:false and explicit user action. Create operations keep clientOperationId.",
         "parameters": [
@@ -1418,8 +1485,13 @@
           },
           {
             "$ref": "#/components/parameters/ExpectedVersion"
+          },
+          {
+            "$ref": "#/components/parameters/ActorMembershipId"
           }
-        ]
+        ],
+        "x-scdc-feature-branch": "feat/community-w09-w10",
+        "x-scdc-verification": "docs/records/verification/community/admission-invitations.md"
       }
     },
     "/servers/{serverId}/ownership-transfer": {
@@ -3449,12 +3521,17 @@
             "maximum": 2147483647
           },
           "useCount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Exact nonnegative decimal counter. Unlimited links do not exhaust at int32 or JavaScript safe-integer limits."
           },
           "version": {
-            "$ref": "#/components/schemas/Version"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Version"
+              }
+            ],
+            "description": "Configuration/revocation CAS version. Redemption updates useCount atomically without advancing this version; expiry and counters are always rechecked under lock."
           }
         },
         "required": [

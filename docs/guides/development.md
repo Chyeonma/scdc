@@ -546,6 +546,14 @@ dotnet build SCDC.slnx --configuration Release --no-restore -m:1
 ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" \
   dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll \
   database/postgres/identity/20261126_e4-01_email_upgrade.sql
+for migration in database/postgres/identity/20261129_acc-w05_validation.sql \
+  database/postgres/identity/20261129_acc-w06_operator.sql \
+  database/postgres/identity/20261130_acc-w07_retention.sql \
+  database/postgres/community/20261130_com-w09_admission.sql \
+  database/postgres/community/20261130_com-w10_invitations.sql; do
+  ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" \
+    dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll "$migration"
+done
 "$SCDC_CONTAINER_ENGINE" build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
 python3 scripts/test_backend_container.py --engine "$SCDC_CONTAINER_ENGINE" \
   --output artifacts/community-local/backend

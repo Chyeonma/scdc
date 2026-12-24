@@ -15,6 +15,9 @@ internal interface IMembershipJoinTransaction : IAsyncDisposable
     MembershipJoinSnapshot Snapshot { get; }
     Task<JoinedMembership> PersistAsync(Guid membership, DateTimeOffset now, CancellationToken ct);
     Task AppendJoinedAsync(JoinedMembership joined, CancellationToken ct);
+    Task<JoinRequestView?> FindPendingAsync(CancellationToken ct);
+    Task<JoinRequestView> CreateRequestAsync(Guid request, DateTimeOffset now, CancellationToken ct);
+    Task CompletePendingAsync(Guid membership, DateTimeOffset now, CancellationToken ct);
     Task CommitAsync(CancellationToken ct);
 }
 internal sealed class MembershipRequestFailure(Error error) : Exception

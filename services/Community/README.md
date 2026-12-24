@@ -109,6 +109,15 @@ Nguồn: [task S3-10](../../docs/project/tasks/step-3.md), [cấu trúc backend]
 
 ## Cấu hình container
 
+Nhánh COM-W09/W10 bổ sung API/UI thông tin server, join mode, xin duyệt và lời
+mời. Application điều phối qua port; Infrastructure giữ SQL/permit/outbox.
+Các đường nhận thành viên dùng chung membership writer và tạo epoch mới khi
+tham gia lại. [Kiểm chứng](../../docs/records/verification/community/admission-invitations.md)
+ghi phạm vi và giới hạn; chưa có chuyển chủ/rời thật, writer tin phòng hoặc thông báo.
+Sau cutover phải chạy `make migrate` với owner để nâng schema trước `make up`.
+`Modules__Community__Invitations__PublicOrigin` trong `compose.env` trỏ tới
+WebClient; giữ nguyên key ring Community qua các lần triển khai để copy link cũ.
+
 Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
 được nạp theo chế độ Compose; giá trị riêng của ứng dụng tiếp tục ở
 `appsettings.json` của host. Tham số chung cho Compose và file secret xem

@@ -66,6 +66,8 @@ enum Purpose {
   PURPOSE_MEDIA_JOIN = 15;
   PURPOSE_MEDIA_PUBLISH = 16;
   PURPOSE_COMMUNITY_MANAGE = 17;
+  // Actor + target account, scoped to Community admission (approval/direct invitation).
+  PURPOSE_COMMUNITY_MEMBER_ADMISSION = 18;
 }
 
 enum ScopeKind {

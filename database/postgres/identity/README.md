@@ -140,7 +140,7 @@ tự hủy thư đang chờ. [Kiểm chứng nhận diện legacy](../../../docs
 
 <a id="account-upgrades"></a>
 
-## Nâng cấp tài khoản — ACC-W05/06
+## Nâng cấp tài khoản — ACC-W05/06/07
 
 Sau baseline và E4-01, áp theo thứ tự:
 
@@ -149,6 +149,11 @@ Sau baseline và E4-01, áp theo thứ tự:
 2. `20261129_acc-w06_operator.sql` (`2026112902`): biên nhận immutable của lệnh
    khóa/mở khóa, chỉ chứa ID/fingerprint/thời điểm; FK tới coordinator được kiểm
    tra lúc commit cùng lệnh đã nhận. Runtime chỉ SELECT/INSERT bảng này.
+3. `20261130_acc-w07_retention.sql` (`2026113001`): function dọn theo lô với quyền
+   owner, index/mốc purged, timestamp terminal của journal và view audit chỉ đọc.
+   Vẫn chặn runtime sửa payload/fingerprint của lệnh; chỉ function owner được
+   bỏ payload terminal tới hạn, giữ ID/phase/version/fingerprint/ACK. Dòng phase 2
+   cũ chưa có giờ kết thúc được giữ thêm 7 ngày từ nâng cấp thay vì đoán giờ cũ.
 
 `make migrate` dừng/drain writer, chạy job `identity-account-migration`; `make up`
 chỉ đối chiếu checksum bằng `--check`, không tự nâng cấp. DbMigrator nhận từng

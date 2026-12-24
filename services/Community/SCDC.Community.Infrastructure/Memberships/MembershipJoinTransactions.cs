@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using SCDC.BuildingBlocks.Application.Results;
@@ -6,13 +5,14 @@ using SCDC.Contracts.Identity;
 using SCDC.Modules.Community.Features.Memberships.Application;
 using SCDC.Modules.Community.Features.Servers.Application;
 using SCDC.Modules.Community.Infrastructure.Access;
+using SCDC.Modules.Community.Application.Admission;
 using SCDC.Modules.Community.Infrastructure.Outbox;
 using SCDC.Modules.Community.Infrastructure.Persistence;
 
 namespace SCDC.Modules.Community.Infrastructure.Memberships;
 
 internal sealed class MembershipJoinTransactions(RelationalWorkScopeFactory scopes, CommunityIdentityAccess access,
-    ServerReader reader, TransactionalOutbox outbox, ILogger<MembershipJoinTransactions> logger) : IMembershipJoinTransactions
+    ServerReader reader, MembershipPersistence memberships, JoinRequestPersistence requests, ILogger<MembershipJoinTransactions> logger) : IMembershipJoinTransactions
 {
     public Task<IMembershipJoinTransaction> OpenAsync(AccountActor actor, Guid serverId, CancellationToken ct) => RunAsync(async () =>
     {
@@ -39,90 +39,27 @@ internal sealed class MembershipJoinTransactions(RelationalWorkScopeFactory scop
                 if (await pending.ExecuteScalarAsync(ct) is true) throw new AccessCheckException("ACCESS_PENDING");
             }
             var existing = await reader.MembershipAsync(scope, actor.UserId, serverId, ct);
-            return (IMembershipJoinTransaction)new Work(scope, actor, serverId, lease, access, reader, outbox, logger,
+            return (IMembershipJoinTransaction)new Work(scope, actor, serverId, lease, access, memberships, requests, logger,
                 new(joinMode, serverVersion, accessVersion, existing));
         }
         catch { await scope.DisposeAsync(); throw; }
     }, logger);
 
     private sealed class Work(RelationalWorkScope scope, AccountActor actor, Guid serverId, CommunityAccountLease lease,
-        CommunityIdentityAccess access, ServerReader reader, TransactionalOutbox outbox, ILogger logger,
+        CommunityIdentityAccess access, MembershipPersistence memberships, JoinRequestPersistence requests, ILogger logger,
         MembershipJoinSnapshot snapshot) : IMembershipJoinTransaction
     {
         public MembershipJoinSnapshot Snapshot => snapshot;
-        public Task<JoinedMembership> PersistAsync(Guid membershipId, DateTimeOffset now, CancellationToken ct) => RunAsync(async () =>
-        {
-            var existing = Snapshot.Existing;
-            int serverVersion, accessVersion;
-            if (existing is not null)
-            {
-                if (!await ChannelAccessMaintenance.BumpAsync(scope, serverId, actor.UserId, false, ct))
-                    throw new MembershipRequestFailure(Error.Conflict("VERSION_LIMIT_REACHED", "A channel access version limit has been reached."));
-                await using (var retire = scope.CreateCommand("""
-                UPDATE community.access_scopes SET retired=true,version=version+1
-                WHERE server_id=@server AND user_id=@actor AND membership_id=@previous AND NOT retired
-                """))
-                {
-                    retire.Parameters.AddWithValue("server", serverId);
-                    retire.Parameters.AddWithValue("actor", actor.UserId);
-                    retire.Parameters.AddWithValue("previous", existing.MembershipId);
-                    await retire.ExecuteNonQueryAsync(ct);
-                }
-                // Remove grants/overrides of the departing epoch before changing it.
-                await using var clear = scope.CreateCommand("""
-                DELETE FROM community.member_roles WHERE server_id=@id AND user_id=@actor;
-                DELETE FROM community.channel_user_overrides WHERE server_id=@id AND user_id=@actor;
-                """);
-                clear.Parameters.AddWithValue("id", serverId);
-                clear.Parameters.AddWithValue("actor", actor.UserId);
-                await clear.ExecuteNonQueryAsync(ct);
-            }
-            await using (var write = scope.CreateCommand(existing is null ? """
-            INSERT INTO community.server_members(server_id,user_id,membership_id,joined_at)
-            VALUES(@id,@actor,@membership,@now)
-            """ : """
-            UPDATE community.server_members SET status=1,membership_id=@membership,version=version+1,
-              joined_at=@now,left_at=NULL,nickname=NULL,timeout_until=NULL,invited_by_user_id=NULL
-            WHERE server_id=@id AND user_id=@actor AND status=2 AND membership_id=@previous
-            """))
-            {
-                write.Parameters.AddWithValue("id", serverId);
-                write.Parameters.AddWithValue("actor", actor.UserId);
-                write.Parameters.AddWithValue("membership", membershipId);
-                write.Parameters.AddWithValue("now", now);
-                if (existing is not null) write.Parameters.AddWithValue("previous", existing.MembershipId);
-                if (await write.ExecuteNonQueryAsync(ct) != 1)
-                    throw new InvalidOperationException("Membership changed outside the server mutation lock.");
-            }
-            await CommunityScopeStore.EnsureAsync(scope, CommunityScopeStore.Membership(actor.UserId, serverId, membershipId), ct);
-            await using (var bump = scope.CreateCommand("""
-            UPDATE community.servers SET access_version=access_version+1 WHERE id=@id RETURNING version,access_version
-            """))
-            {
-                bump.Parameters.AddWithValue("id", serverId);
-                await using var rows = await bump.ExecuteReaderAsync(ct);
-                if (!await rows.ReadAsync(ct)) throw new InvalidOperationException("Locked server was not found.");
-                serverVersion = rows.GetInt32(0);
-                accessVersion = rows.GetInt32(1);
-            }
-            var membership = await reader.MembershipAsync(scope, actor.UserId, serverId, ct)
-                ?? throw new InvalidOperationException("Joined membership was not found.");
-
-            return new JoinedMembership(membership, serverVersion, accessVersion);
-        }, logger);
+        public Task<JoinedMembership> PersistAsync(Guid membershipId, DateTimeOffset now, CancellationToken ct)
+            => RunAsync(() => memberships.PersistAsync(scope, serverId, actor.UserId, Snapshot.Existing, membershipId, now, ct), logger);
         public Task AppendJoinedAsync(JoinedMembership joined, CancellationToken ct) => RunAsync(async () =>
-        {
-            await outbox.AppendAsync(scope, "Community.MembershipJoined.v1", "community.server", serverId, joined.ServerVersion,
-                new
-                {
-                    serverId,
-                    userId = actor.UserId,
-                    membershipId = joined.Membership.MembershipId,
-                    membershipVersion = joined.Membership.Version,
-                    accessVersion = joined.AccessVersion.ToString(CultureInfo.InvariantCulture)
-                }, ct);
-            return true;
-        }, logger);
+        { await memberships.AppendJoinedAsync(scope, serverId, joined, ct); return true; }, logger);
+        public Task<JoinRequestView?> FindPendingAsync(CancellationToken ct)
+            => RunAsync(() => requests.LatestAsync(scope, serverId, actor.UserId, true, ct), logger);
+        public Task<JoinRequestView> CreateRequestAsync(Guid request, DateTimeOffset now, CancellationToken ct)
+            => RunAsync(() => requests.CreateAsync(scope, serverId, actor.UserId, request, now, ct), logger);
+        public Task CompletePendingAsync(Guid membership, DateTimeOffset now, CancellationToken ct) => RunAsync(async () =>
+        { await requests.CompletePendingAsync(scope, serverId, actor.UserId, membership, now, ct); return true; }, logger);
         public Task CommitAsync(CancellationToken ct) => RunAsync(async () =>
         { await access.EnsureAsync(scope, lease, ct); await scope.CommitAsync(ct); return true; }, logger);
         public async ValueTask DisposeAsync() => await RunAsync(async () => { await scope.DisposeAsync(); return true; }, logger);
@@ -130,6 +67,7 @@ internal sealed class MembershipJoinTransactions(RelationalWorkScopeFactory scop
     private static async Task<T> RunAsync<T>(Func<Task<T>> action, ILogger logger)
     {
         try { return await action(); }
+        catch (AdmissionFailure failure) { throw new MembershipRequestFailure(failure.Error); }
         catch (NpgsqlException error) when (error.IsTransient || error is PostgresException { SqlState: "55P03" or "40P01" or "40001" or "57014" or "25P04" })
         {
             logger.LogWarning("Community join was interrupted ({FailureType}).", error.GetType().Name);

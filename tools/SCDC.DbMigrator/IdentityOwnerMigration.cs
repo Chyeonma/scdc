@@ -11,7 +11,9 @@ public static class IdentityOwnerMigration
     public const int ValidationVersion = 2026112901;
     public const string OperatorFileName = "20261129_acc-w06_operator.sql";
     public const int OperatorVersion = 2026112902;
-    public static IReadOnlyList<string> Files { get; } = [ValidationFileName, OperatorFileName];
+    public const string RetentionFileName = "20261130_acc-w07_retention.sql";
+    public const int RetentionVersion = 2026113001;
+    public static IReadOnlyList<string> Files { get; } = [ValidationFileName, OperatorFileName, RetentionFileName];
 
     public static bool Supports(string fileName) => Files.Contains(fileName);
 
@@ -21,6 +23,7 @@ public static class IdentityOwnerMigration
         {
             ValidationFileName => ValidationVersion,
             OperatorFileName => OperatorVersion,
+            RetentionFileName => RetentionVersion,
             _ => throw new MigrationPreflightException("Unsupported Identity owner migration.")
         };
         var checksum = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sql)));
@@ -38,7 +41,7 @@ public static class IdentityOwnerMigration
         if (version > ValidationVersion)
         {
             await using var previous = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM identity.schema_migrations WHERE module='identity' AND version=@v)", connection, tx);
-            previous.Parameters.AddWithValue("v", version - 1);
+            previous.Parameters.AddWithValue("v", version==RetentionVersion ? OperatorVersion : ValidationVersion);
             if (await previous.ExecuteScalarAsync(ct) is not true) throw new MigrationPreflightException("Apply Identity owner upgrades in order.");
         }
         await using (var lookup = new NpgsqlCommand("SELECT checksum FROM identity.schema_migrations WHERE module='identity' AND version=@v", connection, tx))

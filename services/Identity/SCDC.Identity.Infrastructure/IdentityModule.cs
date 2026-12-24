@@ -20,6 +20,7 @@ using ModuleIdentityOptions = SCDC.Modules.Identity.Infrastructure.IdentityOptio
 using SCDC.Shared.Core.Authentication;
 using SCDC.Modules.Identity.Infrastructure.Authentication;
 using SCDC.Modules.Identity.Infrastructure.Email;
+using SCDC.Modules.Identity.Infrastructure.Retention;
 
 namespace SCDC.Modules.Identity;
 
@@ -60,6 +61,10 @@ public static class IdentityModule
             .ValidateOnStart();
 
         services.AddIdentityEmail(configuration);
+        services.AddOptions<IdentityRetentionOptions>().Bind(configuration.GetSection("Modules:Identity:Retention"))
+            .Validate(o=>o.PollSeconds is >=1 and <=300 && o.BatchSize is >=1 and <=100 && o.MaxBatches is >=1 and <=10,"Invalid Identity retention batch or timing.")
+            .ValidateOnStart();
+        services.AddHostedService<IdentityRetentionWorker>();
         services.AddDbContext<IdentityDbContext>((provider, options) =>
             options.UseNpgsql(ModuleDatabaseConnection.Get(provider.GetRequiredService<IConfiguration>(), "Identity")));
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();

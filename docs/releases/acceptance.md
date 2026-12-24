@@ -35,6 +35,8 @@ Mỗi người tự chuẩn bị kết quả mong đợi, dữ liệu thử, cô
 
 Mỗi kết quả phải ghi: mã tiêu chí chấp nhận, môi trường, dữ liệu thử, phiên bản sản phẩm và lỗi phát hiện. Tiêu chí chưa có kết quả chạy thì chưa đạt.
 
+[Kế hoạch kiểm thử tổng hợp](../testing/test-plan.md) trình bày kim tự tháp kiểm thử, biên/phân hoạch, bảng quyết định, chuyển trạng thái, ma trận Must, DoD, kịch bản UAT và cách đếm ca. Kế hoạch không thay kết quả nghiệm thu hoặc điều kiện phát hành của trang này.
+
 Ca kiểm thử chi tiết: [Tài khoản](../features/accounts/README.md), [DM](../features/messaging/direct-messaging.md#tests), [Community](../features/community/traceability.md#tests), [TC-TEXT](../features/messaging/text-policy.md#tests).
 
 | Nhóm | Cần kiểm thử | Mã |
@@ -208,7 +210,7 @@ Bộ này phát hiện lỗi cấu hình hay tích hợp sau khi triển khai ho
 | RLS-SM-12 | v1: kích hoạt cảnh báo thử, kiểm tra dọn dữ liệu và bàn giao. Sau v1 thêm backup | Cảnh báo đúng người; có bằng chứng phụ thuộc, ngắt, thời hạn lưu (GATE-05, 08) |
 
 - SM-11 chỉ chạy khi phạm vi có khôi phục; không tự tạo một lần khôi phục production để chạy.
-- SM-10 cần công cụ quản trị (DEC-112), chưa có trong repo. Không dùng SQL tay để bỏ qua audit và guard rồi ghi là đạt.
+- SM-10 dùng CLI có phân quyền và audit đã có ở [ACC-W06](../records/verification/authentication/acc-w06-2026-11-29.md); người chạy thật vẫn cần được cấp quyền theo quy trình. Không dùng SQL tay để bỏ qua audit và guard rồi ghi là đạt.
 
 ---
 

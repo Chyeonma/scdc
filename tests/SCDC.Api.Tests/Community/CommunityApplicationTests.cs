@@ -56,22 +56,23 @@ public sealed class CommunityApplicationTests
     {
         var h = new Memberships { Snapshot = new(2, 1, 1, Membership("active")) };
         var result = await h.Service.JoinAsync(Actor, Server, default);
-        Assert.True(result.IsSuccess); Assert.Equal(h.Snapshot.Existing, result.Value);
+        Assert.True(result.IsSuccess); Assert.Equal(h.Snapshot.Existing, result.Value.Membership);
         Assert.Equal(0, h.Writes); Assert.Equal(1, h.Commits);
     }
     [Fact]
-    public async Task Joining_approval_server_does_not_write_membership_or_outbox()
+    public async Task Joining_approval_server_creates_a_pending_request_without_membership_or_joined_event()
     {
         var h = new Memberships { Snapshot = new(2, 1, 1, null) };
         var result = await h.Service.JoinAsync(Actor, Server, default);
-        Assert.Equal("JOIN_APPROVAL_REQUIRED", result.Error.Code); Assert.Equal(0, h.Writes); Assert.Equal(0, h.Commits);
+        Assert.True(result.IsSuccess); Assert.Equal("pending", result.Value.Request!.Status);
+        Assert.Null(result.Value.Membership); Assert.Equal(0, h.Writes); Assert.Equal(0, h.Events); Assert.Equal(1, h.Requests); Assert.Equal(1, h.Commits);
     }
     [Fact]
     public async Task Rejoin_uses_a_fresh_epoch_and_appends_joined_event_before_commit()
     {
         var previous = Membership("left"); var h = new Memberships { Snapshot = new(1, 1, 1, previous) };
         var result = await h.Service.JoinAsync(Actor, Server, default);
-        Assert.True(result.IsSuccess); Assert.NotEqual(previous.MembershipId, result.Value.MembershipId);
+        Assert.True(result.IsSuccess); Assert.NotEqual(previous.MembershipId, result.Value.Membership!.MembershipId);
         Assert.Equal(1, h.Writes); Assert.Equal(1, h.Events); Assert.Equal(1, h.Commits);
     }
     private static MembershipView Membership(string status) => new(Server, Actor.UserId, Guid.NewGuid(), status, DateTimeOffset.UtcNow, null, "1");
@@ -117,12 +118,16 @@ public sealed class CommunityApplicationTests
     private sealed class Memberships : IMembershipJoinTransactions, IMembershipJoinTransaction
     {
         public MembershipJoinSnapshot Snapshot { get; init; } = new(1, 1, 1, null);
-        public int Writes, Events, Commits;
+        public int Writes, Events, Commits, Requests;
         public MembershipService Service => new(this, TimeProvider.System);
         public Task<IMembershipJoinTransaction> OpenAsync(AccountActor actor, Guid server, CancellationToken ct) => Task.FromResult<IMembershipJoinTransaction>(this);
         public Task<JoinedMembership> PersistAsync(Guid membership, DateTimeOffset now, CancellationToken ct)
         { Writes++; return Task.FromResult(new JoinedMembership(new(Server, Actor.UserId, membership, "active", now, null, "2"), 2, 2)); }
         public Task AppendJoinedAsync(JoinedMembership joined, CancellationToken ct) { Events++; return Task.CompletedTask; }
+        public Task<JoinRequestView?> FindPendingAsync(CancellationToken ct) => Task.FromResult<JoinRequestView?>(null);
+        public Task<JoinRequestView> CreateRequestAsync(Guid request, DateTimeOffset now, CancellationToken ct)
+        { Requests++; return Task.FromResult(new JoinRequestView(request, Server, Actor.UserId, "pending", null, null, now, null, "1")); }
+        public Task CompletePendingAsync(Guid membership, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
         public Task CommitAsync(CancellationToken ct) { Commits++; return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
