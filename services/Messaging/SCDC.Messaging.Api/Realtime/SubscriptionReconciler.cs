@@ -14,7 +14,7 @@ internal sealed class SubscriptionReconciler(
     ILogger<SubscriptionReconciler> logger,
     TimeProvider clock) : BackgroundService
 {
-    private const int MaxReconcileConcurrency = 16;
+    private const int MaxReconcileConcurrency = 40;
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
