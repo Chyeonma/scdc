@@ -93,6 +93,19 @@ Mở http://localhost:3001 và tạo tài khoản thử. Bản này dùng projec
 
 Chỉ thử trong hội thoại giữa hai tài khoản thử. Với trọng số v3, “Chúc bạn một ngày tốt lành” được cho qua, “chán vl” yêu cầu xác nhận và “mày là thằng ngu” bị từ chối.
 
+## Chạy AI cùng gọi nhóm
+
+Chuẩn bị mô hình như hướng dẫn ở trên. Tạo `.env.livekit-cloud` tại thư mục gốc theo [hướng dẫn LiveKit Cloud](../Media/README.md). Giữ khóa và trọng số ở máy cục bộ.
+
+```sh
+export MEDIA_CLOUD=1
+./scripts/ai-local.sh setup
+```
+
+Mở http://localhost:3001. Chọn **Chat nhóm**, mở nhóm rồi nhấn **Gọi nhóm**. Web chuyển yêu cầu gọi qua cổng 3001 nên không chiếm cổng debug 5029 của bản chạy riêng. Chế độ này dùng chung tài khoản và dữ liệu với bản AI ở cổng 3001.
+
+Giữ `MEDIA_CLOUD=1` cho lệnh `up`, `check` và `down` của bản kết hợp. Trong terminal mới, chạy lại `export MEDIA_CLOUD=1` trước khi dùng các lệnh đó. Khi đổi chế độ, chạy lại `setup` để build giao diện với nút gọi tương ứng. Để về bản chỉ có AI, dùng `MEDIA_CLOUD=0 ./scripts/ai-local.sh setup`.
+
 ## Bật trong SCDC
 
 Sau khi đã chuẩn bị mô hình và cấu hình môi trường phát triển SCDC theo hướng dẫn ở thư mục gốc, thêm `-f ops/compose/compose.moderation.yaml` sau các tệp Compose đang dùng. Ví dụ với cấu hình phát triển cơ bản, giữ nguyên tên project và các tệp môi trường của nhóm khi áp dụng.

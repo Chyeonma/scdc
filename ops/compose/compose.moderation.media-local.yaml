@@ -1,0 +1,4 @@
+# Only load alongside the LiveKit Cloud and local moderation overlays.
+services:
+  media-service:
+    ports: !reset []

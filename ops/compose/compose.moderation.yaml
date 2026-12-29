@@ -5,6 +5,7 @@ services:
     volumes:
       - ./.local/ai/models:/assets/models:ro
     networks: [moderation-internal]
+    restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
     healthcheck:
@@ -12,7 +13,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 60s
+      start_period: 180s
   chat-service:
     environment:
       Moderation__Url: http://moderation:8091/

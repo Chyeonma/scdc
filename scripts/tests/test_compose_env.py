@@ -37,6 +37,22 @@ class ServiceEnvironmentTests(unittest.TestCase):
                                 text=True, capture_output=True, check=True)
         return json.loads(result.stdout)["services"]
 
+    def test_local_moderation_and_cloud_share_the_gateway_without_extra_host_ports(self):
+        services = self.resolve("compose.dev.yaml", "ops/compose/compose.media-cloud.yaml",
+                                "ops/compose/compose.media-cloud.dev.yaml", "ops/compose/compose.moderation.yaml",
+                                "ops/compose/compose.moderation.local.yaml", "ops/compose/compose.moderation.media-local.yaml")
+        web = services["web-client"]
+        self.assertEqual(web["build"]["args"]["VITE_MEDIA_ENABLED"], "true")
+        self.assertEqual([str(port["published"]) for port in web["ports"]], ["3001"])
+        self.assertIn("media-service", web["depends_on"])
+        self.assertFalse(services["media-service"].get("ports"))
+        self.assertFalse(services["moderation"].get("ports"))
+        chat = services["chat-service"]
+        self.assertEqual(chat["environment"]["Moderation__Url"], "http://moderation:8091/")
+        self.assertEqual(chat["depends_on"]["moderation"]["condition"], "service_healthy")
+        self.assertIn("default", chat["networks"])
+        self.assertIn("moderation-internal", chat["networks"])
+
     def test_owner_defaults_keep_authentication_database_and_key_generation_consistent(self):
         services = self.resolve("ops/compose/compose.prepare.yaml", tools=True)
         identity = services["identity-service"]["environment"]

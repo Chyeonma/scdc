@@ -3,6 +3,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 action=${1:-up}
+media=${MEDIA_CLOUD:-0}
+case "$media" in
+  0|1) ;;
+  *) echo 'MEDIA_CLOUD must be 0 or 1.' >&2; exit 2 ;;
+esac
 case "$action" in
   setup|up|build|config|status|check|logs|down) ;;
   *) echo 'Usage: scripts/ai-local.sh [setup|up|build|config|status|check|logs|down]' >&2; exit 2 ;;
@@ -24,6 +29,12 @@ export SCDC_COMMUNITY_DB_SECRET_DIR="$secrets/community-database-secrets"
 export SCDC_MESSAGING_DB_SECRET_DIR="$secrets/messaging-database-secrets"
 export SCDC_REDIS_SECRET_DIR="$secrets/redis-secrets"
 export SCDC_RPC_SECRET_DIR="$secrets/rpc-secrets"
+overlays="-p scdc-ai -f ops/compose/compose.moderation.yaml -f ops/compose/compose.moderation.local.yaml"
+if [ "$media" = 1 ]; then
+    export SCDC_MEDIA_SECRET_DIR="$secrets/media-cloud-secrets"
+    # The usual dev stack may already own port 5029. Route calls via the web gateway.
+    overlays="$overlays -f ops/compose/compose.moderation.media-local.yaml"
+fi
 mkdir -p .local/ai
-exec make "$action" ENGINE=docker MEDIA_CLOUD=0 ENV_FILE=.local/ai/dev.env \
-  COMPOSE_ARGS="-p scdc-ai -f ops/compose/compose.moderation.yaml -f ops/compose/compose.moderation.local.yaml"
+exec make "$action" ENGINE=docker MEDIA_CLOUD="$media" ENV_FILE=.local/ai/dev.env \
+  COMPOSE_ARGS="$overlays"
