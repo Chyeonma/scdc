@@ -7,7 +7,7 @@ using SCDC.Media.Domain;
 
 namespace SCDC.Media.Infrastructure;
 
-public sealed class CallStore(NpgsqlDataSource data, TimeProvider clock) : ICallStore
+public sealed partial class CallStore(NpgsqlDataSource data, TimeProvider clock) : ICallStore
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     private static NpgsqlCommand Command(NpgsqlConnection db, NpgsqlTransaction? tx, string sql, params (string, object?)[] args)
@@ -34,7 +34,10 @@ public sealed class CallStore(NpgsqlDataSource data, TimeProvider clock) : ICall
     {
         await using var db = await data.OpenConnectionAsync(ct);
         return await Read(Command(db, null, """
-            SELECT row_to_json(c)::text FROM media.calls c WHERE (caller_id=@user OR peer_id=@user)
+            SELECT row_to_json(c)::text FROM media.calls c WHERE
+             (group_id IS NULL AND (caller_id=@user OR peer_id=@user)
+              OR group_id IS NOT NULL AND (EXISTS(SELECT 1 FROM media.user_claims u WHERE u.call_id=c.id AND u.user_id=@user)
+                OR status='ended' AND members @> jsonb_build_array(jsonb_build_object('user_id',@user))))
              AND(status<>'ended' OR updated_at>clock_timestamp()-interval '1 minute')
             ORDER BY (status='ended'),created_at DESC LIMIT 1
             """, ("user", user)), ct);
@@ -84,15 +87,24 @@ public sealed class CallStore(NpgsqlDataSource data, TimeProvider clock) : ICall
         await using var tx = await db.BeginTransactionAsync(ct); await Lock(db, tx, ct);
         if (await Replay(db, tx, actor, operation, route, hash, ct) is { } replay) return replay;
         var call = await Read(db, tx, id, ct) ?? throw new MediaProblem(404, "Media.NotFound", "Call unavailable.");
-        CallRules.Action(call, actor, action, version, clock.GetUtcNow());
-        if (action == "accept")
+        if (call.Members != null)
         {
-            await using var capacity = Command(db, tx, "SELECT count(*) FROM media.user_claims u JOIN media.calls c ON c.id=u.call_id WHERE c.status='active' OR c.status='ended' AND NOT c.provider_closed");
-            if ((long)(await capacity.ExecuteScalarAsync(ct))! > 18) throw new MediaProblem(409, "Media.SystemFull", "Media capacity is full.");
-            await Write(Command(db, tx, "UPDATE media.calls SET status='active',peer_session_id=@session,peer_instance_id=@instance,version=version+1,updated_at=clock_timestamp() WHERE id=@id",
-                ("session", actor.SessionId), ("instance", actor.InstanceId), ("id", id)), ct);
+            var changed = GroupCalls.Act(call, actor, action, version, clock.GetUtcNow());
+            if (action == "accept") await Capacity(db, tx, call, ct);
+            await SaveGroup(db, tx, call, changed, ct);
         }
-        else await Finish(db, tx, call, action == "reject" ? "rejected" : action == "cancel" ? "cancelled" : "ended", ct);
+        else
+        {
+            CallRules.Action(call, actor, action, version, clock.GetUtcNow());
+            if (action == "accept")
+            {
+                await using var capacity = Command(db, tx, "SELECT count(*) FROM media.user_claims u JOIN media.calls c ON c.id=u.call_id WHERE c.status='active' OR c.status='ended' AND NOT c.provider_closed");
+                if ((long)(await capacity.ExecuteScalarAsync(ct))! > 18) throw new MediaProblem(409, "Media.SystemFull", "Media capacity is full.");
+                await Write(Command(db, tx, "UPDATE media.calls SET status='active',peer_session_id=@session,peer_instance_id=@instance,version=version+1,updated_at=clock_timestamp() WHERE id=@id",
+                    ("session", actor.SessionId), ("instance", actor.InstanceId), ("id", id)), ct);
+            }
+            else await Finish(db, tx, call, action == "reject" ? "rejected" : action == "cancel" ? "cancelled" : "ended", ct);
+        }
         await Receipt(db, tx, actor, operation, route, hash, id, ct);
         var result = (await Read(db, tx, id, ct))!; await tx.CommitAsync(ct); return result;
     }

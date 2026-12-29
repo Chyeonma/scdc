@@ -18,6 +18,9 @@ internal sealed partial class MessagingData
         var row = await MemberGroups(actor, only: id).SingleOrDefaultAsync(token);
         return row is null ? null : ToSummary(row);
     });
+    public Task<List<Guid>> ReadActiveMembersAsync(Guid id, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>
+        db.SpaceMembers.AsNoTracking().Where(m => m.SpaceId == id && m.MembershipStatus == 1 && m.LeftAt == null)
+            .Select(m => m.UserId).ToListAsync(token));
     public Task<List<Guid>> ReadAllMembersAsync(Guid id, CancellationToken token) => MessagingPersistenceErrors.RunAsync(() =>
         db.SpaceMembers.AsNoTracking().Where(m => m.SpaceId == id).Select(m => m.UserId).ToListAsync(token));
     public Task<List<GroupSummary>> ListMemberGroupsAsync(Guid actor, Guid? after, int count, CancellationToken token) => MessagingPersistenceErrors.RunAsync(async () =>

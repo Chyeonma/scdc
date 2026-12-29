@@ -96,6 +96,23 @@ public sealed class LiveKitCloudTests
         Assert.DoesNotContain(actor.SecurityStamp.ToString(), jwt.Payload.SerializeToJson());
     }
 
+    [Fact]
+    public async Task Group_room_supports_ten_and_a_single_departure_does_not_delete_the_room()
+    {
+        var handler = new FakeCloud(_ => HttpStatusCode.OK);
+        var provider = new LiveKitProvider(new HttpClient(handler), Options(), TimeProvider.System);
+        var (direct, actor) = Active();
+        var group = direct with { GroupId = Guid.NewGuid() };
+        await provider.CreateAsync(direct, default);
+        await provider.CreateAsync(group, default);
+        await provider.RemoveAsync(group, actor.UserId, actor.InstanceId, default);
+        Assert.Equal(new[] { "CreateRoom", "CreateRoom", "RemoveParticipant" }, handler.Calls.Select(c => c.Method));
+        Assert.Equal(2, handler.Calls[0].Body.GetProperty("max_participants").GetInt32());
+        Assert.Equal(10, handler.Calls[1].Body.GetProperty("max_participants").GetInt32());
+        Assert.Equal(LiveKitProvider.Identity(group.Id, actor.UserId, actor.InstanceId),
+            handler.Calls[2].Body.GetProperty("identity").GetString());
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

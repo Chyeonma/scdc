@@ -323,3 +323,38 @@ test('revoking the real session ends the call and Cloud rejects the stale partic
     }, { url: grant.body.serverUrl, token: grant.body.token }), { timeout: 15000 }).toBeTruthy();
   } finally { await a.close(); await b.close(); }
 });
+
+test('group video: simultaneous answers and departure of the initiator', async ({ browser, request }) => {
+  test.setTimeout(240000);
+  const tabs = [];
+  try {
+    for (let i = 0; i < 3; ++i) tabs.push(await tab(browser, await account(request)));
+    const [a, b, c] = tabs;
+    const headers = { Authorization: `Bearer ${a.session.accessToken}` };
+    const data = { id: randomUUID(), name: 'Group video', memberIds: [b.session.user.id, c.session.user.id] };
+    // Group creation is idempotent by ID. A cold authority may briefly return 503.
+    await expect.poll(async () => {
+      const result = await request.post('/api/v1/group-conversations', { headers, data });
+      if (result.status() !== 503) expect(result.status()).toBe(200);
+      return result.status();
+    }, { timeout: 30000, intervals: [1000, 2000, 4000] }).toBe(200);
+    await a.page.getByRole('button', { name: 'Chat nhóm', exact: true }).click();
+    await a.page.getByRole('button', { name: 'Gọi nhóm', exact: true }).click();
+    await Promise.all([b, c].map(side => dialog(side).getByRole('button', { name: 'Nhận cuộc gọi' }).click()));
+    for (const side of [a, b, c]) {
+      await expect(side.page.getByTestId('media-connection')).toHaveText('Đã kết nối', { timeout: 25000 });
+      await expect(dialog(side).locator('[data-state=joined]')).toHaveCount(3);
+    }
+    for (const side of [b, c]) await dialog(side).getByRole('button', { name: 'Bật camera' }).click();
+    const videos = side => dialog(side).locator('[data-testid=remote-track][data-kind=video] video');
+    await expect(videos(a)).toHaveCount(2, { timeout: 15000 });
+    await dialog(a).getByRole('button', { name: 'Rời cuộc gọi' }).click();
+    for (const side of [b, c]) {
+      await expect(dialog(side).locator('[data-state=joined]')).toHaveCount(2);
+      await expect(videos(side)).toHaveCount(1, { timeout: 15000 });
+      await expect(side.page.getByTestId('media-connection')).toHaveText('Đã kết nối');
+    }
+    await dialog(b).getByRole('button', { name: 'Rời cuộc gọi' }).click();
+    await expect(dialog(c).getByText('Cuộc gọi đã kết thúc.')).toBeVisible();
+  } finally { await Promise.all(tabs.map(side => side.close())); }
+});

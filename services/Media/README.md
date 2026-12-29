@@ -6,7 +6,7 @@ Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có 
 - Hồ sơ người dùng được lấy qua hợp đồng `IdentityDirectory` bằng gRPC/mTLS; Media không đọc database Identity hoặc gọi API Identity qua host Messaging cũ. Chứng chỉ `media-service` chỉ được thêm vào allowlist, không cấp quyền xin permit cho owner khác.
 - SignalR `/hubs/media` điều khiển gọi đến/trạng thái. Frontend dùng SDK `livekit-client@2.25.0` nối trực tiếp tới `wss://<project>.livekit.cloud`; không có SFU/proxy signaling local hoặc cổng RTC cần mở trên máy phát triển.
 - Media backend ký token giới hạn room/identity/tab, TTL tối đa 60 giây và không vượt hạn Identity JWT. API secret ở file secret của backend, không đưa vào frontend hoặc browser storage.
-- Worker kiểm Redis và quan sát người tham gia bằng Cloud RoomService. Khi kết thúc, gọi `RemoveParticipant` cho cả hai identity để thu hồi token Cloud, rồi `DeleteRoom`. Chỉ giải phóng trạng thái bận sau khi Cloud xác nhận dọn phòng; lỗi provider được thử lại. Client nhận trạng thái kết thúc để tắt thiết bị trước khi dọn phòng hoàn tất.
+- Worker kiểm Redis và quan sát người tham gia bằng Cloud RoomService. Khi kết thúc, gọi `RemoveParticipant` cho các thành viên còn kết nối để thu hồi token Cloud, rồi `DeleteRoom`. Chỉ giải phóng trạng thái bận sau khi Cloud xác nhận dọn phòng; lỗi provider được thử lại. Client nhận trạng thái kết thúc để tắt thiết bị trước khi dọn phòng hoàn tất.
 
 ## Lấy cấu hình và chạy
 
@@ -24,7 +24,15 @@ Những lần khởi động sau dùng `make up ENGINE=docker MEDIA_CLOUD=1`; s�
 
 Profile local thêm một container PostgreSQL Media độc lập với role admin/runtime riêng và volume riêng. Đây là bố trí của bản direct-call hiện tại; cấu hình đích gộp database Media lên cùng instance Community/Messaging và công cụ chuyển dữ liệu còn là công việc riêng. Không sửa database/volume của ba service hiện có. SQL bootstrap chỉ dùng cho volume Media mới, không phải công cụ nâng cấp một database đã có schema khác.
 
-Ứng dụng tại <http://localhost:3000>, debug Media tại <http://localhost:5029>. Truy cập camera/micro cần localhost hoặc HTTPS. Tạo hai tài khoản đã xác minh email, mở DM và nhấn **Gọi**; micro/camera ban đầu tắt. Chức năng chỉ dành cho DM 1–1; không bật nút gọi trong chat nhóm mới của main.
+Ứng dụng tại <http://localhost:3000>, debug Media tại <http://localhost:5029>. Truy cập camera/micro cần localhost hoặc HTTPS. Để gọi riêng, mở DM rồi nhấn **Gọi thoại / video**. Micro và camera ban đầu tắt.
+
+### Gọi nhóm
+
+1. Mở **Chat nhóm** rồi chọn nhóm có 3–10 thành viên. Nhấn **Gọi nhóm**. Người đang trực tuyến và rảnh sẽ nhận lời mời trong 30 giây.
+2. Khi có người đầu tiên nhận, phòng thoại và video mở. Các thành viên còn lại vẫn có thể nhận hoặc từ chối riêng. Thành viên vào muộn có thể nhấn **Gọi nhóm** để tham gia phòng đang hoạt động.
+3. Nhấn **Rời cuộc gọi** để ngắt kết nối của riêng bạn. Nếu người khởi tạo rời đi, những người còn lại vẫn gọi được. Phòng đóng khi không còn ai hoặc khi chỉ còn một người và đã hết lời mời.
+
+Media lấy danh sách thành viên từ Messaging bằng phiên của người gọi. Dịch vụ xác nhận tư cách thành viên khi mở phòng, nhận lời mời và cấp kết nối. Lệnh setup hoặc up áp dụng `database/media/002-group-calls.sql` cho cả cơ sở dữ liệu mới và cũ. Sau khi cập nhật mã nguồn, chạy lại setup để build cả Web, Media và Messaging.
 
 Trong cuộc gọi, **Bật/Tắt micro** điều khiển tiếng bạn gửi, **Bật/Tắt camera** điều khiển hình ảnh bạn gửi, **Bật/Tắt loa** điều khiển tiếng bạn nghe từ người bên kia. Loa mặc định bật ở cuộc gọi mới; tắt loa giữ micro/video và kết nối hoạt động. Trạng thái loa được áp dụng cho cả audio track đến sau hoặc được gắn lại. Nếu trình duyệt chặn phát tiếng, nhấn **Cho phép âm thanh**, hoặc bật lại loa để thử phát tiếng sau thao tác người dùng.
 
@@ -39,12 +47,13 @@ Mọi endpoint nghiệp vụ cần JWT Identity và một tab đã đăng ký `R
 | `GET /state?clientInstanceId=...` | `{call:null}` hoặc snapshot hiện tại/gần nhất |
 | `GET /calls/{id}?clientInstanceId=...` | Snapshot, người ngoài nhận 404 |
 | `POST /calls` | `{peerUserId,clientInstanceId,clientOperationId}` |
+| `POST /group-calls` | `{groupId,clientInstanceId,clientOperationId}` mở hoặc tham gia cuộc gọi nhóm |
 | `POST /calls/{id}/accept`, `/reject`, `/cancel`, `/end` | `{expectedVersion,clientInstanceId,clientOperationId}` |
 | `POST /calls/{id}/connection` | `{clientInstanceId}` → `{callId,serverUrl,token}` của Cloud |
 
 SignalR gửi `IncomingCall`/`CallChanged` mang `{callId,status,version}`; client đọc lại snapshot đã kiểm quyền. Refresh state/đăng ký tab mỗi 5 giây bù sự kiện bị lỡ. Khi mất response mutation, client chỉ gửi lại cùng payload/operation qua nút thử lại. Hai tab nhận đồng thời dùng expectedVersion: chỉ một tab sở hữu cuộc gọi, các tab còn lại chỉ xem trạng thái.
 
-Đổ chuông 30 giây, reconnect tối đa 30 giây. Reload tạo instance mới và không chiếm quyền của tab cũ. Restart service kết thúc call cũ vì registry chỉ ở RAM, rồi worker dọn Cloud. Giữ trạng thái bận cho call đang hoạt động và call chưa được xác nhận dọn phòng. Giới hạn hiện tại 20 người trong các call active/chờ dọn, tối đa hai người trong một call.
+Đổ chuông 30 giây, reconnect tối đa 30 giây. Reload tạo instance mới và không chiếm quyền của tab cũ. Restart service kết thúc call cũ vì registry chỉ ở RAM, rồi worker dọn Cloud. Giữ trạng thái bận cho call đang hoạt động và call chưa được xác nhận dọn phòng. Giới hạn hiện tại 20 người trong các call active/chờ dọn, tối đa 2 người mỗi cuộc gọi riêng và 10 người mỗi cuộc gọi nhóm.
 
 Đây là tập con direct calls, chưa thực thi toàn bộ participation/source API của [hợp đồng Media v1](../../docs/contracts/media.openapi.json). Chưa có phòng thoại Community, UI chia sẻ màn hình, nhiều replica Media, durable notification outbox hoặc fence/permit cho toàn bộ lifecycle v1. Cloud API mất kết nối thì backend giữ claim và thử dọn lại; không công bố bảo đảm ngắt media trong 5 giây dưới mọi lỗi phân hoạch. Không có recording/egress được bật bởi mã này.
 

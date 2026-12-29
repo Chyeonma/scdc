@@ -13,6 +13,8 @@ public interface ICallStore
     Task<CallRecord?> CurrentAsync(Guid user, CancellationToken ct);
     Task<CallRecord> GetAsync(Guid id, CancellationToken ct);
     Task<CallRecord> CreateAsync(MediaActor caller, MediaActor peer, Guid operation, CancellationToken ct);
+    Task<CallRecord> StartGroupAsync(MediaActor actor, Guid group, string name, IReadOnlyList<MediaActor> peers, Guid operation, CancellationToken ct);
+    Task<CallRecord> UpdateMemberAsync(Guid id, GroupMember member, bool removed, CancellationToken ct);
     Task<CallRecord> ActAsync(Guid id, MediaActor actor, string action, string version, Guid operation, CancellationToken ct);
     Task<IReadOnlyList<CallRecord>> PendingAsync(CancellationToken ct);
     Task<CallRecord> EndAsync(Guid id, string reason, CancellationToken ct);
@@ -22,6 +24,7 @@ public interface ICallStore
 public interface IMediaProvider
 {
     Task CreateAsync(CallRecord call, CancellationToken ct);
+    Task RemoveAsync(CallRecord call, Guid user, Guid instance, CancellationToken ct);
     Task DeleteAsync(CallRecord call, CancellationToken ct);
     Task<IReadOnlySet<string>> ParticipantsAsync(CallRecord call, CancellationToken ct);
     Task<bool> ReadyAsync(CancellationToken ct);

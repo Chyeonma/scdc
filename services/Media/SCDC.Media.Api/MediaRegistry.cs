@@ -36,6 +36,7 @@ public sealed class MediaRegistry(TimeProvider clock)
         var client = Owner(user, session, instance);
         return client is not null && Ready(client) ? client.Actor : throw new MediaProblem(409, "Media.ClientUnavailable", "Reconnect call notifications in this tab.");
     }
-    public MediaActor Peer(Guid user) => clients.Values.FirstOrDefault(c => c.Actor.UserId == user && Ready(c))?.Actor
+    public MediaActor? Available(Guid user) => clients.Values.FirstOrDefault(c => c.Actor.UserId == user && Ready(c))?.Actor;
+    public MediaActor Peer(Guid user) => Available(user)
         ?? throw new MediaProblem(409, "Media.PeerUnavailable", "The recipient is not available for calls.");
 }

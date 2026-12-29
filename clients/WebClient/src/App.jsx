@@ -285,8 +285,9 @@ function Application({ session, onAuthRequired }) {
         onOpenProfile={!groupMode && activeDm?.user ? () => setMemberProfile(activeDm.user) : undefined}
         onBack={threadOpen ? () => setThreadOpen(false) : undefined}
         connectionState={connectionState} isDirectMessage={true}
-        onCall={mediaEnabled && !groupMode ? () => media.start(activeDm.user.id) : undefined}
-        canCall={!!activeDm?.user?.id && media.ready && !media.busy && !media.pending && (!media.call || media.call.status === 'ended')} />
+        callLabel={groupMode ? 'Gọi nhóm' : 'Gọi thoại / video'}
+        onCall={mediaEnabled && conversation ? () => groupMode ? media.startGroup(selectedGroupId) : media.start(activeDm.user.id) : undefined}
+        canCall={!!(groupMode ? selectedGroupId : activeDm?.user?.id) && media.ready && !media.busy && !media.pending && (!media.call || media.call.status === 'ended')} />
       <DmChat key={actorId} actorId={actorId} author={currentUser || session.user}
         conversation={conversation} groupMode={groupMode} threadOpen={threadOpen} onStart={openConversationSearch} onOpenProfile={setMemberProfile}
         onCommitted={groupMode ? undefined : inbox.refresh} onConnectionState={setConnectionState} />

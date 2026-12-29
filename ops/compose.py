@@ -64,6 +64,9 @@ class Stack:
     def start_infrastructure(self):
         self.run("up", "-d", "--no-build", *INFRASTRUCTURE, *(("media-postgres",) if self.media else ()))
         self.wait_infrastructure()
+        if self.media:
+            self.run("exec", "-T", "media-postgres", "psql", "-U", "scdc_media_admin",
+                     "-d", "scdc_media", "-f", "/opt/scdc/media/002-group-calls.sql")
 
     def wait_infrastructure(self):
         probes = (

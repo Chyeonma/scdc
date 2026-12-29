@@ -23,7 +23,22 @@ public sealed class CallWorker(IServiceScopeFactory scopes, TimeProvider clock, 
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                     deadline.CancelAfter(TimeSpan.FromSeconds(8));
                     var call = current;
-                    if (call.Status == "ringing" && clock.GetUtcNow() >= call.RingExpiresAt)
+                    if (call.GroupId != null && call.Status != "ended")
+                    {
+                        var gate = services.GetRequiredService<ProviderGate>();
+                        await gate.Lock.WaitAsync(deadline.Token);
+                        try
+                        {
+                            call = await ReconcileGroup(await store.GetAsync(call.Id, deadline.Token), store, calls,
+                                registry, monitor, provider, deadline.Token);
+                        }
+                        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or MediaProblem)
+                        {
+                            call = await store.EndAsync(call.Id, "provider_unavailable", stoppingToken);
+                        }
+                        finally { gate.Lock.Release(); }
+                    }
+                    else if (call.Status == "ringing" && clock.GetUtcNow() >= call.RingExpiresAt)
                         call = await store.EndAsync(call.Id, "no_answer", deadline.Token);
                     else if (call.Status != "ended")
                     {
@@ -74,5 +89,41 @@ public sealed class CallWorker(IServiceScopeFactory scopes, TimeProvider clock, 
             catch { log.LogWarning("Media reconciliation deferred: {Code}", "MEDIA_RECONCILIATION_UNAVAILABLE"); }
             await Task.Delay(1000, stoppingToken);
         }
+    }
+
+    private async Task<CallRecord> ReconcileGroup(CallRecord call, ICallStore store, CallService calls,
+        MediaRegistry registry, ParticipationMonitor monitor, IMediaProvider provider, CancellationToken ct)
+    {
+        if (call.Status == "ended") return call;
+        var now = clock.GetUtcNow();
+        if (call.Status == "ringing" && now >= call.RingExpiresAt)
+            return await store.EndAsync(call.Id, "no_answer", ct);
+        var present = call.Status == "active" ? await provider.ParticipantsAsync(call, ct) : null;
+        foreach (var member in call.Members!)
+        {
+            if (call.Status == "ended") break;
+            if (member.State == "invited" && now >= call.RingExpiresAt)
+                call = await store.UpdateMemberAsync(call.Id, member, false, ct);
+            if (member.State == "joined")
+            {
+                var instance = member.InstanceId!.Value;
+                var owner = registry.Owner(member.UserId, member.SessionId!.Value, instance);
+                var expired = owner == null || (owner.DisconnectedAt ?? owner.LastSeen) < now.AddSeconds(-30)
+                    || present != null && monitor.Expired(call.Id, instance,
+                        present.Contains(LiveKitProvider.Identity(call.Id, member.UserId, instance)), member.JoinedAt!.Value);
+                if (!expired)
+                {
+                    try { await calls.Check(owner!.Actor, ct); }
+                    catch (MediaProblem) { expired = true; }
+                }
+                if (expired) call = await store.UpdateMemberAsync(call.Id, member, false, ct);
+            }
+            if (call.Status == "active" && call.Member(member.UserId) is { State: "leaving" } leaving)
+            {
+                await provider.RemoveAsync(call, leaving.UserId, leaving.InstanceId!.Value, ct);
+                call = await store.UpdateMemberAsync(call.Id, leaving, true, ct);
+            }
+        }
+        return call;
     }
 }

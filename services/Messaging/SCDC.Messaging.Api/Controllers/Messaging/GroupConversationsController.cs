@@ -20,6 +20,11 @@ public sealed class GroupConversationsController(CreateGroupHandler create, List
     public async Task<ActionResult<GroupSummary>> Create(CreateGroupRequest request, CancellationToken token) =>
         FromResult(await create.HandleAsync(new(Actor(), request.Id, request.Name, request.MemberIds), token));
 
+    [HttpGet("{conversationId:guid}/call-members")]
+    [ResponseCache(NoStore = true)]
+    public async Task<ActionResult<CallRoster>> CallMembers(Guid conversationId, CancellationToken token) =>
+        FromResult(await list.CallMembersAsync(Actor(), conversationId, token));
+
     [HttpGet]
     public async Task<ActionResult<GroupPage>> List([FromQuery, Range(1, 50)] int limit = 20, [FromQuery] Guid? cursor = null,
         CancellationToken token = default) =>

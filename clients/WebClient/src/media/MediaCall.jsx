@@ -25,7 +25,7 @@ function MediaTrack({ item, speakerEnabled }) {
   }, [item.track, item.local]);
   return <div className={item.track.kind === Track.Kind.Audio ? 'media-audio' : 'media-video'}
     data-testid={item.local ? 'local-track' : 'remote-track'} data-kind={item.track.kind}>
-    <div ref={host} />{item.track.kind === Track.Kind.Video && <span>{item.local ? 'Bạn' : 'Người nhận'}</span>}
+    <div ref={host} />{item.track.kind === Track.Kind.Video && <span>{item.local ? 'Bạn' : item.name || 'Người nhận'}</span>}
   </div>;
 }
 
@@ -51,7 +51,7 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
         const local = participant === room.localParticipant;
         for (const publication of participant.trackPublications.values())
           if (publication.track && (!local || publication.kind !== Track.Kind.Audio))
-            items.push({ track: publication.track, local, key: publication.trackSid });
+            items.push({ track: publication.track, local, name: participant.name, key: publication.trackSid });
       }
       setTracks(items);
       setMic(room.localParticipant.isMicrophoneEnabled); setCamera(room.localParticipant.isCameraEnabled);
@@ -110,7 +110,7 @@ function ActiveRoom({ call, connection, onEnd, disabled }) {
       {speakerEnabled && playbackBlocked && <button onClick={enableSpeaker}
         disabled={state !== 'connected' || speakerChanging}>Cho phép âm thanh</button>}
       {state === 'disconnected' && <button onClick={() => setAttempt(value => value + 1)}>Nối lại</button>}
-      <button className="media-danger" onClick={onEnd} disabled={disabled}>Kết thúc</button>
+      <button className="media-danger" onClick={onEnd} disabled={disabled}>{call.groupId ? 'Rời cuộc gọi' : 'Kết thúc'}</button>
     </div>
   </>;
 }
@@ -120,7 +120,16 @@ export function MediaCall({ media, actorId }) {
   if (!call && !error && !pending) return null;
   const caller = call?.callerUserId === actorId;
   return <section className="media-panel" role="dialog" aria-modal="false" aria-label="Cuộc gọi">
-    <h2>{call ? caller ? call.peerName : call.callerName : 'Cuộc gọi'}</h2>
+    <h2>{call?.groupId ? call.groupName || 'Cuộc gọi nhóm' : call ? caller ? call.peerName : call.callerName : 'Cuộc gọi'}</h2>
+    {call?.groupId && call.status !== 'ended' && <>
+      {!caller && call.status === 'ringing' && <p>{call.callerName} mời bạn tham gia cuộc gọi nhóm.</p>}
+      <ul className="media-members" aria-label="Thành viên cuộc gọi">
+        {call.participants.map(member => <li key={member.userId} data-state={member.state}>
+          {member.userId === actorId ? 'Bạn' : member.name}
+          <small>{member.state === 'joined' ? 'Đã tham gia' : 'Đang mời'}</small>
+        </li>)}
+      </ul>
+    </>}
     {call?.status === 'ringing' && <>
       <p role="status">{caller ? 'Đang gọi…' : 'Cuộc gọi đến'}</p>
       <p>Micro và camera tắt khi bắt đầu.</p>
@@ -134,7 +143,7 @@ export function MediaCall({ media, actorId }) {
     {call?.status === 'active' && (call.ownsCall
       ? <ActiveRoom key={call.id} call={call} connection={media.connection} onEnd={() => media.act('end')} disabled={busy || !!pending} />
       : <p role="status">Cuộc gọi đang mở ở tab hoặc thiết bị khác.</p>)}
-    {call?.status === 'ended' && <><p role="status">{reasons[call.endReason] || 'Cuộc gọi đã kết thúc.'}</p><button onClick={media.dismiss}>Đóng</button></>}
+    {call?.status === 'ended' && <><p role="status">{reasons[call.endReason] || (call.groupId ? 'Bạn đã rời cuộc gọi.' : 'Cuộc gọi đã kết thúc.')}</p><button onClick={media.dismiss}>Đóng</button></>}
     {error && <p role="alert">{error}</p>}
     {pending && !busy && <button onClick={media.retry}>Kiểm tra và thử lại</button>}
     {!call && !pending && <button onClick={media.clearError}>Đóng</button>}
