@@ -19,6 +19,7 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
     GroupChatEvents groupEvents, TimeProvider clock, IConfiguration configuration) : Hub
 {
     private int MaxSubscriptions => Math.Max(1, configuration.GetValue("Modules:Messaging:Realtime:MaxSubscriptionsPerConnection", 64));
+    private int MaxConnectionsPerUser => Math.Max(1, configuration.GetValue("Modules:Messaging:Realtime:MaxConnectionsPerUser", 16));
     public override async Task OnConnectedAsync()
     {
         var p = Context.User;
@@ -30,7 +31,8 @@ public sealed class ChatHub(ConversationRegistry registry, IServiceScopeFactory 
         var actor = new AuthenticatedSession(user, sid, stamp, DateTimeOffset.FromUnixTimeSeconds(exp));
         await CheckSession(actor);
         var context = Context;
-        registry.Add(new(context.ConnectionId, actor, context.ConnectionAborted, context.Abort));
+        if (!registry.TryAdd(new(context.ConnectionId, actor, context.ConnectionAborted, context.Abort), MaxConnectionsPerUser))
+            throw Problem(429, "CONNECTION_LIMIT_EXCEEDED");
         await base.OnConnectedAsync();
     }
     public override async Task OnDisconnectedAsync(Exception? exception)

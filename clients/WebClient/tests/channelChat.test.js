@@ -309,6 +309,11 @@ test('community/api getChannelMessages and sendChannelMessage encode URLs, guard
     throw new Error(`Unexpected import: ${specifier}`);
   });
   await commMod.evaluate();
+  rootMod.namespace.emitSession({
+    accessToken: 'access-valid',
+    accessTokenExpiresAt: '2099-01-01T00:00:00Z',
+    user: { id: 'actor-1' },
+  });
 
   nextStatus = 200;
   nextBody = { items: [], hasMore: false, nextCursor: null, throughSequence: '0', resumeCursor: 'r0' };

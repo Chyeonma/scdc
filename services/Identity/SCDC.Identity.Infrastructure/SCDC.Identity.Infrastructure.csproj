@@ -14,6 +14,7 @@
     <ProjectReference Include="../../Community/SCDC.Community.Grpc/SCDC.Community.Grpc.csproj" />
     <ProjectReference Include="../../Messaging/SCDC.Messaging.Grpc/SCDC.Messaging.Grpc.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="StackExchange.Redis" Version="3.2.0" />
     <PackageReference Include="Grpc.AspNetCore.Server" Version="2.85.0" />

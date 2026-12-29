@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 
 const EMPTY = {};
+const FALLBACK_POLL_MS = 30_000;
+const RECENT_POLL_WINDOW = 100;
 
 export function useMessageReactions(path, actorId, rows) {
   const scope = path && actorId ? `${actorId}:${path}` : null;
@@ -11,6 +13,7 @@ export function useMessageReactions(path, actorId, rows) {
   const [error, setError] = useState(null);
   const pending = useRef(new Map());
   const revision = useRef(0);
+  const loadedScopeIds = useRef({ scope: null, ids: new Set() });
   const refreshNow = useRef(null);
 
   useEffect(() => {
@@ -25,31 +28,67 @@ export function useMessageReactions(path, actorId, rows) {
     if (!scope || !ids) return;
     let request;
     const messageIds = ids.split(',');
-    async function refresh() {
-      if (document.visibilityState === 'hidden' || request || pending.current.size) return;
+    if (loadedScopeIds.current.scope !== scope) {
+      loadedScopeIds.current = { scope, ids: new Set() };
+    }
+
+    async function fetchBatches(targetIds, replaceSubset = false) {
+      if (!targetIds.length || document.visibilityState === 'hidden' || request || pending.current.size) return;
       const controller = new AbortController();
       request = controller;
       const snapshot = revision.current;
       try {
-        const reactions = {};
-        for (let start = 0; start < messageIds.length; start += 100) {
+        const fetched = {};
+        for (let start = 0; start < targetIds.length; start += 100) {
           const query = new URLSearchParams();
-          messageIds.slice(start, start + 100).forEach(id => query.append('ids', id));
+          targetIds.slice(start, start + 100).forEach(id => query.append('ids', id));
           const batch = await api(`${path}/reactions?${query}`, { actorId, signal: controller.signal });
-          Object.assign(reactions, batch);
+          Object.assign(fetched, batch);
         }
-        if (!controller.signal.aborted && snapshot === revision.current) setResult({ scope, reactions });
+        if (!controller.signal.aborted && snapshot === revision.current) {
+          for (const id of targetIds) loadedScopeIds.current.ids.add(id);
+          setResult(previous => {
+            if (replaceSubset && previous?.scope === scope) {
+              const merged = { ...previous.reactions };
+              for (const id of targetIds) {
+                if (Object.hasOwn(fetched, id)) merged[id] = fetched[id];
+                else delete merged[id];
+              }
+              return { scope, reactions: merged };
+            }
+            return { scope, reactions: fetched };
+          });
+        }
       } catch {
         // A failed refresh keeps the counts already shown.
       } finally {
         request = null;
       }
     }
-    refreshNow.current = refresh;
-    void refresh();
-    const timer = window.setInterval(refresh, 8000);
+
+    refreshNow.current = (targetId) => {
+      if (targetId) return fetchBatches([targetId], true);
+      return fetchBatches(messageIds.slice(-RECENT_POLL_WINDOW), true);
+    };
+
+    const missingIds = messageIds.filter(id => !loadedScopeIds.current.ids.has(id));
+    if (missingIds.length) {
+      void fetchBatches(missingIds, loadedScopeIds.current.ids.size > 0);
+    }
+
+    const pollRecent = () => {
+      void fetchBatches(messageIds.slice(-RECENT_POLL_WINDOW), true);
+    };
+    const timer = window.setInterval(pollRecent, FALLBACK_POLL_MS);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') pollRecent();
+    };
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
       request?.abort();
       refreshNow.current = null;
     };

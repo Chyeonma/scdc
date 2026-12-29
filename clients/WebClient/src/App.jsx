@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { sessionStore, getMe, listGroupConversations } from './api.js';
+import { bootstrapSession, sessionStore, getMe, listGroupConversations } from './api.js';
 import { initials, ServerRail } from './components/ServerRail.jsx';
 import { SubSidebar } from './components/SubSidebar.jsx';
 import { ChatHeader } from './components/ChatHeader.jsx';
@@ -33,10 +33,22 @@ export default function App() {
     return <ChannelChatMockWorkspace />;
   }
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
+  const [bootstrapping, setBootstrapping] = useState(() => !sessionStore.getSnapshot());
   const [emailLink, setEmailLink] = useState(initialEmailLink);
   const [authEntry, setAuthEntry] = useState(null);
   const [linkRevision, setLinkRevision] = useState(0);
   const activeEmailLink = useRef(initialEmailLink);
+  useEffect(() => {
+    let cancelled = false;
+    if (sessionStore.getSnapshot()) {
+      setBootstrapping(false);
+      return undefined;
+    }
+    void bootstrapSession().finally(() => {
+      if (!cancelled) setBootstrapping(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
   useEffect(() => {
     const navigate = (event) => {
       // Fragment navigation can emit popstate followed by hashchange. The first
@@ -65,6 +77,7 @@ export default function App() {
     setEmailLink(null);
   }} />;
   if (authEntry) return <AuthScreen entry={authEntry} onAuthenticated={() => setAuthEntry(null)} />;
+  if (bootstrapping && !session) return <main className="auth-shell" role="status">Đang khôi phục phiên…</main>;
   // Actor changes unmount private state and cancel pending requests.
   return <Application key={session?.user?.id || 'anonymous'} session={session} onAuthRequired={entry => {
     if (!sessionStore.getSnapshot()) setAuthEntry(entry);

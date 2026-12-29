@@ -101,7 +101,8 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
       },
       group,
       onTyping: receiveTyping,
-      onLikesChanged: group ? () => void reactions.refreshNow.current?.() : undefined,
+      onLikesChanged: group ? (event) => void reactions.refreshNow.current?.(event?.messageId) : undefined,
+      onReactionsChanged: (event) => void reactions.refreshNow.current?.(event?.messageId),
     });
     return () => {
       historyGeneration.current++;

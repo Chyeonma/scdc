@@ -248,6 +248,7 @@ export function ChannelChat({
             handleRealtimeMessage(channelId, event);
           },
           onTyping: receiveTyping,
+          onReactionsChanged: (event) => void reactions.refreshNow.current?.(event?.messageId),
         },
       );
     }

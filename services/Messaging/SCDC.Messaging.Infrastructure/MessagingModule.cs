@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SCDC.BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using SCDC.Messaging.Infrastructure.Access;
 using SCDC.Messaging.Infrastructure;
 using SCDC.Messaging.Application;
@@ -26,8 +27,10 @@ public static class MessagingModule
         if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("Messaging")))
             throw new InvalidOperationException("ConnectionStrings:Messaging must be configured.");
         services.AddScoped(provider => new MessagingSession(ModuleDatabaseConnection.Get(provider.GetRequiredService<IConfiguration>(), "Messaging")));
+        services.AddSingleton<MessageContentEncryption>();
         services.AddDbContext<MessagingDbContext>((provider, options) =>
-            options.UseNpgsql(provider.GetRequiredService<MessagingSession>().Connection));
+            options.UseNpgsql(provider.GetRequiredService<MessagingSession>().Connection)
+                .ReplaceService<IModelCacheKeyFactory, MessagingModelCacheKeyFactory>());
         services.AddScoped<MessagingIdentityAccess>();
         services.AddScoped<IMessagingAuthority>(p => p.GetRequiredService<MessagingIdentityAccess>());
         services.AddScoped<MessagingChannelAccess>();

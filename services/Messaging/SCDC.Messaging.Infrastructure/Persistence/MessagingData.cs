@@ -157,7 +157,7 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
                 reader.IsDBNull(3) ? null : reader.GetGuid(3),
                 reader.GetInt64(4),
                 reader.GetInt32(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(6) ? null : db.ContentEncryption.Unprotect(reader.GetString(6)),
                 reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
                 reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),

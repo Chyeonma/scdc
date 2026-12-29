@@ -4,7 +4,8 @@ name: ${COMPOSE_PROJECT_NAME:-scdc}
 services:
   web-client:
     ports:
-    - 3000:80
+    - 127.0.0.1:3000:80
+    - 127.0.0.1:3443:443
     depends_on:
       chat-service:
         condition: service_started
@@ -88,6 +89,9 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-chat-service:${SCDC_IMAGE_TAG:-latest}
   postgres:
     image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
     - ./database/postgres/compose.env
     healthcheck:
@@ -99,6 +103,7 @@ services:
       retries: 10
     volumes:
     - scdc-postgres-data:/var/lib/postgresql
+    - ./database/postgres/start-tls.sh:/usr/local/bin/scdc-postgres-tls.sh:ro,z
     - ./database/postgres/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro,z
     - ./database/postgres/init-module-roles.sh:/docker-entrypoint-initdb.d/003-module-roles.sh:ro,z
     - ./database/postgres/module-roles.sql:/opt/scdc/module-roles.sql:ro,z
@@ -114,6 +119,9 @@ services:
     restart: unless-stopped
   identity-postgres:
     image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
     - ./database/postgres/identity/compose.env
     secrets:
@@ -128,6 +136,7 @@ services:
       retries: 30
     volumes:
     - scdc-identity-postgres-data:/var/lib/postgresql
+    - ./database/postgres/start-tls.sh:/usr/local/bin/scdc-postgres-tls.sh:ro,z
     - ./database/postgres/identity/init.sh:/docker-entrypoint-initdb.d/001-identity.sh:ro,z
     - ./database/postgres/identity:/opt/scdc/identity:ro,z
     restart: unless-stopped

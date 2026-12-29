@@ -34,9 +34,30 @@ public sealed class ConversationRegistry
         }
     }
     private readonly ConcurrentDictionary<string, Connection> connections = new();
+    private readonly object admissionGate = new();
     public Connection? Find(string id) => connections.GetValueOrDefault(id);
     public Connection[] Snapshot() => connections.Values.ToArray();
-    public void Add(Connection entry) => connections[entry.Id] = entry;
+    public void Add(Connection entry)
+    {
+        lock (admissionGate) connections[entry.Id] = entry;
+    }
+    public bool TryAdd(Connection entry, int maxPerUser)
+    {
+        if (maxPerUser < 1) maxPerUser = 1;
+        lock (admissionGate)
+        {
+            var existing = 0;
+            foreach (var current in connections.Values)
+            {
+                if (!current.Closed && current.Actor.UserId == entry.Actor.UserId)
+                    existing++;
+            }
+            if (existing >= maxPerUser) return false;
+            connections[entry.Id] = entry;
+            return true;
+        }
+    }
+    public int CountForUser(Guid userId) => connections.Values.Count(c => !c.Closed && c.Actor.UserId == userId);
     public async Task RemoveAsync(string id)
     {
         if (!connections.TryRemove(id, out var entry)) return;

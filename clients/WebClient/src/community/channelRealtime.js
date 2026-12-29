@@ -125,6 +125,13 @@ export function createChannelRealtime({
       && typeof event.userId === 'string' && event.userId) target.onTyping?.(event);
   });
 
+  hub.on('MessageReactionsChanged', event => {
+    const target = selected;
+    if (!target || !current(target) || subscribed?.channelId !== target.channelId) return;
+    if (event?.serverId === target.serverId && event.channelId === target.channelId && event.messageId)
+      target.onReactionsChanged?.(event);
+  });
+
   hub.on('ChannelAccessRevoked', (event) => {
     const target = selected;
     if (!target || !current(target)) return;
@@ -206,7 +213,7 @@ export function createChannelRealtime({
     }
   });
 
-  function select(scope, { onMessage, loadHistory, onTyping } = {}) {
+  function select(scope, { onMessage, loadHistory, onTyping, onReactionsChanged } = {}) {
     if (scope?.channelId !== selected?.channelId) lastTypingAt = 0;
     const target = scope?.serverId && scope?.channelId
       ? {
@@ -216,6 +223,7 @@ export function createChannelRealtime({
         onMessage,
         loadHistory,
         onTyping,
+        onReactionsChanged,
         ready: false,
         buffer: new Map(),
       }

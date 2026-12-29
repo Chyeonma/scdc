@@ -25,8 +25,12 @@ public sealed class MessageReactionsController(IMessageReactions reactions, Grou
     {
         var scope = Scope(spaceId, serverId, kind);
         var result = await reactions.SetAsync(Actor(), scope, id, emoji, HttpMethods.IsPut(Request.Method), token);
-        if (result.IsSuccess && scope.ServerId is null && scope.Kind == ConversationKind.Group)
-            await events.LikesChangedAsync(spaceId, id, token);
+        if (result.IsSuccess)
+        {
+            if (scope.ServerId is null && scope.Kind == ConversationKind.Group)
+                await events.LikesChangedAsync(spaceId, id, token);
+            await events.ReactionsChangedAsync(spaceId, id, scope.Kind ?? ConversationKind.Direct, scope.ServerId, token);
+        }
         return FromResult(result);
     }
 

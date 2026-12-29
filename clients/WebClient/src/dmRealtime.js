@@ -67,6 +67,11 @@ export function createDmRealtime({ getToken, isCurrent, onState, onRevoked, onPr
     if (target && current(target) && subscribed === target.id && event?.conversationId === target.id && event.messageId)
       target.onLikesChanged?.(event);
   });
+  hub.on('MessageReactionsChanged', event => {
+    const target = selected;
+    if (target && current(target) && subscribed === target.id && event?.conversationId === target.id && event.messageId)
+      target.onReactionsChanged?.(event);
+  });
   hub.on('AccessRevoked', event => {
     if (closed || !isCurrent() || !event || !['session','user','conversation'].includes(event.scope)) return;
     if (event.scope === 'conversation' && event.conversationId !== selected?.id) return;
@@ -87,9 +92,9 @@ export function createDmRealtime({ getToken, isCurrent, onState, onRevoked, onPr
     subscribed = null;
     if (selected && !closed && isCurrent()) void select(selected.id, selected);
   });
-  function select(id, { onMessage, loadHistory, onTyping, onLikesChanged, group = false } = {}) {
+  function select(id, { onMessage, loadHistory, onTyping, onLikesChanged, onReactionsChanged, group = false } = {}) {
     if (id !== selected?.id) lastTypingAt = 0;
-    const target = id ? { id, onMessage, loadHistory, onTyping, onLikesChanged, group, ready: false, buffer: new Map() } : null;
+    const target = id ? { id, onMessage, loadHistory, onTyping, onLikesChanged, onReactionsChanged, group, ready: false, buffer: new Map() } : null;
     selected = target;
     transition = transition.catch(() => {}).then(async () => {
       if (closed || !isCurrent() || selected !== target) return;

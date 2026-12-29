@@ -20,6 +20,22 @@ public sealed class GroupChatEvents(ConversationRegistry registry, IServiceScope
     public Task LikesChangedAsync(Guid conversationId, Guid messageId, CancellationToken token) =>
         PublishAsync(conversationId, "GroupLikesChanged", new { conversationId, messageId }, null, token);
 
+    public Task ReactionsChangedAsync(Guid spaceId, Guid messageId, ConversationKind kind, Guid? serverId, CancellationToken token) =>
+        PublishAsync(
+            spaceId,
+            "MessageReactionsChanged",
+            new
+            {
+                conversationId = serverId is null ? spaceId : (Guid?)null,
+                serverId,
+                channelId = serverId is not null ? spaceId : (Guid?)null,
+                messageId
+            },
+            null,
+            token,
+            kind,
+            serverId);
+
     private async Task PublishAsync(Guid conversationId, string method, object payload, Guid? exceptUser, CancellationToken token,
         ConversationKind kind = ConversationKind.Group, Guid? serverId = null)
     {

@@ -35,12 +35,12 @@ public sealed record LoginRequest(
 }
 
 public sealed record RefreshRequest(
-    [param: Required, StringLength(512, MinimumLength = 20)]
-    string RefreshToken);
+    [param: StringLength(512, MinimumLength = 20)]
+    string? RefreshToken = null);
 
 public sealed record LogoutRequest(
-    [param: Required, StringLength(512, MinimumLength = 20)]
-    string RefreshToken);
+    [param: StringLength(512, MinimumLength = 20)]
+    string? RefreshToken = null);
 
 public sealed record ForgotPasswordRequest(
     [param: Required, IdentityEmail, StringLength(254)]

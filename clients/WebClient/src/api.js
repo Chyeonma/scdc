@@ -1,52 +1,167 @@
 const API_ROOT = '/api/v1';
-const SESSION_KEY = 'scdc.chat.session.v1';
-const SESSION_LOCK = `${SESSION_KEY}.refresh`;
-// Without Web Locks, keep tokens in this tab only so tabs never rotate the same token.
+const LEGACY_SESSION_KEY = 'scdc.chat.session.v1';
+const SESSION_META_KEY = 'scdc.chat.session.meta.v1';
+const SESSION_LOCK = `${SESSION_META_KEY}.refresh`;
+const AUTH_CHANNEL_NAME = 'scdc.chat.auth.v1';
+const COOKIE_TRANSPORT_HEADER = 'X-SCDC-Token-Transport';
+// Without Web Locks, keep session strictly local to this tab so tabs never rotate the same cookie simultaneously.
 const shareSession = Boolean(window.navigator?.locks?.request);
+
+// Purge any legacy token bundle persisted by older builds.
+try {
+  window.localStorage?.removeItem?.(LEGACY_SESSION_KEY);
+} catch {
+  // Storage might be restricted.
+}
 
 const listeners = new Set();
 let refreshPromise = null;
-let session = readStoredSession();
+let authChannel = null;
+let session = null;
+let meta = readStoredMeta();
 
-function readStoredSession(fallback = null) {
-  if (!shareSession) return fallback;
+function sessionClaims(value) {
   try {
-    const value = window.localStorage.getItem(SESSION_KEY);
-    return value ? JSON.parse(value) : null;
+    return JSON.parse(window.atob(value.accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
   } catch {
-    return fallback;
+    return null;
   }
 }
 
+function sanitizeSession(value) {
+  if (!value) return null;
+  const { refreshToken: _discarded, ...safe } = value;
+  const claims = safe.accessToken ? sessionClaims(safe) : null;
+  const sid = safe.sessionId ?? claims?.sid ?? null;
+  return {
+    ...safe,
+    ...(sid ? { sessionId: sid } : {}),
+  };
+}
+
+function toMeta(nextSession, revision = Date.now()) {
+  if (!nextSession) return null;
+  const claims = nextSession.accessToken ? sessionClaims(nextSession) : null;
+  return {
+    active: true,
+    userId: nextSession.user?.id ?? claims?.sub ?? null,
+    sid: nextSession.sessionId ?? claims?.sid ?? null,
+    revision,
+    ...(nextSession.refreshOutcomeUnknown ? { refreshOutcomeUnknown: true } : {}),
+  };
+}
+
+function readStoredMeta() {
+  if (!shareSession) return null;
+  try {
+    const raw = window.localStorage?.getItem?.(SESSION_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.active) return null;
+    return {
+      active: true,
+      userId: parsed.userId ?? null,
+      sid: parsed.sid ?? null,
+      revision: typeof parsed.revision === 'number' ? parsed.revision : 0,
+      ...(parsed.refreshOutcomeUnknown ? { refreshOutcomeUnknown: true } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredMeta(nextMeta) {
+  meta = nextMeta;
+  if (!shareSession) return;
+  try {
+    if (nextMeta) {
+      window.localStorage.setItem(SESSION_META_KEY, JSON.stringify(nextMeta));
+    } else {
+      window.localStorage.removeItem(SESSION_META_KEY);
+    }
+  } catch {
+    // Storage might be restricted.
+  }
+}
+
+function sameSessionIdentity(left, right) {
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.sessionId && right.sessionId && left.sessionId === right.sessionId) {
+    return (left.user?.id ?? left.userId ?? null) === (right.user?.id ?? right.userId ?? null);
+  }
+  const leftClaims = left.accessToken ? sessionClaims(left) : null;
+  const rightClaims = right.accessToken ? sessionClaims(right) : null;
+  if (leftClaims?.sid && rightClaims?.sid && leftClaims.sid === rightClaims.sid) {
+    return leftClaims.sub === rightClaims.sub;
+  }
+  return Boolean(left.accessToken && right.accessToken && left.accessToken === right.accessToken);
+}
+
 function applySession(nextSession) {
-  if (JSON.stringify(session) === JSON.stringify(nextSession)) return;
-  session = nextSession;
+  const safe = sanitizeSession(nextSession);
+  if (JSON.stringify(session) === JSON.stringify(safe)) return;
+  session = safe;
   listeners.forEach((listener) => listener());
 }
 
-function syncStoredSession() {
-  applySession(readStoredSession(session));
+function broadcastSession(nextSession, nextMeta) {
+  if (!shareSession || !authChannel) return;
+  try {
+    authChannel.postMessage({ type: 'session', session: sanitizeSession(nextSession), meta: nextMeta });
+  } catch {
+    // BroadcastChannel might be unavailable or closed.
+  }
+}
+
+if (shareSession && typeof BroadcastChannel === 'function') {
+  try {
+    authChannel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    authChannel.addEventListener('message', (event) => {
+      const data = event?.data;
+      if (data?.type === 'session') {
+        meta = data.meta ?? null;
+        applySession(data.session ?? null);
+      }
+    });
+  } catch {
+    authChannel = null;
+  }
 }
 
 window.addEventListener('storage', (event) => {
-  if (shareSession && (event.key === SESSION_KEY || event.key === null)) {
-    syncStoredSession();
+  if (!shareSession || (event.key !== SESSION_META_KEY && event.key !== null)) return;
+  const stored = readStoredMeta();
+  meta = stored;
+  if (!stored) {
+    applySession(null);
+  } else if (stored.refreshOutcomeUnknown && session) {
+    applySession({ ...session, refreshOutcomeUnknown: true });
   }
 });
 
 export function emitSession(nextSession) {
-  if (shareSession) {
-    try {
-      if (nextSession) {
-        window.localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
-      } else {
-        window.localStorage.removeItem(SESSION_KEY);
-      }
-    } catch {
-      // Storage might be restricted
-    }
+  const safe = sanitizeSession(nextSession);
+  const nextMeta = toMeta(safe, (meta?.revision ?? 0) + 1);
+  writeStoredMeta(nextMeta);
+  applySession(safe);
+  broadcastSession(safe, nextMeta);
+}
+
+function syncFromMeta() {
+  if (!shareSession) return;
+  const stored = readStoredMeta();
+  meta = stored;
+  if (!stored) {
+    if (session) applySession(null);
+  } else if (stored.refreshOutcomeUnknown && (!session || !session.refreshOutcomeUnknown)) {
+    applySession({
+      ...(session ?? {}),
+      user: session?.user ?? (stored.userId ? { id: stored.userId } : null),
+      ...(stored.sid ? { sessionId: stored.sid } : {}),
+      refreshOutcomeUnknown: true,
+    });
   }
-  applySession(nextSession);
 }
 
 export const sessionStore = {
@@ -58,28 +173,19 @@ export const sessionStore = {
   clear: () => emitSession(null),
 };
 
-// Compare session identity, not just actor: a late security response must not
-// erase a newer login, including a newer login for the same account.
-function sessionClaims(value) {
-  try { return JSON.parse(window.atob(value.accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))); }
-  catch { return null; }
-}
-
 export function clearSessionIfCurrent(previous) {
-  syncStoredSession();
-  let matches = session === previous || Boolean(session && previous && session.refreshToken === previous.refreshToken);
-  if (!matches && session?.user?.id === previous?.user?.id && session && previous) {
-    try {
-      const before = sessionClaims(previous), current = sessionClaims(session);
-      matches = Boolean(before.sid && before.sid === current.sid && before.sub === current.sub);
-    } catch { /* Opaque test/legacy tokens require an exact refresh token match. */ }
-  }
+  syncFromMeta();
+  if (!previous) return false;
+  const matches = sameSessionIdentity(session, previous)
+    || Boolean(!session && meta && ((meta.sid && meta.sid === previous.sessionId) || (meta.userId && meta.userId === previous.user?.id)));
   if (matches) emitSession(null);
   return matches;
 }
 
 export function clearRevokedSessionIfCurrent(sessionId, previous) {
-  return sessionClaims(previous)?.sid === sessionId && clearSessionIfCurrent(previous);
+  const claims = previous?.accessToken ? sessionClaims(previous) : null;
+  const prevSid = previous?.sessionId ?? claims?.sid;
+  return prevSid === sessionId && clearSessionIfCurrent(previous);
 }
 
 export class ApiError extends Error {
@@ -112,23 +218,44 @@ async function readError(response) {
   return new ApiError(message, response.status, problem);
 }
 
-async function refreshSession(failedAccessToken) {
+function isSameAuthEpoch(beforeSession, beforeMeta) {
+  if (beforeSession) return sameSessionIdentity(session, beforeSession);
+  return Boolean(!session && beforeMeta && meta && meta.revision === beforeMeta.revision && meta.active);
+}
+
+async function refreshSession(failedAccessToken, { bootstrap = false } = {}) {
   if (!refreshPromise) {
+    const callerRevision = meta?.revision ?? 0;
     const rotate = async () => {
-      // Another tab may have rotated or cleared the session while we waited for the lock.
-      syncStoredSession();
-      if (!session?.refreshToken || session.accessToken !== failedAccessToken) return session;
-      if (session.refreshOutcomeUnknown) {
+      syncFromMeta();
+      const beforeMeta = meta;
+      if (!beforeMeta?.active && !session) return null;
+      if (session?.refreshOutcomeUnknown || beforeMeta?.refreshOutcomeUnknown) {
         throw new ApiError('Chưa xác định được kết quả làm mới phiên. Vui lòng đăng nhập lại.', 503,
           { errorCode: 'OPERATION_OUTCOME_UNKNOWN' });
       }
+      // Another tab may have already rotated the token while we waited for the Web Lock.
+      if (!bootstrap && session?.accessToken && (
+        (failedAccessToken && session.accessToken !== failedAccessToken)
+        || (beforeMeta?.revision ?? 0) !== callerRevision
+      )) {
+        return session;
+      }
+      if (bootstrap && session?.accessToken) {
+        return session;
+      }
 
       const previousSession = session;
+      const previousMeta = beforeMeta;
       try {
         const response = await fetch(`${API_ROOT}/auth/refresh`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: previousSession.refreshToken }),
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            [COOKIE_TRANSPORT_HEADER]: 'cookie',
+          },
+          body: JSON.stringify({}),
         });
         if (!response.ok) {
           throw await readError(response);
@@ -137,19 +264,24 @@ async function refreshSession(failedAccessToken) {
         if (response.status === 202) {
           throw new ApiError('Yêu cầu thu hồi phiên đang được xử lý.', 202, tokens);
         }
-        syncStoredSession();
+        syncFromMeta();
         // Do not restore a session after logout or overwrite a newer login.
-        if (session?.refreshToken === previousSession.refreshToken) {
-          emitSession({ ...previousSession, ...tokens });
+        if (isSameAuthEpoch(previousSession, previousMeta)) {
+          emitSession({ ...(previousSession ?? {}), ...tokens });
         }
         return session;
       } catch (error) {
-        syncStoredSession();
-        if (session?.refreshToken !== previousSession.refreshToken) return session;
+        syncFromMeta();
+        if (!isSameAuthEpoch(previousSession, previousMeta)) return session;
         if (error instanceof ApiError && (error.status === 503 || error.status === 202)) {
-          // Rotation may have committed before Redis publication failed. Preserve the session,
-          // but never automatically send that refresh token again, including after reload.
-          emitSession({ ...previousSession, refreshOutcomeUnknown: true });
+          // Rotation may have committed before Redis publication failed. Preserve metadata,
+          // but never automatically replay that refresh cookie again, including after reload.
+          emitSession({
+            ...(previousSession ?? {}),
+            user: previousSession?.user ?? (previousMeta?.userId ? { id: previousMeta.userId } : null),
+            ...(previousMeta?.sid ? { sessionId: previousMeta.sid } : {}),
+            refreshOutcomeUnknown: true,
+          });
         } else {
           emitSession(null);
         }
@@ -168,9 +300,28 @@ async function refreshSession(failedAccessToken) {
   return refreshPromise;
 }
 
+export async function bootstrapSession() {
+  syncFromMeta();
+  if (session?.accessToken) return session;
+  if (!meta?.active) return null;
+  if (meta.refreshOutcomeUnknown) {
+    applySession({
+      user: meta.userId ? { id: meta.userId } : null,
+      ...(meta.sid ? { sessionId: meta.sid } : {}),
+      refreshOutcomeUnknown: true,
+    });
+    return session;
+  }
+  try {
+    return await refreshSession(null, { bootstrap: true });
+  } catch {
+    return session;
+  }
+}
+
 export async function getAccessToken() {
-  syncStoredSession();
-  if (session?.refreshOutcomeUnknown) {
+  syncFromMeta();
+  if (session?.refreshOutcomeUnknown || meta?.refreshOutcomeUnknown) {
     throw new ApiError('Chưa xác định được kết quả làm mới phiên. Vui lòng đăng nhập lại.', 503,
       { errorCode: 'OPERATION_OUTCOME_UNKNOWN' });
   }
@@ -197,11 +348,12 @@ export async function api(path, options = {}) {
     expectedStatus,
     actorMembershipId,
     actorId = expectedActorId,
+    headers: extraHeaders,
   } = options;
 
   const checkActor = () => {
     if (actorId === undefined) return;
-    syncStoredSession();
+    syncFromMeta();
     if (session?.user?.id !== actorId) {
       throw new ApiError('Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.', 401,
         { errorCode: 'CLIENT_SESSION_CHANGED' });
@@ -209,7 +361,7 @@ export async function api(path, options = {}) {
   };
   checkActor();
 
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', ...(extraHeaders ?? {}) };
   if (actorMembershipId) headers['X-SCDC-Membership-Id'] = actorMembershipId;
 
   if (body !== undefined) {
@@ -226,13 +378,14 @@ export async function api(path, options = {}) {
 
   const response = await fetch(`${API_ROOT}${path}`, {
     method,
+    credentials: 'same-origin',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
   checkActor();
 
-  if (response.status === 401 && auth && retry && session?.refreshToken) {
+  if (response.status === 401 && auth && retry && (meta?.active || session)) {
     await refreshSession(accessToken);
     return api(path, { ...options, retry: false });
   }
@@ -263,15 +416,18 @@ export async function api(path, options = {}) {
   return value;
 }
 
+const COOKIE_HEADERS = { [COOKIE_TRANSPORT_HEADER]: 'cookie' };
+
 // Authentication & Identity API Calls
 export async function login(credentials) {
   const auth = await api('/auth/login', {
     method: 'POST',
     body: credentials,
     auth: false,
+    headers: COOKIE_HEADERS,
   });
   emitSession(auth);
-  return auth;
+  return sanitizeSession(auth);
 }
 
 export async function register(account) {
@@ -304,7 +460,7 @@ export async function resendVerification(email) {
 }
 
 export async function resetPassword(token, newPassword) {
-  syncStoredSession();
+  syncFromMeta();
   const previous = session;
   const result = await api('/auth/reset-password', {
     method: 'POST',
@@ -312,13 +468,14 @@ export async function resetPassword(token, newPassword) {
     auth: false,
     retry: false,
     expectedStatus: 204,
+    headers: COOKIE_HEADERS,
   });
   clearSessionIfCurrent(previous);
   return result;
 }
 
 export async function changePassword(currentPassword, newPassword, { actorId = session?.user?.id } = {}) {
-  syncStoredSession();
+  syncFromMeta();
   const previous = session;
   const result = await api('/auth/change-password', {
     method: 'POST',
@@ -326,6 +483,7 @@ export async function changePassword(currentPassword, newPassword, { actorId = s
     body: { currentPassword, newPassword },
     actorId,
     expectedStatus: 204,
+    headers: COOKIE_HEADERS,
   });
   clearSessionIfCurrent(previous);
   return result;
@@ -336,7 +494,7 @@ export async function getSessions({ actorId = session?.user?.id } = {}) {
 }
 
 export async function revokeSession(sessionId, { actorId = session?.user?.id } = {}) {
-  syncStoredSession();
+  syncFromMeta();
   const previous = session;
   const result = await api(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
@@ -354,16 +512,17 @@ export async function getRevocationStatus(operationId, { actorId = session?.user
 }
 
 export async function logout() {
-  syncStoredSession();
-  const previous = session, refreshToken = previous?.refreshToken;
+  syncFromMeta();
+  const previous = session;
   try {
-    if (refreshToken) {
+    if (previous || meta?.active) {
       await api('/auth/logout', {
         method: 'POST',
-        body: { refreshToken },
+        body: {},
         auth: false,
         retry: false,
         expectedStatus: 204,
+        headers: COOKIE_HEADERS,
       });
     }
   } finally {
@@ -372,9 +531,9 @@ export async function logout() {
 }
 
 export async function logoutAll({ actorId = session?.user?.id } = {}) {
-  syncStoredSession();
+  syncFromMeta();
   const previous = session;
-  await api('/auth/logout-all', { method: 'POST', retry: false, actorId, expectedStatus: 204 });
+  await api('/auth/logout-all', { method: 'POST', retry: false, actorId, expectedStatus: 204, headers: COOKIE_HEADERS });
   clearSessionIfCurrent(previous);
 }
 

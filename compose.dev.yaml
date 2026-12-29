@@ -22,15 +22,13 @@ services:
       dockerfile: services/Messaging/SCDC.Messaging.Api/Dockerfile
     env_file:
     - ./services/Messaging/compose.dev.env
-    ports:
-    - 5026:8080
   web-client:
     build:
       context: ./clients/WebClient
       dockerfile: Dockerfile
   postgres:
     ports:
-    - 5432:5432
+    - 127.0.0.1:5432:5432
   identity-postgres:
     ports:
     - 127.0.0.1:5433:5432
