@@ -7,7 +7,9 @@ export const mediaEnabled = import.meta.env.VITE_MEDIA_ENABLED === 'true';
 const errors = {
   'Media.AccessPending': 'Quyền truy cập đang thay đổi. Vui lòng thử lại sau.',
   'Media.PeerBusy': 'Bạn hoặc người nhận đang có cuộc gọi khác.',
-  'Media.PeerUnavailable': 'Người nhận chưa kết nối chức năng gọi.',
+  'Media.PeerUnavailable': 'Hiện không có người nhận nào sẵn sàng nghe máy.',
+  'Media.NotMember': 'Chỉ thành viên nhóm mới được tham gia cuộc gọi.',
+  'Media.Expired': 'Lời mời gọi đã hết hạn.',
   'Media.ClientUnavailable': 'Đang kết nối lại chức năng gọi. Vui lòng thử lại.',
   'Media.VersionConflict': 'Cuộc gọi đã thay đổi ở tab khác.',
   'Media.InvalidState': 'Tab này không thể thực hiện thao tác đó.',
@@ -88,13 +90,16 @@ export function useMediaCall(actorId) {
   const start = (peerUserId) => send({ path: '/media/calls', body: {
     peerUserId, clientInstanceId: instance, clientOperationId: operationId(window.crypto),
   } });
+  const startGroup = (groupId) => send({ path: '/media/group-calls', body: {
+    groupId, clientInstanceId: instance, clientOperationId: operationId(window.crypto),
+  } });
   const act = (action) => call && send({ path: `/media/calls/${call.id}/${action}`, body: {
     expectedVersion: call.version, clientInstanceId: instance, clientOperationId: operationId(window.crypto),
   } });
   const connection = useCallback((id, signal) => api(`/media/calls/${id}/connection`, {
     method: 'POST', body: { clientInstanceId: instance }, retry: false, expectedActorId: actorId, signal,
   }), [actorId, instance]);
-  return { call, ready, busy, error, pending, instance, start, act, connection,
+  return { call, ready, busy, error, pending, instance, start, startGroup, act, connection,
     retry: () => pending && send(pending),
     dismiss: () => { dismissed.current = call?.id; setCall(null); setError(''); setPending(null); },
     clearError: () => setError(''),

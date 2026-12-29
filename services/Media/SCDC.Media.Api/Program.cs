@@ -27,6 +27,10 @@ builder.Services.AddSingleton(_ => {
 });
 builder.Services.AddScoped<ICallStore, CallStore>();
 builder.Services.AddScoped<CallService>();
+builder.Services.AddHttpClient<GroupDirectory>(client => {
+    client.BaseAddress = new Uri(builder.Configuration["Messaging:Endpoint"] ?? "http://chat-service:8080/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton(_ => new RedisSessionConnection(builder.Configuration, "Reader"));
 builder.Services.AddSingleton<RedisSessionReader>();
 builder.Services.AddSingleton<IAuthenticatedSessionReader>(services => services.GetRequiredService<RedisSessionReader>());
@@ -102,28 +106,43 @@ api.MapGet("/calls/{id:guid}", async (Guid id, Guid clientInstanceId, HttpContex
     if (!call.Contains(actor.UserId)) throw new MediaProblem(404, "Media.NotFound", "Call unavailable.");
     return Results.Ok(new { call = call.Snapshot(actor) });
 });
+api.MapPost("/group-calls", async (CreateGroupCall body, HttpContext http, MediaRegistry registry,
+    CallService service, GroupDirectory directory, CancellationToken ct) => {
+    var actor = Actor(http, body.ClientInstanceId, registry);
+    var group = await directory.Read(body.GroupId, actor.UserId, http, ct);
+    var call = await service.StartGroup(actor, group, body.ClientOperationId, ct);
+    return Results.Ok(new { call = call.Snapshot(actor) });
+});
 api.MapPost("/calls", async (CreateCall body, HttpContext http, MediaRegistry registry, CallService service, CancellationToken ct) => {
     var actor = Actor(http, body.ClientInstanceId, registry);
     return Results.Ok(new { call = (await service.Create(actor, body.PeerUserId, body.ClientOperationId, ct)).Snapshot(actor) });
 });
-api.MapPost("/calls/{id:guid}/connection", async (Guid id, CallConnection body, HttpContext http, MediaRegistry registry, CallService service, ICallStore store, IMediaProvider provider, LiveKitCloudOptions cloud, ProviderGate gate, CancellationToken ct) => {
+api.MapPost("/calls/{id:guid}/connection", async (Guid id, CallConnection body, HttpContext http, MediaRegistry registry, CallService service, ICallStore store, IMediaProvider provider, LiveKitCloudOptions cloud, GroupDirectory directory, ProviderGate gate, CancellationToken ct) => {
     http.Response.Headers.CacheControl = "no-store";
     await gate.Lock.WaitAsync(ct);
     try {
     var actor = Actor(http, body.ClientInstanceId, registry); var call = await store.GetAsync(id, ct);
     if (!call.Contains(actor.UserId)) throw new MediaProblem(404, "Media.NotFound", "Call unavailable.");
     if (!call.Owns(actor)) throw new MediaProblem(409, "Media.NotOwner", "This tab does not own the call.");
+    if (call.GroupId is Guid group)
+    {
+        await service.Check(actor, ct);
+        await directory.Read(group, actor.UserId, http, ct);
+    }
     await service.CheckCall(call, ct);
     return Results.Ok(new { callId = call.Id, serverUrl = cloud.ServerUrl, token = provider.Token(call, actor) });
     } finally { gate.Lock.Release(); }
 });
-api.MapPost("/calls/{id:guid}/{action}", async (Guid id, string action, CallAction body, HttpContext http, MediaRegistry registry, CallService service, CancellationToken ct) => {
+api.MapPost("/calls/{id:guid}/{action}", async (Guid id, string action, CallAction body, HttpContext http, ICallStore store, GroupDirectory directory, MediaRegistry registry, CallService service, CancellationToken ct) => {
     if (action is not ("accept" or "reject" or "cancel" or "end")) throw new MediaProblem(404, "Media.NotFound", "Unknown call action.");
     var actor = Actor(http, body.ClientInstanceId, registry);
+    if (action == "accept" && (await store.GetAsync(id, ct)).GroupId is Guid group)
+        await directory.Read(group, actor.UserId, http, ct);
     return Results.Ok(new { call = (await service.Act(id, actor, action, body.ExpectedVersion, body.ClientOperationId, ct)).Snapshot(actor) });
 });
 using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<ICallStore>().RecoverAsync(CancellationToken.None);
 app.Run();
+public sealed record CreateGroupCall(Guid GroupId, Guid ClientInstanceId, Guid ClientOperationId);
 public sealed record CreateCall(Guid PeerUserId, Guid ClientInstanceId, Guid ClientOperationId);
 public sealed record CallAction(string ExpectedVersion, Guid ClientInstanceId, Guid ClientOperationId);
 public sealed record CallConnection(Guid ClientInstanceId);

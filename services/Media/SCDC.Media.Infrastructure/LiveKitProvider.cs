@@ -65,22 +65,29 @@ public sealed class LiveKitProvider(HttpClient client, LiveKitCloudOptions optio
 
     public async Task CreateAsync(CallRecord call, CancellationToken ct)
     {
-        using var result = await Send("CreateRoom", new { name = call.RoomName, max_participants = 2,
+        using var result = await Send("CreateRoom", new { name = call.RoomName, max_participants = call.GroupId.HasValue ? 10 : 2,
             empty_timeout = 45, departure_timeout = 40 }, new { roomCreate = true }, ct);
+    }
+
+    public async Task RemoveAsync(CallRecord call, Guid user, Guid instance, CancellationToken ct)
+    {
+        using var removed = await Send("RemoveParticipant", new { room = call.RoomName,
+            identity = Identity(call.Id, user, instance),
+            revoke_token_ts = clock.GetUtcNow().AddSeconds(5).ToUnixTimeSeconds() },
+            new { roomAdmin = true, room = call.RoomName }, ct, allowMissing: true);
     }
 
     public async Task DeleteAsync(CallRecord call, CancellationToken ct)
     {
-        // RemoveParticipant revokes previously issued grants on Cloud, including disconnected users.
-        // Serialize against grant issuance. Deleting a room alone is not our token-revocation mechanism.
-        var identities = new List<string> { Identity(call.Id, call.CallerId, call.CallerInstanceId) };
-        if (call.PeerInstanceId is Guid peer) identities.Add(Identity(call.Id, call.PeerId, peer));
-        foreach (var identity in identities)
+        if (call.Members is { } members)
         {
-            using var removed = await Send("RemoveParticipant", new { room = call.RoomName, identity,
-                // Cloud accepts a cutoff within 60 seconds of its clock. Include in-flight refreshes.
-                revoke_token_ts = clock.GetUtcNow().AddSeconds(5).ToUnixTimeSeconds() },
-                new { roomAdmin = true, room = call.RoomName }, ct, allowMissing: true);
+            await Task.WhenAll(members.Where(m => m.InstanceId.HasValue && m.State != "left")
+                .Select(m => RemoveAsync(call, m.UserId, m.InstanceId!.Value, ct)));
+        }
+        else
+        {
+            await RemoveAsync(call, call.CallerId, call.CallerInstanceId, ct);
+            if (call.PeerInstanceId is Guid peer) await RemoveAsync(call, call.PeerId, peer, ct);
         }
         using var deleted = await Send("DeleteRoom", new { room = call.RoomName }, new { roomCreate = true }, ct, allowMissing: true);
     }

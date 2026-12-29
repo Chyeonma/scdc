@@ -9,17 +9,30 @@ public sealed record MediaActor(Guid UserId, Guid SessionId, Guid InstanceId, Gu
 public sealed record CallRecord(Guid Id, Guid CallerId, Guid PeerId, Guid CallerSessionId,
     Guid CallerInstanceId, Guid? PeerSessionId, Guid? PeerInstanceId, string CallerName,
     string PeerName, string Status, string? EndReason, long Version, string RoomName,
-    DateTimeOffset CreatedAt, DateTimeOffset RingExpiresAt, bool ProviderClosed, DateTimeOffset UpdatedAt)
+    DateTimeOffset CreatedAt, DateTimeOffset RingExpiresAt, bool ProviderClosed, DateTimeOffset UpdatedAt,
+    Guid? GroupId = null, string? GroupName = null, GroupMember[]? Members = null)
 {
-    public bool Contains(Guid user) => CallerId == user || PeerId == user;
-    public bool Owns(MediaActor actor) => actor.UserId == CallerId
+    public GroupMember? Member(Guid user) => Members?.FirstOrDefault(m => m.UserId == user);
+    public IEnumerable<Guid> Users => Members?.Select(m => m.UserId) ?? new[] { CallerId, PeerId };
+    public bool Contains(Guid user) => Users.Contains(user);
+    public bool Owns(MediaActor actor) => Members != null ? Member(actor.UserId)?.Owns(actor) == true : actor.UserId == CallerId
         ? actor.SessionId == CallerSessionId && actor.InstanceId == CallerInstanceId
         : actor.UserId == PeerId && actor.SessionId == PeerSessionId && actor.InstanceId == PeerInstanceId;
-    public CallSnapshot Snapshot(MediaActor actor) => new(Id, CallerId, PeerId, CallerName, PeerName,
-        Status, EndReason, Version.ToString(CultureInfo.InvariantCulture), RingExpiresAt, Owns(actor));
+    public CallSnapshot Snapshot(MediaActor actor)
+    {
+        var member = Member(actor.UserId);
+        var status = Status == "ended" || member?.State is "leaving" or "left" ? "ended"
+            : member?.State == "invited" ? "ringing" : Status;
+        return new(Id, CallerId, PeerId, CallerName, PeerName, status, EndReason,
+            Version.ToString(CultureInfo.InvariantCulture), RingExpiresAt, Owns(actor), GroupId, GroupName,
+            Members?.Where(m => m.State is "joined" or "invited")
+                .Select(m => new Participant(m.UserId, m.Name, m.State)).ToArray());
+    }
 }
 public sealed record CallSnapshot(Guid Id, Guid CallerUserId, Guid PeerUserId, string CallerName,
-    string PeerName, string Status, string? EndReason, string Version, DateTimeOffset RingExpiresAt, bool OwnsCall);
+    string PeerName, string Status, string? EndReason, string Version, DateTimeOffset RingExpiresAt, bool OwnsCall,
+    Guid? GroupId = null, string? GroupName = null, Participant[]? Participants = null);
+public sealed record Participant(Guid UserId, string Name, string State);
 public sealed class MediaProblem(int status, string code, string message) : Exception(message)
 {
     public int Status { get; } = status;

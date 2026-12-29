@@ -16,6 +16,7 @@ services:
     volumes:
       - scdc-media-postgres-data:/var/lib/postgresql
       - ./database/media/001-direct-calls.sql:/docker-entrypoint-initdb.d/001-direct-calls.sql:ro,z
+      - ./database/media/002-group-calls.sql:/opt/scdc/media/002-group-calls.sql:ro,z
       - ./database/media/init-runtime.sh:/docker-entrypoint-initdb.d/002-runtime.sh:ro,z
       - ./database/media/runtime-grants.sql:/opt/scdc/media/runtime-grants.sql:ro,z
     healthcheck:

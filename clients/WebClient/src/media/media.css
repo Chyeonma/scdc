@@ -15,3 +15,9 @@
 .media-audio { display: none; }
 .media-placeholder { padding: 50px 12px; text-align: center; color: var(--theme-muted); background: var(--theme-input); border-radius: 10px; }
 @media (max-width: 600px) { .media-panel { bottom: 16px; right: 16px; } .media-grid { grid-template-columns: 1fr; } }
+.media-members { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+.media-members li { padding: 6px 10px; background: #333744; border-radius: 8px; overflow-wrap: anywhere; }
+.media-members small { display: block; margin-top: 2px; color: #c5cadc; }
+.media-members [data-state=joined] small { color: #79e1b4; }
+.media-panel h2, .media-video span { overflow-wrap: anywhere; }
+.media-panel .media-actions { position: sticky; bottom: 0; background: #23252d; padding: 8px 0; }
