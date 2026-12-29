@@ -11,6 +11,7 @@ Thư mục `docs/` mô tả sản phẩm SCDC, thiết kế hệ thống và cá
 - [Tóm tắt kiến trúc v1](system/architecture.md#summary): mười điểm chính, kèm link tới sơ đồ.
 - [Hướng dẫn phát triển](guides/development.md): chuẩn bị môi trường, chạy ứng dụng và kiểm thử.
 - [Kế hoạch kiểm thử](testing/test-plan.md): chiến lược, thiết kế ca, truy vết Must, DoD, UAT và số lượng ca theo phạm vi.
+- [Quản lý rủi ro dự án](project/risk-management.md): ma trận đánh giá, sổ đăng ký `RSK-001`–`RSK-012`, ứng phó và cơ chế giám sát.
 - [Thuật ngữ](glossary.md): giải thích các từ kỹ thuật dùng trong tài liệu.
 - [Quy ước viết tài liệu](guides/writing.md): đọc trước khi sửa hoặc thêm trang.
 

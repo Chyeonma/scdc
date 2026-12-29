@@ -25,6 +25,8 @@ import { InvitationLanding } from './community/InvitationLanding.jsx';
 import { readInvitationLink } from './community/invitationLink.js';
 import { IS_CHANNEL_CHAT_MOCK } from './community/channelChatConfig.js';
 import { ChannelChatMockWorkspace } from './community/ChannelChatMockWorkspace.jsx';
+import { IS_MEDIA_PROTOTYPE_MOCK } from './media/mediaPrototypeConfig.js';
+import { MediaPrototypeWorkspace } from './media/MediaPrototypeWorkspace.jsx';
 import { readPending } from './community/pendingCreate.js';
 import './chat.css';
 import './community/community.css';
@@ -35,6 +37,9 @@ const initialInvitationLink = readInvitationLink(window);
 export default function App() {
   if (IS_CHANNEL_CHAT_MOCK) {
     return <ChannelChatMockWorkspace />;
+  }
+  if (IS_MEDIA_PROTOTYPE_MOCK) {
+    return <MediaPrototypeWorkspace />;
   }
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   const [bootstrapping, setBootstrapping] = useState(() => !sessionStore.getSnapshot());

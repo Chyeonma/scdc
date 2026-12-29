@@ -34,6 +34,7 @@ Quy tắc khi nhận việc ở đây:
 - Xong khi: chạy trên các trình duyệt máy tính đã chọn; ghi lại hành vi khác nhau giữa trình duyệt.
 - Phụ thuộc: không.
 - Khả năng bắt đầu: **Có thể làm ngay — 2026-11-24**. Prototype dùng dữ liệu giả, không chờ S1-07 hoặc service Media; kết nối LiveKit và kiểm chứng media thật thuộc các task Media tương ứng.
+- Kết quả: **Đã triển khai và kiểm chứng cục bộ trên Microsoft Edge `159.0.4402.78` — 2026-12-29; chờ Thái review (chưa chạy trực tiếp Chrome/Firefox/Safari).** Thêm `clients/WebClient/src/media/` (`VITE_MEDIA_PROTOTYPE_MODE=mock`, mặc định `off`), 142/142 unit test đạt, cả hai bản build (`off`/`mock`) đạt, 3/3 Playwright E2E `e4-03-mock` đạt (gồm tranh chấp 2 tab qua `BroadcastChannel` và xác nhận `localStorage` rỗng). Bảng khác biệt trình duyệt ghi tại [hồ sơ E4-03](../../records/verification/media/e4-03-2026-12-29.md).
 
 ## E4-04 · Giao diện lời mời và duyệt tham gia với dữ liệu giả
 - Nhãn: UI/UX
@@ -42,6 +43,7 @@ Quy tắc khi nhận việc ở đây:
 - Xong khi: đủ trạng thái trống, lỗi, hết hạn, hết lượt; Vg review xong giao diện.
 - Phụ thuộc: không.
 - Khả năng bắt đầu: **Có thể làm ngay — 2026-11-24**. Chỉ làm giao diện với dữ liệu giả; backend và nối API thật thuộc COM-W09, COM-W10 sau STEP-3.
+- Kết quả: **Đã được bao phủ bởi giao diện API thật của COM-W09/COM-W10 (PR #73 đã vào `main`); chờ Vg xác nhận đóng thẻ E4-04.** Hồ sơ [kiểm chứng lời mời và duyệt tham gia](../../records/verification/community/admission-invitations.md) ghi nhận các màn hình thật (`CommunityAdmission.jsx`, `AdmissionList.jsx`, `InvitationLanding.jsx`) và 60/60 ca trình duyệt đạt; không tạo thêm bản mock trùng lặp.
 
 ## E4-05 · Review hợp đồng và giao diện Media (MEDIA-GAP-01)
 - Nhãn: docs
@@ -50,6 +52,7 @@ Quy tắc khi nhận việc ở đây:
 - Xong khi: Thái xác nhận danh sách chỗ cần sửa.
 - Phụ thuộc: không.
 - Khả năng bắt đầu: **Có thể làm ngay — 2026-11-24**. Đầu vào là đặc tả, OpenAPI và sự kiện realtime đã có; không cần backend Media hoặc phiên LiveKit thật.
+- Kết quả: **Đã hoàn tất rà soát tĩnh — 2026-12-29; chờ Thái xác nhận danh sách cần sửa.** Đã đối chiếu 16 thao tác công khai + 3 nội bộ trong `media.openapi.json`, 8 biến thể trong `media-realtime.schema.json`, 4 tài liệu tính năng Media theo `DEC-099`–`102`; ghi nhận 8 nhóm thiếu/mâu thuẫn (`E4-05-01`–`08`) vào [vòng đời tham gia](../../features/media/participation-lifecycle.md#còn-mở) và xác minh 4/4 vector HMAC-SHA256 `F01`–`F04` đạt. [Hồ sơ E4-05](../../records/verification/media/e4-05-2026-12-29.md).
 
 ## E4-06 · Rà quy tắc Community theo các quyết định đã chốt
 - Nhãn: docs

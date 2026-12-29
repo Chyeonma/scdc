@@ -385,6 +385,19 @@ Các gói V1-MEDIA-01 đến 05: [kế hoạch](../../project/planning.md#v1-med
 - URL Hub Media, schema presence, HA, backplane khi nhiều bản Hub; luồng tích hợp Media với Messaging.
 - Ngưỡng giới hạn tần suất cho Media.
 
+### Kết quả rà E4-05 (MEDIA-GAP-01, 2026-12-29 — chờ Thái xác nhận)
+
+Chi tiết đầy đủ và bằng chứng kiểm chứng 4/4 vector HMAC `F01`–`F04` nằm tại [hồ sơ E4-05](../../records/verification/media/e4-05-2026-12-29.md). Tóm tắt 8 mục thiếu/mâu thuẫn cần Thái chốt trước khi khóa hợp đồng:
+
+1. **E4-05-01 (`expectedVersion` vs `sourceVersion`):** `video-screen-sharing.md` ghi `sourceVersion` cho `/stop` và `/mute`, trong khi `media.openapi.json` và fixture `F04` dùng `expectedVersion`.
+2. **E4-05-02 (UUIDv7 & chữ thường):** `media.openapi.json` chưa ép pattern chữ thường/UUIDv7 cho ID nghiệp vụ như yêu cầu RFC 8785 trong tài liệu này.
+3. **E4-05-03 (Tên người chia sẻ trên UI):** `RoomSnapshot.screens[]` và `ParticipantSummary` thiếu `displayName`/`username` (hoặc quy tắc tra cứu & fallback khi tài khoản bị khóa).
+4. **E4-05-04 (Trạng thái camera `muted`):** `ParticipantSummary.camera` chỉ có `["off", "live"]`, thiếu `"muted"` dù `/mute` hỗ trợ camera.
+5. **E4-05-05 (Mã lỗi & snapshot xung đột):** chưa lọc mã HTTP theo từng endpoint, chưa liệt kê enum `Media.*` `errorCode`, chưa khai báo extension trả snapshot cho `409 Media.VersionConflict` và chưa phân biệt `201` mới / `200` replay.
+6. **E4-05-06 (`DEC-099` thu hồi & renew):** `MediaAccessRevoked` thiếu `callId` (cho trạng thái `ringing`) và thiếu `provider_failure`; `AdmissionRequest` ép `grantNonce` khác rỗng cả khi `mode = "renew"`; `AdmissionLease` thiếu metadata loại nguồn/`audioAllowed=false` để chặn tại SFU.
+7. **E4-05-07 (`DEC-100` nhiều tab):** `/accept` không trả `participationId` (phải gọi thêm `GET /media/state`); `desktopMediaCapable` ép `const: true`; `UnregisterMediaClient` chưa có ack/version; chưa chốt URL Hub công khai.
+8. **E4-05-08 (`DEC-101`/`102` permit & mảng `sources`):** `publishPermit` chưa có schema claim cho SFU; `ParticipationSnapshot.sources` (`maxItems: 3`) chưa ghi rõ có loại bỏ nguồn `ended` hay không.
+
 ---
 
 Nguồn: DEC-050 (kết nối lại tự động), DEC-077 (phòng đã xóa), DEC-080 (30 giây), DEC-082 (trình duyệt), DEC-084 (LiveKit tự host), DEC-085 (chất lượng), DEC-099 (ngắt trong 5 giây), DEC-114, DEC-116, [DEC-129](../../records/decisions/README.md#dec-129) (D11), [DEC-171](../../records/decisions/README.md#dec-171).

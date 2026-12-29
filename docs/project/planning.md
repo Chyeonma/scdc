@@ -183,6 +183,8 @@ Tiết kiệm từ tái sử dụng code được tính khi có đánh giá kỹ
 
 ### Rủi ro
 
+Bản đầy đủ gồm thang đánh giá, dấu hiệu kích hoạt, kế hoạch ứng phó/dự phòng và giám sát `RSK-001`–`RSK-012` được duy trì tại [Tài liệu quản lý rủi ro dự án](risk-management.md).
+
 | Mã | Rủi ro | Ảnh hưởng | Xử lý | Theo dõi |
 |---|---|---|---|---|
 | RSK-001 | Phòng thoại và gọi riêng có video, chia sẻ màn hình; yêu cầu chất lượng chưa đủ | Tăng công tích hợp, kiểm thử, chậm tiến độ | Làm rõ chức năng, giới hạn, điều kiện nghiệm thu trước khi ước lượng chi tiết | Thái, QA |
