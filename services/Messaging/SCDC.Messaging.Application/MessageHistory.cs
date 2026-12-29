@@ -77,11 +77,11 @@ internal sealed class MessageHistory(IHistoryData data, IMessagingAuthority acce
                 m.DeletedAt is null ? m.Content : null, m.CreatedAt, m.EditedAt, m.DeletedAt,
                 m.DeletedAt is null ? likes?.GetValueOrDefault(m.Id, new MessageLikes(0, false)) : null,
                 m.DeletedAt is null && m.ReplyToMessageId is Guid replyId ? replies.GetValueOrDefault(replyId) : null)).ToArray();
-            string Protect(string mode, long pos) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(1, request.ActorId,
-                request.ConversationId, request.Limit, scope, mode, pos, frontier, expires)));
+            string Protect(string mode, long pos, DateTimeOffset cursorExpires) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(1, request.ActorId,
+                request.ConversationId, request.Limit, scope, mode, pos, frontier, cursorExpires)));
             var more = rows.Count > request.Limit;
-            var next = more ? Protect(forward ? "after" : "before", forward ? page[^1].ConversationSequence : page[0].ConversationSequence) : null;
-            var resume = request.Before is null && (!forward || !more) ? Protect("resume", frontier) : null;
+            var next = more ? Protect(forward ? "after" : "before", forward ? page[^1].ConversationSequence : page[0].ConversationSequence, expires) : null;
+            var resume = request.Before is null && (!forward || !more) ? Protect("resume", frontier, now.AddHours(24)) : null;
             return Result.Success(new MessagePage(items, next, more, frontier.ToString(CultureInfo.InvariantCulture), resume));
 
         }

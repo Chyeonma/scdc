@@ -25,6 +25,17 @@ export function UserSettingsModal({
     if (activeTab === 'sessions') security.loadSessions();
   }, [activeTab, security.loadSessions]);
 
+  useEffect(() => {
+    function closeOnEscape(event) {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
   async function handleSaveProfile(e) {
     e.preventDefault();
     if (profileBusy.current) return;
@@ -62,7 +73,7 @@ export function UserSettingsModal({
   }
 
   return (
-    <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="Cài đặt tài khoản">
+    <div className="settings-overlay account-settings" role="dialog" aria-modal="true" aria-label="Cài đặt tài khoản">
       <div className="settings-layout">
         {/* Settings Navigation Sidebar */}
         <aside className="settings-sidebar">
@@ -117,7 +128,7 @@ export function UserSettingsModal({
             <h2>
               {activeTab === 'profile' && 'Hồ sơ của tôi'}
               {activeTab === 'security' && 'Bảo mật & Mật khẩu'}
-              {activeTab === 'sessions' && 'Quản lý Phiên đăng nhập (Active Sessions)'}
+              {activeTab === 'sessions' && 'Phiên đăng nhập'}
               {activeTab === 'appearance' && 'Tuỳ chỉnh Giao diện'}
             </h2>
             <button type="button" className="settings-close-btn" onClick={onClose} title="Đóng cài đặt (Esc)">
@@ -126,97 +137,99 @@ export function UserSettingsModal({
             </button>
           </div>
 
-          <SecurityOperationStatus security={security} />
+          <div className="settings-content__body" key={activeTab}>
+            <SecurityOperationStatus security={security} />
 
-          {/* Tab 1: Profile */}
-          {activeTab === 'profile' && (
-            <form className="settings-form" onSubmit={handleSaveProfile}>
-              {profileError && <p className="auth-error-banner" role="alert">{profileError}</p>}
-              <div className="profile-preview-box">
-                <div className="avatar-wrapper avatar-wrapper--lg">
-                  <span className="avatar avatar--lg">
-                    {initials(displayName || currentUser?.username)}
-                  </span>
+            {/* Tab 1: Profile */}
+            {activeTab === 'profile' && (
+              <form className="settings-form settings-profile-form" onSubmit={handleSaveProfile}>
+                {profileError && <p className="auth-error-banner" role="alert">{profileError}</p>}
+                <div className="profile-preview-box">
+                  <div className="avatar-wrapper avatar-wrapper--lg">
+                    <span className="avatar avatar--lg">
+                      {initials(displayName || currentUser?.username)}
+                    </span>
+                  </div>
+                  <div>
+                    <h3>{displayName || currentUser?.username}</h3>
+                    <small>@{currentUser?.username}</small>
+                  </div>
                 </div>
-                <div>
-                  <h3>{displayName || currentUser?.username}</h3>
-                  <small>@{currentUser?.username}</small>
+
+                <label className="form-group"><span>Username (chỉ đọc)</span>
+                  <input type="text" value={currentUser?.username || ''} readOnly />
+                </label>
+                <label className="form-group"><span>Email (chỉ đọc)</span>
+                  <input type="email" value={currentUser?.email || ''} readOnly />
+                </label>
+
+                <label className="form-group settings-form__full">
+                  <span>Tên hiển thị (Display Name)</span>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    disabled={savingProfile}
+                    required
+                  />
+                </label>
+
+                <label className="form-group settings-form__full">
+                  <span>Giới thiệu bản thân (Bio)</span>
+                  <textarea
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Viết đôi dòng về bạn..."
+                    disabled={savingProfile}
+                    rows={3}
+                  />
+                </label>
+
+                <label className="form-group"><span>Ngôn ngữ (Locale)</span>
+                  <input type="text" value={locale} onChange={e => setLocale(e.target.value)}
+                    required disabled={savingProfile} placeholder="vi-VN" />
+                </label>
+
+                <label className="form-group">
+                  <span>Múi giờ (Timezone)</span>
+                  <input
+                    type="text"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    required
+                    disabled={savingProfile}
+                  />
+                </label>
+
+                <div className="form-actions">
+                  <button type="submit" className="btn btn--primary" disabled={savingProfile}>
+                    {savingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {activeTab === 'security' && <PasswordSettings security={security} />}
+            {activeTab === 'sessions' && <SessionSettings security={security} />}
+
+            {/* Tab 4: Appearance */}
+            {activeTab === 'appearance' && (
+              <div className="settings-sections">
+                <div className="theme-selector-grid">
+                  <div className="theme-card is-active">
+                    <div className="theme-preview theme-preview--dark" />
+                    <strong>Dark Mode (Mặc định)</strong>
+                    <p>Giao diện tối chuyên nghiệp chuẩn Discord / Slack.</p>
+                  </div>
+                  <div className="theme-card" onClick={() => alert('Theme đã được tối ưu sẵn cho chế độ Dark.')}>
+                    <div className="theme-preview theme-preview--midnight" />
+                    <strong>Midnight AMOLED</strong>
+                    <p>Màu đen sâu tiết kiệm pin.</p>
+                  </div>
                 </div>
               </div>
-
-              <label className="form-group"><span>Username (chỉ đọc)</span>
-                <input type="text" value={currentUser?.username || ''} readOnly />
-              </label>
-              <label className="form-group"><span>Email (chỉ đọc)</span>
-                <input type="email" value={currentUser?.email || ''} readOnly />
-              </label>
-
-              <label className="form-group">
-                <span>Tên hiển thị (Display Name)</span>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  disabled={savingProfile}
-                  required
-                />
-              </label>
-
-              <label className="form-group">
-                <span>Giới thiệu bản thân (Bio)</span>
-                <textarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Viết đôi dòng về bạn..."
-                  disabled={savingProfile}
-                  rows={3}
-                />
-              </label>
-
-              <label className="form-group"><span>Ngôn ngữ (Locale)</span>
-                <input type="text" value={locale} onChange={e => setLocale(e.target.value)}
-                  required disabled={savingProfile} placeholder="vi-VN" />
-              </label>
-
-              <label className="form-group">
-                <span>Múi giờ (Timezone)</span>
-                <input
-                  type="text"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  required
-                  disabled={savingProfile}
-                />
-              </label>
-
-              <div className="form-actions">
-                <button type="submit" className="btn btn--primary" disabled={savingProfile}>
-                  {savingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {activeTab === 'security' && <PasswordSettings security={security} />}
-          {activeTab === 'sessions' && <SessionSettings security={security} />}
-
-          {/* Tab 4: Appearance */}
-          {activeTab === 'appearance' && (
-            <div className="settings-sections">
-              <div className="theme-selector-grid">
-                <div className="theme-card is-active">
-                  <div className="theme-preview theme-preview--dark" />
-                  <strong>Dark Mode (Mặc định)</strong>
-                  <p>Giao diện tối chuyên nghiệp chuẩn Discord / Slack.</p>
-                </div>
-                <div className="theme-card" onClick={() => alert('Theme đã được tối ưu sẵn cho chế độ Dark.')}>
-                  <div className="theme-preview theme-preview--midnight" />
-                  <strong>Midnight AMOLED</strong>
-                  <p>Màu đen sâu tiết kiệm pin.</p>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </main>
       </div>
     </div>

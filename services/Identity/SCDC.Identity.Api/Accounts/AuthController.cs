@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SCDC.Modules.Identity.Application;
+using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
+using SCDC.Identity.Api.Errors;
+using SCDC.Modules.Identity.Application;
 
 namespace SCDC.Identity.Api.Controllers.Identity;
 
@@ -13,6 +15,9 @@ public sealed class AuthController(
     IUserAccountService userAccountService,
     IRevocationStatusReader revocations) : ApiControllerBase
 {
+    public const string RefreshCookieName = "scdc_refresh_token";
+    private const string RefreshCookiePath = "/api/v1/auth";
+    private const string TransportHeader = "X-SCDC-Token-Transport";
     [Authorize]
     [HttpGet("revocations/{operationId:guid}")]
     public async Task<IActionResult> GetRevocation(Guid operationId, CancellationToken cancellationToken)
@@ -64,32 +69,60 @@ public sealed class AuthController(
                 request.Password,
                 CreateRequestContext(request.DeviceName)),
             cancellationToken);
-        return FromResult(result);
+        if (result.IsFailure)
+        {
+            return ApiErrorMapper.ToObjectResult(result.Error, HttpContext);
+        }
+        SetRefreshCookie(result.Value.RefreshToken, result.Value.RefreshTokenExpiresAt);
+        return Ok(FormatAuthResponse(result.Value));
     }
 
     [AllowAnonymous]
     [HttpPost("refresh")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AuthResponse>> Refresh(
-        RefreshRequest request,
+        RefreshRequest? request,
         CancellationToken cancellationToken)
     {
+        var token = ResolveRefreshToken(request?.RefreshToken, out var validationError);
+        if (token is null)
+        {
+            return ApiErrorMapper.ToObjectResult(validationError!, HttpContext);
+        }
         var result = await authenticationService.RefreshAsync(
-            new RefreshSessionCommand(request.RefreshToken, CreateRequestContext()),
+            new RefreshSessionCommand(token, CreateRequestContext()),
             cancellationToken);
-        return FromResult(result);
+        if (result.IsFailure)
+        {
+            if (IsTerminalAuthError(result.Error))
+            {
+                ClearRefreshCookie();
+            }
+            return ApiErrorMapper.ToObjectResult(result.Error, HttpContext);
+        }
+        SetRefreshCookie(result.Value.RefreshToken, result.Value.RefreshTokenExpiresAt);
+        return Ok(FormatAuthResponse(result.Value));
     }
 
     [AllowAnonymous]
     [HttpPost("logout")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(
-        LogoutRequest request,
+        LogoutRequest? request,
         CancellationToken cancellationToken)
     {
+        var token = ResolveRefreshToken(request?.RefreshToken, out var validationError);
+        if (token is null)
+        {
+            return ApiErrorMapper.ToObjectResult(validationError!, HttpContext);
+        }
         var result = await authenticationService.LogoutAsync(
-            new LogoutCommand(request.RefreshToken, CreateRequestContext()),
+            new LogoutCommand(token, CreateRequestContext()),
             cancellationToken);
+        if (result.IsSuccess)
+        {
+            ClearRefreshCookie();
+        }
         return FromNoContentResult(result);
     }
 
@@ -102,6 +135,10 @@ public sealed class AuthController(
             User.GetUserId(),
             CreateRequestContext(),
             cancellationToken);
+        if (result.IsSuccess)
+        {
+            ClearRefreshCookie();
+        }
         return FromNoContentResult(result);
     }
 
@@ -142,6 +179,10 @@ public sealed class AuthController(
                 request.NewPassword,
                 CreateRequestContext()),
             cancellationToken);
+        if (result.IsSuccess)
+        {
+            ClearRefreshCookie();
+        }
         return FromNoContentResult(result);
     }
 
@@ -160,6 +201,10 @@ public sealed class AuthController(
                 request.NewPassword,
                 CreateRequestContext()),
             cancellationToken);
+        if (result.IsSuccess)
+        {
+            ClearRefreshCookie();
+        }
         return FromNoContentResult(result);
     }
 
@@ -190,6 +235,59 @@ public sealed class AuthController(
             cancellationToken);
         return FromNoContentResult(result);
     }
+
+    private bool IsCookieTransport() =>
+        string.Equals(Request.Headers[TransportHeader], "cookie", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSecureRequest() =>
+        Request.IsHttps || string.Equals(Request.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
+
+    private AuthResponse FormatAuthResponse(AuthResponse response) =>
+        IsCookieTransport() ? response with { RefreshToken = string.Empty } : response;
+
+    private string? ResolveRefreshToken(string? bodyToken, out Error? error)
+    {
+        var candidate = !string.IsNullOrWhiteSpace(bodyToken)
+            ? bodyToken
+            : Request.Cookies.TryGetValue(RefreshCookieName, out var cookieToken) ? cookieToken : null;
+        if (!string.IsNullOrWhiteSpace(candidate) && candidate.Length is >= 20 and <= 512)
+        {
+            error = null;
+            return candidate;
+        }
+        error = Error.Validation(
+            "Common.ValidationFailed",
+            "Refresh token is required and must be between 20 and 512 characters.");
+        return null;
+    }
+
+    private void SetRefreshCookie(string refreshToken, DateTimeOffset expiresAt)
+    {
+        Response.Cookies.Append(RefreshCookieName, refreshToken, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Path = RefreshCookiePath,
+            Secure = IsSecureRequest(),
+            IsEssential = true,
+            Expires = expiresAt
+        });
+    }
+
+    private void ClearRefreshCookie()
+    {
+        Response.Cookies.Delete(RefreshCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Path = RefreshCookiePath,
+            Secure = IsSecureRequest(),
+            IsEssential = true
+        });
+    }
+
+    private static bool IsTerminalAuthError(Error error) =>
+        error.Type is ErrorType.Unauthorized or ErrorType.Forbidden;
 
     private RequestContext CreateRequestContext(string? deviceName = null) => new(
         HttpContext.Connection.RemoteIpAddress?.ToString(),

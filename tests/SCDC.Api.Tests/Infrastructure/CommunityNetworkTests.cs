@@ -289,6 +289,380 @@ public sealed class CommunityNetworkTests(CommunityNetworkFixture fixture) : ICl
             Assert.True((long)(await fixture.Sql(owner, $"SELECT count(*) FROM {owner.ToLowerInvariant()}.fence_receipts WHERE authority=1"))! > 0);
         await fixture.Send(fixture.Community, HttpMethod.Get, "/api/v1/servers", null, actor.Token, 401);
     }
+
+    [Fact]
+    public async Task Channel_history_reads_over_three_separate_hosts_enforce_mTLS_peers_ACL_revocation_and_authority_outages()
+    {
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        var outsider = await fixture.Actor();
+        await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var channel = await fixture.Channel(room);
+
+        // Send 3 messages via real POST /api/v1/servers/{serverId}/channels/{channelId}/messages over 3-host mTLS gRPC!
+        var firstClientId = Guid.NewGuid();
+        var sent1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal("1", sent1!["sequence"]!.GetValue<string>());
+
+        // Idempotent replay with same clientMessageId returns the same message ID; conflicting content returns 409 OPERATION_CONFLICT.
+        var replay1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal(sent1["id"]!.GetValue<Guid>(), replay1!["id"]!.GetValue<Guid>());
+        var conflict1 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "tampered" }, room.Owner.Token, 409);
+        Assert.Equal("OPERATION_CONFLICT", conflict1!["errorCode"]!.GetValue<string>());
+
+        // Restart Messaging host and verify replay + monotonic sequence continuation (sequences 2 and 3)!
+        await fixture.StopMessaging();
+        await fixture.StartMessaging();
+        var replayAfterRestart = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = firstClientId, content = "rpc-msg-1" }, room.Owner.Token, 200);
+        Assert.Equal(sent1["id"]!.GetValue<Guid>(), replayAfterRestart!["id"]!.GetValue<Guid>());
+
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "rpc-msg-2" }, member.Token, 200);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "rpc-msg-3" }, room.Owner.Token, 200);
+
+        // Member reads page 1 + page 2 over Messaging host -> calls Identity & Community over mTLS gRPC!
+        var p1 = await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2", null, member.Token, 200);
+        Assert.Equal(2, p1!["items"]!.AsArray().Count);
+        Assert.Equal("rpc-msg-2", p1["items"]![0]!["content"]!.GetValue<string>());
+        Assert.Equal("rpc-msg-3", p1["items"]![1]!["content"]!.GetValue<string>());
+        Assert.Equal("3", p1["throughSequence"]!.GetValue<string>());
+        var next = p1["nextCursor"]!.GetValue<string>();
+        var resume = p1["resumeCursor"]!.GetValue<string>();
+
+        var p2 = await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2&before={Uri.EscapeDataString(next)}", null, member.Token, 200);
+        Assert.Single(p2!["items"]!.AsArray());
+        Assert.Equal("rpc-msg-1", p2["items"]![0]!["content"]!.GetValue<string>());
+
+        // Wrong server ID and outsider both receive 404 on both GET and POST.
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{Guid.NewGuid()}/channels/{channel}/messages", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{Guid.NewGuid()}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "wrong-srv" }, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, outsider.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "outsider" }, outsider.Token, 404);
+
+        // Unauthorized mTLS peer (`identity-service`) cannot call CommunityAccess.AcquirePermit.
+        using (var wrongPeer = new RpcTransport(fixture.Peer("identity-service")))
+        {
+            var accessClient = new C.CommunityAccess.CommunityAccessClient(wrongPeer.Channel(fixture.CommunityRpc, "community-service"));
+            var denied = await Assert.ThrowsAsync<RpcException>(async () => await accessClient.AcquirePermitAsync(new W.AccessRequest(), deadline: DateTime.UtcNow.AddSeconds(2)));
+            Assert.Equal(StatusCode.PermissionDenied, denied.StatusCode);
+        }
+
+        // Revoking member's view permission via Community ACL denies both subsequent Messaging history reads AND sends (404)!
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new { expectedAccessVersion = "1", defaultView = "deny", roleOverrides = Array.Empty<object>(), memberOverrides = Array.Empty<object>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages?limit=2&after={Uri.EscapeDataString(resume)}", null, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "revoked-acl" }, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 200);
+
+        // Community outage fails closed with 503 on both Messaging channel GET and POST without writing or crashing Messaging health.
+        await fixture.StopCommunity();
+        try
+        {
+            await fixture.Send(fixture.Messaging, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/messages", null, room.Owner.Token, 503);
+            await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+                new { clientMessageId = Guid.NewGuid(), content = "community-down" }, room.Owner.Token, 503);
+            Assert.Equal(HttpStatusCode.OK, (await fixture.Messaging.GetAsync("/api/v1/health")).StatusCode);
+        }
+        finally
+        {
+            await fixture.StartCommunityAsync();
+            await fixture.Ready();
+        }
+    }
+
+    [Fact]
+    public async Task Channel_realtime_hub_over_three_separate_hosts_delivers_messages_and_revokes_ACL_within_five_seconds()
+    {
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        var outsider = await fixture.Actor();
+        var joined = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var memberMembershipId = joined!["membershipId"]!.GetValue<Guid>();
+        var channel = await fixture.Channel(room);
+
+        await using var ownerHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+            .Build();
+        await using var memberHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(member.Token))
+            .Build();
+        await using var outsiderHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(outsider.Token))
+            .Build();
+
+        var ownerMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberRevoked = new TaskCompletionSource<System.Text.Json.JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ownerHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => ownerMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => memberMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelAccessRevoked", payload => memberRevoked.TrySetResult(payload.Clone()));
+
+        await ownerHub.StartAsync();
+        await memberHub.StartAsync();
+        await outsiderHub.StartAsync();
+
+        var deniedErr = await Assert.ThrowsAnyAsync<Exception>(() =>
+            outsiderHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel }));
+        Assert.Contains("RESOURCE_NOT_FOUND", deniedErr.Message);
+
+        var ownerAck = await ownerHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        var memberAck = await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        Assert.True(ownerAck.GetProperty("subscribed").GetBoolean());
+        Assert.True(memberAck.GetProperty("subscribed").GetBoolean());
+
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-live-1" }, room.Owner.Token, 200);
+
+        Assert.True(ownerMessages.TryTake(out var ownerLive1, TimeSpan.FromSeconds(5)));
+        Assert.True(memberMessages.TryTake(out var memberLive1, TimeSpan.FromSeconds(5)));
+        Assert.Equal("3host-live-1", ownerLive1.GetProperty("message").GetProperty("content").GetString());
+        Assert.Equal("3host-live-1", memberLive1.GetProperty("message").GetProperty("content").GetString());
+
+        // Revoke ACL on Community host -> mTLS fence on Messaging host -> SubscriptionReconciler revokes memberHub within 5s!
+        var cutoffClock = Stopwatch.StartNew();
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new { expectedAccessVersion = "1", defaultView = "deny", roleOverrides = Array.Empty<object>(), memberOverrides = Array.Empty<object>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        var revokedPayload = await memberRevoked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(cutoffClock.Elapsed < TimeSpan.FromSeconds(5));
+        Assert.Equal(room.Server, revokedPayload.GetProperty("serverId").GetGuid());
+        Assert.Equal(channel, revokedPayload.GetProperty("channelId").GetGuid());
+        Assert.Equal(memberMembershipId, revokedPayload.GetProperty("membershipId").GetGuid());
+
+        // Subsequent message reaches ownerHub ONLY, never memberHub!
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-after-revoke" }, room.Owner.Token, 200);
+        Assert.True(ownerMessages.TryTake(out var ownerLive2, TimeSpan.FromSeconds(5)));
+        Assert.Equal("3host-after-revoke", ownerLive2.GetProperty("message").GetProperty("content").GetString());
+        Assert.False(memberMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+    }
+
+    [Fact]
+    public async Task Three_host_role_revocation_role_deletion_and_community_outage_stop_delivery_and_close_sockets_within_five_seconds()
+    {
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        var joined = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var memberMembershipId = joined!["membershipId"]!.GetValue<Guid>();
+        var channel = await fixture.Channel(room);
+
+        // Create custom role `R_Allow`, set channel defaultView = deny + R_Allow = allow, and assign R_Allow to member.
+        var createdRole = await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/roles",
+            new { clientOperationId = Guid.NewGuid(), name = "R_Allow", permissions = Array.Empty<string>() }, room.Owner.Token, 201, room.Membership);
+        var roleId = createdRole!["id"]!.GetValue<Guid>();
+
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new
+            {
+                expectedAccessVersion = "1",
+                defaultView = "deny",
+                roleOverrides = new[] { new { roleId, effect = "allow" } },
+                memberOverrides = Array.Empty<object>()
+            },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        var mRoles1 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles1!["version"]!.GetValue<string>(), roleIds = new[] { roleId } },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        await using var ownerHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+            .Build();
+        await using var memberHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(member.Token))
+            .Build();
+
+        var ownerMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberMessages = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var memberRevocations = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        var ownerClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var memberClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ownerHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => ownerMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => memberMessages.Add(payload.Clone()));
+        memberHub.On<System.Text.Json.JsonElement>("ChannelAccessRevoked", payload => memberRevocations.Add(payload.Clone()));
+        ownerHub.Closed += _ => { ownerClosed.TrySetResult(); return Task.CompletedTask; };
+        memberHub.Closed += _ => { memberClosed.TrySetResult(); return Task.CompletedTask; };
+
+        await ownerHub.StartAsync();
+        await memberHub.StartAsync();
+        await ownerHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+
+        // 1) UC-COM-21 over 3-host mTLS: revoke R_Allow from member -> < 5s ChannelAccessRevoked!
+        var mRoles2 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        var swRoleRevoke = Stopwatch.StartNew();
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles2!["version"]!.GetValue<string>(), roleIds = Array.Empty<Guid>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        Assert.True(memberRevocations.TryTake(out var roleRevokedEvt, TimeSpan.FromSeconds(5)));
+        Assert.True(swRoleRevoke.Elapsed < TimeSpan.FromSeconds(5), $"3-host UC-COM-21 cutoff took {swRoleRevoke.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", roleRevokedEvt.GetProperty("reason").GetString());
+        Assert.Equal(memberMembershipId, roleRevokedEvt.GetProperty("membershipId").GetGuid());
+
+        // 2) Re-assign R_Allow, re-subscribe memberHub, then UC-COM-20 over 3-host mTLS: delete R_Allow -> < 5s ChannelAccessRevoked!
+        var mRoles3 = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/members/{member.Session.UserId}/roles",
+            new { membershipId = memberMembershipId, expectedVersion = mRoles3!["version"]!.GetValue<string>(), roleIds = new[] { roleId } },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+        var rolesPage = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/roles?limit=50", null, room.Owner.Token, 200);
+        var roleVer = rolesPage!["items"]!.AsArray().Single(r => r!["id"]!.GetValue<Guid>() == roleId)!["version"]!.GetValue<string>();
+
+        var swRoleDelete = Stopwatch.StartNew();
+        await fixture.Send(fixture.Community, HttpMethod.Delete, $"/api/v1/servers/{room.Server}/roles/{roleId}?expectedVersion={Uri.EscapeDataString(roleVer)}",
+            null, room.Owner.Token, [200, 202, 204], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        Assert.True(memberRevocations.TryTake(out var roleDeletedEvt, TimeSpan.FromSeconds(5)));
+        Assert.True(swRoleDelete.Elapsed < TimeSpan.FromSeconds(5), $"3-host UC-COM-20 cutoff took {swRoleDelete.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.Equal("permission_changed", roleDeletedEvt.GetProperty("reason").GetString());
+
+        // 3) Re-open channel (`defaultView = allow`), re-subscribe memberHub, then STOP Community authority host ("dừng khi lỗi")!
+        var aclCurrent = await fixture.Send(fixture.Community, HttpMethod.Get, $"/api/v1/servers/{room.Server}/channels/{channel}/access", null, room.Owner.Token, 200);
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new
+            {
+                expectedAccessVersion = aclCurrent!["accessVersion"]!.GetValue<string>(),
+                defaultView = "allow",
+                roleOverrides = Array.Empty<object>(),
+                memberOverrides = Array.Empty<object>()
+            },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+        await memberHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+
+        // Seed a real message whose outbox event is temporarily deferred until Community is stopped, then release it during outage:
+        await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-warmup-live" }, room.Owner.Token, 200);
+        Assert.True(ownerMessages.TryTake(out _, TimeSpan.FromSeconds(5)));
+        Assert.True(memberMessages.TryTake(out _, TimeSpan.FromSeconds(5)));
+
+        var deferredMsgId = Guid.CreateVersion7();
+        var deferredEvtId = Guid.CreateVersion7();
+        await fixture.Sql("Messaging", $"""
+            INSERT INTO messaging.messages(id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at)
+            VALUES ('{deferredMsgId}', '{channel}', '{room.Owner.Session.UserId}', '{Guid.NewGuid()}', 99, 1, '3host-blocked-during-outage', clock_timestamp());
+            INSERT INTO messaging.outbox_events(id, event_type, aggregate_type, aggregate_id, aggregate_version, space_id, payload, occurred_at, available_at)
+            VALUES ('{deferredEvtId}', 'Messaging.ChannelMessageChanged', 'ChannelMessage', '{deferredMsgId}', 1, '{channel}',
+                jsonb_build_object('serverId', '{room.Server}', 'channelId', '{channel}', 'messageId', '{deferredMsgId}'),
+                clock_timestamp(), clock_timestamp() + interval '10 minutes');
+            """);
+
+        var outageClock = Stopwatch.StartNew();
+        await fixture.StopCommunity();
+        try
+        {
+            // Release the outbox event while Community authority is down:
+            // OutboxDispatcher MUST NOT deliver to any subscriber while authority cannot be confirmed, AND SubscriptionReconciler MUST close sockets < 5s!
+            await fixture.Sql("Messaging", $"UPDATE messaging.outbox_events SET available_at = occurred_at WHERE id = '{deferredEvtId}';");
+
+            await Task.WhenAll(ownerClosed.Task, memberClosed.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(outageClock.Elapsed < TimeSpan.FromSeconds(5), $"Authority outage fail-closed cutoff took {outageClock.Elapsed.TotalMilliseconds:F0} ms");
+
+            // Zero messages leaked during authority outage, and the outbox event remains unpublished (deferred safely for retry)!
+            Assert.False(ownerMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+            Assert.False(memberMessages.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+            var unpublished = (long)(await fixture.Sql("Messaging", $"SELECT count(*) FROM messaging.outbox_events WHERE id = '{deferredEvtId}' AND published_at IS NULL"))!;
+            Assert.Equal(1L, unpublished);
+
+            // SubscribeChannel on a fresh socket while Community is down fails closed with 503 AUTHORITY_UNAVAILABLE.
+            await using var probeHub = new HubConnectionBuilder()
+                .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+                .Build();
+            await probeHub.StartAsync();
+            var subOutageErr = await Assert.ThrowsAnyAsync<Exception>(() =>
+                probeHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel }));
+            Assert.Contains("AUTHORITY_UNAVAILABLE", subOutageErr.Message);
+        }
+        finally
+        {
+            await fixture.StartCommunityAsync();
+            await fixture.Ready();
+        }
+    }
+
+    [Fact]
+    public async Task Channel_message_edit_and_delete_over_three_separate_hosts_enforce_author_CAS_and_current_ACL()
+    {
+        var room = await fixture.Room();
+        var member = await fixture.Actor();
+        await fixture.Send(fixture.Community, HttpMethod.Post, $"/api/v1/servers/{room.Server}/join", null, member.Token, 200);
+        var channel = await fixture.Channel(room);
+
+        await using var ownerHub = new HubConnectionBuilder()
+            .WithUrl(fixture.Messaging.BaseAddress + "hubs/chat", options => options.AccessTokenProvider = () => Task.FromResult<string?>(room.Owner.Token))
+            .Build();
+        var ownerEvents = new System.Collections.Concurrent.BlockingCollection<System.Text.Json.JsonElement>();
+        ownerHub.On<System.Text.Json.JsonElement>("ChannelMessageChanged", payload => ownerEvents.Add(payload.Clone()));
+        await ownerHub.StartAsync();
+        await ownerHub.InvokeAsync<System.Text.Json.JsonElement>("SubscribeChannel", new { serverId = room.Server, channelId = channel });
+
+        var sent = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-msg-v1" }, member.Token, 200);
+        var msgId = sent!["id"]!.GetValue<Guid>();
+        Assert.True(ownerEvents.TryTake(out var evt1, TimeSpan.FromSeconds(5)));
+        Assert.Equal("1", evt1.GetProperty("message").GetProperty("version").GetString());
+
+        // Server owner is rejected with 403 AUTHOR_REQUIRED on both PATCH and DELETE!
+        await fixture.Send(fixture.Messaging, HttpMethod.Patch, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msgId}",
+            new { content = "owner-hijack", expectedVersion = "1" }, room.Owner.Token, 403);
+        await fixture.Send(fixture.Messaging, HttpMethod.Delete, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msgId}?expectedVersion=1",
+            null, room.Owner.Token, 403);
+
+        // Author edits message -> v2 + live broadcast to ownerHub; stale version -> 409!
+        var edited = await fixture.Send(fixture.Messaging, HttpMethod.Patch, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msgId}",
+            new { content = "3host-msg-v2", expectedVersion = "1" }, member.Token, 200);
+        Assert.Equal("2", edited!["version"]!.GetValue<string>());
+        Assert.True(ownerEvents.TryTake(out var evt2, TimeSpan.FromSeconds(5)));
+        Assert.Equal("3host-msg-v2", evt2.GetProperty("message").GetProperty("content").GetString());
+        Assert.Equal("2", evt2.GetProperty("message").GetProperty("version").GetString());
+
+        await fixture.Send(fixture.Messaging, HttpMethod.Patch, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msgId}",
+            new { content = "stale", expectedVersion = "1" }, member.Token, 409);
+
+        // Author deletes message -> v3 tombstone + live tombstone broadcast to ownerHub!
+        var deleted = await fixture.Send(fixture.Messaging, HttpMethod.Delete, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msgId}?expectedVersion=2",
+            null, member.Token, 200);
+        Assert.Equal("3", deleted!["version"]!.GetValue<string>());
+        Assert.Null(deleted["content"]);
+        Assert.True(ownerEvents.TryTake(out var evt3, TimeSpan.FromSeconds(5)));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, evt3.GetProperty("message").GetProperty("content").ValueKind);
+
+        // Second message sent by member cannot be edited or deleted once Community ACL revokes member's view!
+        var sent2 = await fixture.Send(fixture.Messaging, HttpMethod.Post, $"/api/v1/servers/{room.Server}/channels/{channel}/messages",
+            new { clientMessageId = Guid.NewGuid(), content = "3host-msg2" }, member.Token, 200);
+        var msg2Id = sent2!["id"]!.GetValue<Guid>();
+        await fixture.Send(fixture.Community, HttpMethod.Put, $"/api/v1/servers/{room.Server}/channels/{channel}/access",
+            new { expectedAccessVersion = "1", defaultView = "deny", roleOverrides = Array.Empty<object>(), memberOverrides = Array.Empty<object>() },
+            room.Owner.Token, [200, 202], room.Membership);
+        await fixture.Until(async () => (long)(await fixture.Sql("Community", "SELECT count(*) FROM community.access_changes WHERE server_id=@server AND phase=0", ("server", room.Server)))! == 0);
+
+        await fixture.Send(fixture.Messaging, HttpMethod.Patch, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msg2Id}",
+            new { content = "after-acl-revoke", expectedVersion = "1" }, member.Token, 404);
+        await fixture.Send(fixture.Messaging, HttpMethod.Delete, $"/api/v1/servers/{room.Server}/channels/{channel}/messages/{msg2Id}?expectedVersion=1",
+            null, member.Token, 404);
+    }
 }
 
 public sealed class CommunityRpcFaults : Interceptor
@@ -469,7 +843,16 @@ public sealed class CommunityNetworkFixture : IAsyncLifetime
         CommunityRpc = Address(CommunityHost.Services, "https");
         Community = new HttpClient { BaseAddress = new Uri(Address(CommunityHost.Services, "http")) };
         IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
     }
+    public async Task StopCommunity()
+    {
+        Community.Dispose(); await CommunityHost.DisposeAsync();
+        CommunityRpc = "https://127.0.0.1:1/";
+        IdentityHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+        if (messagingRunning) MessagingHost.Services.GetRequiredService<IConfiguration>()["InternalRpc:Community:Endpoint"] = CommunityRpc;
+    }
+    public Task StartCommunityAsync() { StartCommunity(); return Task.CompletedTask; }
     public async Task RestartCommunity()
     {
         Community.Dispose(); await CommunityHost.DisposeAsync(); StartCommunity();

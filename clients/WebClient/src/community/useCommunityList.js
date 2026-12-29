@@ -56,5 +56,16 @@ export function useCommunityList(actorId) {
   }, [load]);
 
   const reload = useCallback(() => load(), [load]);
+
+  useEffect(() => {
+    if (!actorId || !state.error || [401, 403].includes(state.error.status)) return undefined;
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        load(null, true);
+      }
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [actorId, state.error, load]);
+
   return { ...state, reload, loadMore: () => load(state.nextCursor) };
 }

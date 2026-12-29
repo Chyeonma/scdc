@@ -63,7 +63,15 @@ const identity = {
   use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
-const PROJECTS = [community, ...dm, gateway, identity];
+const channelChatMock = {
+  name: 'e4-02-mock',
+  testMatch: ['channelChatMock.spec.js'],
+  timeout: 30_000,
+  outputDir: path.join(root, 'artifacts/e4-02-mock'),
+  use: { baseURL: process.env.SCDC_MOCK_URL || 'http://127.0.0.1:4173', viewport: { width: 1280, height: 800 }, trace: 'retain-on-failure' },
+};
+
+const PROJECTS = [community, ...dm, gateway, identity, channelChatMock];
 
 // Đọc project được chọn từ dòng lệnh để kiểm tra môi trường và đặt file kết quả JSON.
 function selectedProjects(argv) {

@@ -53,6 +53,10 @@ public sealed class ChannelsController(IChannelService channels) : ApiController
         return FromResult(await channels.UpdateAsync(Actor, serverId, channelId,
             new(request.ExpectedVersion, hasName, hasName ? request.Name.GetString() : null, hasTopic, hasTopic ? request.Topic.GetString() : null), ct));
     }
+    [HttpDelete("{channelId:guid}")]
+    public async Task<IActionResult> Delete(Guid serverId, Guid channelId, [FromQuery] string? expectedVersion, CancellationToken ct)
+        => FromNoContentResult(await channels.DeleteAsync(Actor, serverId, channelId, expectedVersion, ct));
+
     [HttpGet("{channelId:guid}/access")]
     public async Task<ActionResult<ChannelAccess>> Access(Guid serverId, Guid channelId, CancellationToken ct)
         => FromResult(await channels.AccessAsync(Actor, serverId, channelId, ct));

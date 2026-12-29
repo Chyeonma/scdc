@@ -41,7 +41,7 @@ test('Community navigation and persisted realtime DM work in the same MVP host',
   await page.locator('.dm-search__result').filter({ hasText: peer.username }).click();
   await page.getByRole('button', { name: 'Mở hội thoại', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Nội dung tin nhắn', exact: true })).toBeVisible();
-  await expect(page.getByText('Đã kết nối cập nhật', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible();
 
   const receiverContext = await browser.newContext();
   try {
@@ -51,7 +51,7 @@ test('Community navigation and persisted realtime DM work in the same MVP host',
     const receiver = await receiverContext.newPage();
     await receiver.goto('/#home');
     await receiver.locator('.dm-list .dm-item').filter({ hasText: owner.username }).click();
-    await expect(receiver.getByText('Đã kết nối cập nhật', { exact: true })).toBeVisible();
+    await expect(receiver.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible();
     const message = `Merged DM ${randomUUID()}`;
     await page.getByRole('textbox', { name: 'Nội dung tin nhắn', exact: true }).fill(message);
     await page.getByRole('button', { name: 'Gửi', exact: true }).click();

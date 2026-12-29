@@ -1971,6 +1971,7 @@ button:disabled {
 
 .settings-content {
   flex: 1;
+  min-width: 0;
   padding: 60px 40px;
   overflow-y: auto;
   max-width: 720px;
@@ -1980,6 +1981,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   margin-bottom: 24px;
 }
 
@@ -1990,9 +1992,19 @@ button:disabled {
 
 .settings-close-btn {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   align-items: center;
   gap: 4px;
+}
+
+@media (min-width: 701px) {
+  .settings-close-btn {
+    position: absolute;
+    top: 60px;
+    right: 24px;
+  }
+  .settings-content { padding-right: 68px; }
 }
 
 .close-circle {
@@ -2011,6 +2023,32 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.settings-form {
+  display: grid;
+  gap: 16px;
+  padding: clamp(14px, 2.5vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+}
+
+.settings-form > .form-group {
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-form > .form-group :is(input, textarea):not(:focus) {
+  border-color: var(--line);
+}
+
+.settings-form > .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
 .profile-preview-box {
   display: flex;
   align-items: center;
@@ -2018,7 +2056,6 @@ button:disabled {
   padding: 16px;
   background: var(--bg-card);
   border-radius: var(--radius-md);
-  margin-bottom: 20px;
 }
 
 .profile-preview-box h3 {
@@ -2476,8 +2513,9 @@ button:disabled {
    ============================================================================ */
 .toast-container {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  top: max(16px, env(safe-area-inset-top));
+  right: 16px;
+  max-width: calc(100% - 32px);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2627,4 +2665,84 @@ button:disabled {
   .settings-content { padding: 20px 16px; min-width: 0; min-height: 0; max-width: none; }
   .settings-content__header { gap: 12px; }
   .settings-content__header h2 { font-size: 1.15rem; }
+}
+
+.account-settings {
+  align-items: center;
+  justify-content: center;
+  background: #101820b3;
+}
+
+.account-settings .settings-layout {
+  width: min(1000px, calc(100% - 40px));
+  height: min(620px, calc(100dvh - 40px));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-chat);
+}
+
+.account-settings .settings-sidebar {
+  flex: 0 0 204px;
+  min-width: 0;
+  padding: 20px 12px;
+  overflow-y: auto;
+}
+
+.account-settings .settings-content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-width: none;
+  min-height: 0;
+  padding: 20px clamp(14px, 2.2vw, 24px);
+  overflow: hidden;
+}
+
+.account-settings .settings-content__body {
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.account-settings .settings-content__header { margin-bottom: 14px; }
+.account-settings .settings-close-btn { position: static; align-self: flex-start; }
+.account-settings .settings-form { gap: 12px; padding: 14px; }
+.account-settings .settings-form > .form-group { gap: 6px; }
+.account-settings .settings-form > .form-actions { padding-top: 12px; }
+.account-settings .profile-preview-box { gap: 12px; padding: 10px 12px; }
+.account-settings .profile-preview-box h3 { overflow-wrap: anywhere; }
+
+@media (min-width: 701px) {
+  .settings-profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-profile-form > :not(.form-group),
+  .settings-profile-form > .settings-form__full { grid-column: 1 / -1; }
+}
+
+@media (max-width: 700px) {
+  .account-settings .settings-layout {
+    width: 100%;
+    height: 100%;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .account-settings .settings-sidebar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 10px 12px;
+    max-height: 35dvh;
+  }
+  .account-settings .settings-sidebar__group { display: contents; }
+  .account-settings .settings-group-label { display: none; }
+  .account-settings .settings-nav-item {
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: .8rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .account-settings .settings-content { padding: 12px; }
+  .account-settings .settings-content__body { scrollbar-gutter: auto; }
 }

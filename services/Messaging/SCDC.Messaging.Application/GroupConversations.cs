@@ -10,6 +10,66 @@ public sealed record GroupSummary(Guid Id, string Name, Guid OwnerUserId, int Me
     DateTimeOffset CreatedAt, string LastSequence, DateTimeOffset? LastActivityAt);
 public sealed record GroupPage(IReadOnlyList<GroupSummary> Items, Guid? NextCursor);
 
+public sealed class ManageGroupHandler
+{
+    private readonly IGroupData data;
+    private readonly IMessagingAuthority access;
+    private readonly PrivateConversationMembership membership;
+    private readonly TimeProvider clock;
+
+    internal ManageGroupHandler(IGroupData data, IMessagingAuthority access, PrivateConversationMembership membership, TimeProvider clock)
+        => (this.data, this.access, this.membership, this.clock) = (data, access, membership, clock);
+
+    public Task<Result<GroupSummary>> RenameAsync(AuthenticatedSession actor, Guid id, string? name, string? expectedName, CancellationToken token)
+    {
+        name = name?.Trim();
+        if (name is null || name.Length is < 1 or > 100 || name.Any(char.IsControl) || TextContent.Validate(name).Error is not null)
+            return Task.FromResult(Result.Failure<GroupSummary>(Error.Validation("Common.ValidationFailed", "Provide a valid group name of 1–100 characters.")));
+        var nextName = name;
+        return RunAsync(actor, id, async (group, _) =>
+        {
+            if (group.Name == nextName) return Result.Success(group);
+            if (group.Name != expectedName)
+                return Result.Failure<GroupSummary>(Error.Conflict("GROUP_CHANGED", "Reload the group before changing its name."));
+            await data.RenameAsync(id, nextName, token);
+            return Result.Success(group with { Name = nextName });
+        }, token);
+    }
+
+    public Task<Result<bool>> DeleteAsync(AuthenticatedSession actor, Guid id, CancellationToken token)
+        => RunAsync(actor, id, async (_, space) =>
+        {
+            space.Status = 3;
+            space.DeletedAt = clock.GetUtcNow();
+            await data.SaveAsync(token);
+            return Result.Success(true);
+        }, token);
+
+    private async Task<Result<T>> RunAsync<T>(AuthenticatedSession actor, Guid id,
+        Func<GroupSummary, ChatSpace, Task<Result<T>>> action, CancellationToken token)
+    {
+        try
+        {
+            var permit = await access.AcquireAsync(actor, IdentityPurpose.DmRead, id, token);
+            await using var work = await data.BeginAsync([permit], token);
+            var active = await membership.LockAsync(actor.UserId, id, ConversationKind.Group, true, token);
+            var group = active is null ? null : await data.ReadMemberGroupAsync(actor.UserId, id, token);
+            if (active is null || group is null)
+                return Result.Failure<T>(Error.NotFound("RESOURCE_NOT_FOUND", "The requested group is not available."));
+            if (group.OwnerUserId != actor.UserId)
+                return Result.Failure<T>(Error.Forbidden("GROUP_OWNER_REQUIRED", "Only the group owner can make this change."));
+            var result = await action(group, active.Space);
+            if (result.IsSuccess) await work.CommitAsync(token);
+            return result;
+        }
+        catch (MessagingAccessFailure error) { return Result.Failure<T>(error.Error); }
+        catch (MessagingUnavailableException)
+        {
+            return Result.Failure<T>(Error.ServiceUnavailable("AUTHORITY_UNAVAILABLE", "The service cannot confirm this request."));
+        }
+    }
+}
+
 public sealed class CreateGroupHandler
 {
     private readonly IGroupData data;

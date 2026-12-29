@@ -47,6 +47,11 @@ internal sealed class ChannelService(IChannelQueries queries, IChannelUpdateTran
         await transaction.CommitAsync(ct);
         return result;
     });
+    public Task<Result<bool>> DeleteAsync(AccountActor actor, Guid server, Guid channel, string? expectedVersion, CancellationToken ct) => ExecuteAsync(async () =>
+    {
+        Version(expectedVersion, "expectedVersion");
+        return await changes.ExecuteAsync<bool>(actor, server, CommunityPolicyCommand.Create("channel_delete", channel, expectedVersion!), ct);
+    });
     public Task<Result<ChannelAccess>> ReplaceAccessAsync(AccountActor actor, Guid server, Guid channel, ReplaceChannelAccessCommand command, CancellationToken ct) => ExecuteAsync(async () =>
     {
         Version(command.ExpectedAccessVersion, "expectedAccessVersion");

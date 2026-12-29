@@ -28,6 +28,7 @@ public interface IChannelService
     Task<Result<CreateChannelResult>> CreateAsync(AccountActor actor, Guid server, CreateChannelCommand command, CancellationToken ct);
     Task<Result<ChannelCreationStatus>> CreationStatusAsync(AccountActor actor, Guid server, Guid clientOperationId, CancellationToken ct);
     Task<Result<ChannelView>> UpdateAsync(AccountActor actor, Guid server, Guid channel, UpdateChannelCommand command, CancellationToken ct);
+    Task<Result<bool>> DeleteAsync(AccountActor actor, Guid server, Guid channel, string? expectedVersion, CancellationToken ct);
     Task<Result<ChannelAccess>> AccessAsync(AccountActor actor, Guid server, Guid channel, CancellationToken ct);
     Task<Result<ChannelAccess>> ReplaceAccessAsync(AccountActor actor, Guid server, Guid channel, ReplaceChannelAccessCommand command, CancellationToken ct);
 }

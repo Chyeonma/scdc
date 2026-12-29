@@ -13,10 +13,14 @@ internal sealed class GroupMessageLikes(IGroupMessageData data, IMessagingAuthor
         {
             var permit = await access.AcquireAsync(request.Actor, IdentityPurpose.DmRead, request.ConversationId, token);
             await using var owner = await data.BeginAsync(permit, token);
-            if (!await data.LockGroupMemberAsync(request.Actor.UserId, request.ConversationId, liked.HasValue, token)
-                || !await data.HasLiveMessageAsync(request.ConversationId, request.MessageId, token))
+            if (!await data.LockGroupMemberAsync(request.Actor.UserId, request.ConversationId, liked.HasValue, token))
                 return Result.Failure<MessageLikes>(Error.NotFound("RESOURCE_NOT_FOUND", "The requested message is not available."));
-            if (liked.HasValue) await data.SetLikeAsync(request.MessageId, request.Actor.UserId, liked.Value, token);
+            var author = await data.ReadLiveAuthorAsync(request.ConversationId, request.MessageId, token);
+            if (author is null)
+                return Result.Failure<MessageLikes>(Error.NotFound("RESOURCE_NOT_FOUND", "The requested message is not available."));
+            if (liked is true && author == request.Actor.UserId)
+                return Result.Failure<MessageLikes>(Error.Forbidden("SELF_REACTION", "You can only react to other people's messages."));
+            if (liked.HasValue) await data.SetReactionAsync(request.MessageId, request.Actor.UserId, "👍", liked.Value, token);
             var counts = await data.ReadLikesAsync([request.MessageId], request.Actor.UserId, token);
             await owner.CommitAsync(token);
             return Result.Success(counts.GetValueOrDefault(request.MessageId, new MessageLikes(0, false)));

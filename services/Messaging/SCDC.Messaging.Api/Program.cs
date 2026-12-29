@@ -8,6 +8,16 @@ using SCDC.Messaging.Api.InternalRpc;
 using SCDC.Messaging.Infrastructure.Transport;
 using SCDC.Messaging;
 using SCDC.Messaging.Api.Realtime;
+using SCDC.Messaging.Api;
+using SCDC.Messaging.Infrastructure.Security;
+
+if (args is ["--encrypt-message-storage"])
+{
+    var configuration = WebApplication.CreateBuilder().Configuration;
+    var counts = await MessageStorageBackfill.RunAsync(configuration, CancellationToken.None);
+    Console.WriteLine($"Encrypted {counts.Messages} messages and {counts.Edits} edit records.");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddScdcTelemetry("scdc-messaging");
@@ -23,6 +33,7 @@ if (builder.Configuration.GetValue("Hosting:CommunityEnabled", false))
     throw new InvalidOperationException("This host serves Messaging only. Community rollback requires a verified pre-extraction image.");
 builder.Services.AddMessagingModule(builder.Configuration);
 builder.Services.AddMessagingRealtime();
+builder.Services.AddMessagingRateLimits(builder.Configuration);
 
 var controllers = builder.Services.AddControllers();
 builder.Services.AddApiProblemDetails();
@@ -71,6 +82,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
