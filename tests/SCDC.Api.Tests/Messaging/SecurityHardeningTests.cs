@@ -4,9 +4,13 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SCDC.BuildingBlocks.Application.Results;
 using SCDC.Contracts.Identity;
+using SCDC.Messaging.Api;
 using SCDC.Messaging.Api.Realtime;
 using SCDC.Messaging.Infrastructure.Security;
 using SCDC.Modules.Identity.Application;
@@ -158,6 +162,55 @@ public sealed class SecurityHardeningTests
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         var legacyOk = Assert.IsType<OkObjectResult>((await controller.Login(new IdentityLoginRequest("sang", "pw", "api"), CancellationToken.None)).Result);
         Assert.Equal(issuedRefresh, Assert.IsType<AuthResponse>(legacyOk.Value).RefreshToken);
+    }
+
+    [Fact]
+    public async Task AddMessagingRateLimits_binds_late_configuration_and_keeps_default_120_limit()
+    {
+        var initialCfg = new ConfigurationBuilder().Build();
+
+        // Late override to 2 writes/min must take effect even though initialCfg was empty during registration
+        var lateOverrideServices = new ServiceCollection();
+        lateOverrideServices.AddMessagingRateLimits(initialCfg);
+        lateOverrideServices.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Modules:Messaging:RateLimits:MessageWritesPerMinute"] = "2"
+        }).Build());
+        using var overrideProvider = lateOverrideServices.BuildServiceProvider();
+        var overrideLimiter = overrideProvider.GetRequiredService<IOptions<RateLimiterOptions>>().Value.GlobalLimiter!;
+
+        var ctx = CreateMessagePostContext("user-override");
+        using var lease1 = await overrideLimiter.AcquireAsync(ctx);
+        using var lease2 = await overrideLimiter.AcquireAsync(ctx);
+        using var lease3 = await overrideLimiter.AcquireAsync(ctx);
+        Assert.True(lease1.IsAcquired);
+        Assert.True(lease2.IsAcquired);
+        Assert.False(lease3.IsAcquired);
+
+        // Default configuration enforces 120 writes/min
+        var defaultServices = new ServiceCollection();
+        defaultServices.AddMessagingRateLimits(initialCfg);
+        defaultServices.AddSingleton<IConfiguration>(initialCfg);
+        using var defaultProvider = defaultServices.BuildServiceProvider();
+        var defaultLimiter = defaultProvider.GetRequiredService<IOptions<RateLimiterOptions>>().Value.GlobalLimiter!;
+
+        var defaultCtx = CreateMessagePostContext("user-default");
+        for (var i = 0; i < 120; i++)
+        {
+            using var lease = await defaultLimiter.AcquireAsync(defaultCtx);
+            Assert.True(lease.IsAcquired, $"Expected permit {i + 1}/120 to be acquired");
+        }
+        using var blocked = await defaultLimiter.AcquireAsync(defaultCtx);
+        Assert.False(blocked.IsAcquired);
+    }
+
+    private static HttpContext CreateMessagePostContext(string subject)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Post;
+        context.Request.Path = "/api/v1/direct-conversations/0199ab12-3456-7000-8000-000000000001/messages";
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", subject)], "Test"));
+        return context;
     }
 
     private sealed class FakeAuthenticationService(string initialRefresh, string rotatedRefresh) : IAuthenticationService

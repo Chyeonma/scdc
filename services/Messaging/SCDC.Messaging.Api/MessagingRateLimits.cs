@@ -3,19 +3,21 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace SCDC.Messaging.Api;
 
-internal static class MessagingRateLimits
+public static class MessagingRateLimits
 {
     public static IServiceCollection AddMessagingRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
-        var section = configuration.GetSection("Modules:Messaging:RateLimits");
-        var connectLimit = Math.Max(1, section.GetValue("ConnectPerMinute", 40));
-        var writeLimit = Math.Max(1, section.GetValue("MessageWritesPerMinute", 120));
-        var readLimit = Math.Max(1, section.GetValue("MessageReadsPerMinute", 240));
-        var reactionsWriteLimit = Math.Max(1, section.GetValue("ReactionWritesPerMinute", 60));
-        var reactionsReadLimit = Math.Max(1, section.GetValue("ReactionReadsPerMinute", 120));
-
-        return services.AddRateLimiter(options =>
+        _ = configuration;
+        services.AddRateLimiter(_ => { });
+        services.AddOptions<RateLimiterOptions>().Configure<IConfiguration>((options, cfg) =>
         {
+            var section = cfg.GetSection("Modules:Messaging:RateLimits");
+            var connectLimit = Math.Max(1, section.GetValue("ConnectPerMinute", 40));
+            var writeLimit = Math.Max(1, section.GetValue("MessageWritesPerMinute", 120));
+            var readLimit = Math.Max(1, section.GetValue("MessageReadsPerMinute", 240));
+            var reactionsWriteLimit = Math.Max(1, section.GetValue("ReactionWritesPerMinute", 60));
+            var reactionsReadLimit = Math.Max(1, section.GetValue("ReactionReadsPerMinute", 120));
+
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = (context, token) =>
             {
@@ -31,6 +33,7 @@ internal static class MessagingRateLimits
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Subject, string Bucket)>(
                 context => Partition(context, connectLimit, writeLimit, readLimit, reactionsWriteLimit, reactionsReadLimit));
         });
+        return services;
     }
 
     private static RateLimitPartition<(string Subject, string Bucket)> Partition(

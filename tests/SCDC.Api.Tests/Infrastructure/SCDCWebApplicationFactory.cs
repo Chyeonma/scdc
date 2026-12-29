@@ -35,7 +35,13 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
             ["Modules:Identity:Email:KeyRingPath"] = EmailKeyRingPath,
             ["Modules:Community:Operations:ActiveKeyId"] = "test",
             ["Modules:Community:Operations:Keys:test"] = CommunityKey,
-            ["Modules:Community:KeyRingPath"] = CommunityKeyRingPath
+            ["Modules:Community:KeyRingPath"] = CommunityKeyRingPath,
+            ["Modules:Messaging:Realtime:MaxConnectionsPerUser"] = "128",
+            ["Modules:Messaging:RateLimits:ConnectPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:MessageWritesPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:MessageReadsPerMinute"] = "2000",
+            ["Modules:Messaging:RateLimits:ReactionWritesPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:ReactionReadsPerMinute"] = "2000"
         })));
         builder.ConfigureServices((context, services) =>
         {
