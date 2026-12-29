@@ -356,3 +356,23 @@
   .chat-message-body { max-width: 86%; }
   .dm-text-message .chat-avatar { width: 28px; height: 28px; flex-basis: 28px; border-radius: 9px; font-size: .7rem; }
 }
+
+.dm-warning, .dm-image-draft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+.dm-warning strong { flex-basis: 100%; }
+.dm-warning button, .dm-image-draft button {
+  border: 1px solid currentColor;
+  padding: 4px 10px;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.dm-warning button:disabled { opacity: .75; cursor: default; }
+.dm-photo { display: block; width: min(340px, 100%); max-height: 400px; object-fit: contain; margin-top: 6px; border-radius: 8px; }

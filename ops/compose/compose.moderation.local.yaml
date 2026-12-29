@@ -1,0 +1,20 @@
+# Docker Compose override for a second, isolated AI development project.
+services:
+  web-client:
+    ports: !override ["127.0.0.1:3001:80"]
+  chat-service:
+    ports: !reset []
+  community-service:
+    ports: !reset []
+    environment:
+      Modules__Community__Invitations__PublicOrigin: http://localhost:3001
+  identity-service:
+    ports: !reset []
+    environment:
+      Modules__Identity__Email__PublicOrigin: http://localhost:3001
+  postgres:
+    ports: !reset []
+  identity-postgres:
+    ports: !reset []
+  openobserve:
+    ports: !override ["127.0.0.1:5081:5080"]

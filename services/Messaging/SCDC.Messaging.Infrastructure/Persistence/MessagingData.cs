@@ -116,7 +116,7 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
         query = forward ? query.OrderBy(m => m.ConversationSequence) : query.OrderByDescending(m => m.ConversationSequence);
         // Nullable projections fail closed for incompatible legacy rows rather than silently skipping them.
         return await query.Take(limit + 1).Select(m => new HistoryRow(m.Id, m.SpaceId, (Guid?)m.AuthorUserId, (Guid?)m.ClientMessageId,
-            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt, m.ReplyToMessageId)).ToListAsync(cancellationToken);
+            m.ConversationSequence, m.Version, m.Content, m.CreatedAt, m.EditedAt, m.DeletedAt, m.ReplyToMessageId, m.Metadata.GetProperty("aiAction").GetString())).ToListAsync(cancellationToken);
     });
     private sealed class Work(MessagingDbContext db, MessagingSession.Owner owner, MessagingIdentityAccess access, IReadOnlyList<IdentityPermit> permits) : IMessagingTransaction
     {

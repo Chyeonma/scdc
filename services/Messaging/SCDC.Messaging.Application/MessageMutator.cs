@@ -7,12 +7,15 @@ using SCDC.Messaging.Domain;
 
 namespace SCDC.Messaging.Application;
 
-internal sealed class MessageMutator(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, TimeProvider clock) : IMessageMutator
+internal sealed class MessageMutator(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, TimeProvider clock, IContentDetector? detector = null) : IMessageMutator
 {
     public async Task<Result<MessageResponse>> MutateAsync(MutateMessage command, CancellationToken token)
     {
         try
         {
+            var review = new Review();
+            if (!command.Delete && TextContent.Validate(command.Content) is { Error: null, Content: { } text })
+                review = await Review.CheckAsync(detector, text, null, command.Confirmed, token);
             var permit = await access.AcquireAsync(new(command.ActorId, command.SessionId, command.SecurityStamp, command.AccessExpiresAt),
                 command.Delete ? IdentityPurpose.DmDeleteOwn : IdentityPurpose.DmEditOwn, command.ConversationId, token);
             var people = await profiles.ReadAsync(new[] { command.ActorId }, token);
@@ -46,6 +49,9 @@ internal sealed class MessageMutator(IMessageData data, IMessagingAuthority acce
                 {
                     var validated = TextContent.Validate(command.Content);
                     if (validated.Error != null) return Fail(validated.Error);
+                    if (message.Action is "IMAGE" or "HIDE")
+                        return Fail(Error.Validation("IMAGE_EDIT_DISABLED", "Send the image again to change the caption."));
+                    if (review.Error is not null) return Fail(review.Error);
                     content = validated.Content;
                 }
                 if (command.Delete || message.Content != content)
@@ -55,6 +61,7 @@ internal sealed class MessageMutator(IMessageData data, IMessagingAuthority acce
                     // PostgreSQL stores microseconds; return the same timestamp on a later no-op/replay.
                     var now = new DateTimeOffset(time.Ticks - time.Ticks % 10, time.Offset); message.Version++;
                     message.Content = content;
+                    review.Apply(message);
                     if (command.Delete) message.DeletedAt = now;
                     else message.EditedAt = now;
                     data.Add(new MessageOutbox
@@ -77,7 +84,7 @@ internal sealed class MessageMutator(IMessageData data, IMessagingAuthority acce
             }
             var response = new MessageResponse(message.Id, message.SpaceId, people[command.ActorId], message.ClientMessageId,
                 message.ConversationSequence.ToString(CultureInfo.InvariantCulture), message.Version.ToString(CultureInfo.InvariantCulture),
-                message.DeletedAt == null ? message.Content : null, message.CreatedAt, message.EditedAt, message.DeletedAt);
+                message.DeletedAt == null ? message.Content : null, message.CreatedAt, message.EditedAt, message.DeletedAt, Moderation: message.Action);
             await owner.CommitAsync(token); return Result.Success(response);
 
         }

@@ -7,7 +7,7 @@ using SCDC.Messaging.Domain;
 
 namespace SCDC.Messaging.Application;
 
-internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, IMessageFingerprints fingerprints, TimeProvider clock) : ITextMessageSender
+internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority access, IMessagingProfiles profiles, IMessageFingerprints fingerprints, TimeProvider clock, IContentDetector? detector = null) : ITextMessageSender
 {
     public async Task<Result<MessageResponse>> SendAsync(SendTextMessage command, CancellationToken cancellationToken)
     {
@@ -34,6 +34,10 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             var belongsHint = hint is not null && (hint.UserLowId == command.ActorId || hint.UserHighId == command.ActorId);
             var peerHint = belongsHint ? (hint!.UserLowId == command.ActorId ? hint.UserHighId : hint.UserLowId) : (Guid?)null;
             var replayHint = await data.HasSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
+            // Never wait for inference inside the fenced transaction. A replay reuses its stored decision.
+            Review? review = null;
+            if (!replayHint && (group || belongsHint) && TextContent.Validate(command.Content) is { Error: null, Content: { } body })
+                review = await Review.CheckAsync(detector, body, command.Image, command.Confirmed, cancellationToken);
             var purpose = group ? IdentityPurpose.DmRead : !belongsHint ? IdentityPurpose.DmRead : replayHint ? IdentityPurpose.DmReplay : IdentityPurpose.DmSendNew;
             IdentityPermit permit;
             try
@@ -73,6 +77,9 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             var validated = TextContent.Validate(command.Content);
             if (validated.Error is not null) return Fail(validated.Error);
             var content = validated.Content!;
+            // NUL is excluded by TextContent. Preserve fingerprints for all existing text-only sends.
+            var fingerprintInput = command.Image is null ? content
+                : content + "\0" + Convert.ToHexString(SHA256.HashData(command.Image));
             var operation = await data.ReadSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
             TextMessage message;
             MessageReply? reply = null;
@@ -80,7 +87,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             {
                 if (operation.FingerprintVersion != 1 || operation.KeyId is null || operation.Fingerprint is null)
                     return Fail(Error.Conflict("OPERATION_UNVERIFIABLE", "This operation has no verifiable original fingerprint."));
-                var hash = fingerprints.Compute(operation.KeyId, command.ConversationId, command.ActorId, command.ClientMessageId, content);
+                var hash = fingerprints.Compute(operation.KeyId, command.ConversationId, command.ActorId, command.ClientMessageId, fingerprintInput);
                 if (hash is null) return KeyUnavailable();
                 if (!CryptographicOperations.FixedTimeEquals(hash, operation.Fingerprint))
                     return Fail(Error.Conflict("OPERATION_CONFLICT", "This clientMessageId was used for different content."));
@@ -91,8 +98,10 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             else
             {
                 if (permit.Request.Purpose != (group ? IdentityPurpose.DmRead : IdentityPurpose.DmSendNew)) return Fail(Error.Conflict("ACCESS_CHANGED", "The original operation changed. Reconcile before sending."));
+                if (review is null) return Unavailable();
+                if (review.Error is not null) return Fail(review.Error);
                 var keyId = fingerprints.ActiveKeyId;
-                var hash = fingerprints.Compute(keyId, command.ConversationId, command.ActorId, command.ClientMessageId, content);
+                var hash = fingerprints.Compute(keyId, command.ConversationId, command.ActorId, command.ClientMessageId, fingerprintInput);
                 if (hash is null) return KeyUnavailable();
                 if (command.ReplyToMessageId is Guid parent)
                 {
@@ -112,6 +121,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
                     CreatedAt = now,
                     ConversationSequence = (space.LastMessageSequence ?? 0) + 1
                 };
+                review.Apply(message);
                 data.Add(message);
                 await data.SaveAsync(cancellationToken);
                 data.Add(new SendOperation
@@ -143,7 +153,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
                 reply = (await data.ReadRepliesAsync(message.SpaceId, [replyId], cancellationToken)).GetValueOrDefault(replyId);
             var response = new MessageResponse(message.Id, message.SpaceId, people[command.ActorId], message.ClientMessageId,
                 message.ConversationSequence.ToString(CultureInfo.InvariantCulture), message.Version.ToString(CultureInfo.InvariantCulture),
-                message.Content, message.CreatedAt, message.EditedAt, message.DeletedAt, Reply: message.DeletedAt is null ? reply : null);
+                message.Content, message.CreatedAt, message.EditedAt, message.DeletedAt, Reply: message.DeletedAt is null ? reply : null, Moderation: message.Action);
             await owner.CommitAsync(cancellationToken);
             return Result.Success(response);
 

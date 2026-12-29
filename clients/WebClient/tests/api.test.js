@@ -544,3 +544,21 @@ test('revocation status is restricted to operation UUIDs and does not refresh/re
   await assert.rejects(tab.getRevocationStatus('11111111-1111-4111-8111-111111111111'), error => error.status === 401);
   assert.equal(calls, 1); assert.equal(tab.sessionStore.getSnapshot().refreshToken, 'refresh-2');
 });
+
+test('moderation sends the chosen image, confirmation and feedback with the correct conversation and actor', async () => {
+  const calls = [];
+  const tab = await browser(rotatedSession).openTab(async (url, options) => {
+    calls.push([url, options.method, options.body && JSON.parse(options.body)]);
+    return response(200, {});
+  });
+  const user = { expectedActorId: 'user-1' };
+  await tab.sendDirectMessage('space', 'op', '[Ảnh]', { ...user, image: 'AQID', confirmed: true });
+  await tab.messageMedia('space', 'm', user);
+  await tab.messageMedia('group', 'm', { ...user, version: '2', group: true });
+  await assert.rejects(tab.messageMedia('space', 'm', { expectedActorId: 'other' }));
+  assert.deepEqual(calls, [
+    ['/api/v1/direct-conversations/space/messages', 'POST', { clientMessageId: 'op', content: '[Ảnh]', image: 'AQID', confirmed: true }],
+    ['/api/v1/direct-conversations/space/messages/m/image', 'GET', undefined],
+    ['/api/v1/group-conversations/group/messages/m/feedback?version=2', 'POST', undefined],
+  ]);
+});

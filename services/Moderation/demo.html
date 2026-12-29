@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCDC · Kiểm tra nội dung</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;color:#192d35;background:#f2f6f6;margin:0}main{width:min(940px,92%);margin:6vh auto}
+header{display:flex;align-items:center;gap:14px;color:#32555a}header b{letter-spacing:.08em;color:white;background:#15564d;border-radius:10px;padding:.4rem .75rem}
+h1{font-size:clamp(1.6rem,4vw,2.4rem);margin:.7em 0 .25em;letter-spacing:-.04em}p{margin:0 0 1.4em;color:#476169}
+section{display:grid;grid-template-columns:1fr 1fr;gap:18px}form,article{background:white;border:1px solid #d0dedd;padding:22px;border-radius:15px;min-width:0}
+label,h2{display:block;font-weight:650;font-size:1rem;margin:0 0 .6em}textarea,input{width:100%;font:inherit;margin:0 0 1rem}textarea{border:1px solid #b7cac8;border-radius:8px;resize:vertical;padding:.6rem}
+button{font:inherit;font-weight:650;background:#15564d;color:white;border:0;border-radius:8px;width:100%;padding:.7em;cursor:pointer}button:disabled{opacity:.6}
+output{display:block;border-top:1px solid #e2eae9;padding:16px 0;white-space:pre-wrap;overflow-wrap:anywhere}strong{display:block;color:#15564d}small{color:#547074}
+#status{color:#93451e;margin:.5em 0} @media(max-width:680px){section{grid-template-columns:1fr}}
+</style>
+<main>
+<header><b>SCDC</b> Thử nghiệm trên máy</header>
+<h1>Kiểm tra nội dung tin nhắn</h1>
+<p>Nhập văn bản, chọn ảnh hoặc thử cả hai. Kết quả chỉ hiển thị ở đây, không gửi vào cuộc trò chuyện.</p>
+<section>
+<form>
+<label for="text">Tin nhắn</label>
+<textarea rows="4" maxlength="2000" id="text" placeholder="Nhập tin nhắn tiếng Việt…"></textarea>
+<label for="file">Ảnh đính kèm</label>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp">
+<p><small>JPG, PNG hoặc WebP tĩnh · tối đa 2 MB</small></p>
+<button>Kiểm tra nội dung</button>
+<div id="status" role="status"></div>
+</form>
+<article aria-live="polite">
+<h2>Kết quả nhận diện</h2>
+<strong>01 · Văn bản</strong><small>TF-IDF + Linear SVM</small><output>Chưa kiểm tra</output>
+<strong>02 · Hình ảnh</strong><small>SwiftFormer-S</small><output>Chưa kiểm tra</output>
+<strong>03 · Chữ trong ảnh</strong><small>PP-OCRv5 tiếng Việt + Linear SVM</small><output>Chưa kiểm tra</output>
+</article></section>
+</main>
+<script>
+const form=document.querySelector('form'), results=document.querySelectorAll('output'), statusLine=document.querySelector('#status');
+const meaning={CLEAN:'Bình thường',OFFENSIVE:'Xúc phạm',HATE:'Thù ghét',UNCERTAIN:'Chưa đủ thông tin',SFW:'Ảnh thông thường',NSFW:'Ảnh có thể chứa nội dung tình dục',NSFL:'Ảnh có thể chứa cảnh thương tích',NO_TEXT:'Không nhận diện được chữ'};
+const describe=label=>label ? meaning[label]+' ('+label+')' : 'Không có đầu vào';
+form.onsubmit=async e=>{
+ e.preventDefault();
+ const text=form.querySelector('textarea').value, file=form.querySelector('input').files[0];
+ results.forEach(o=>o.value='—');
+ if(!text.trim()&&!file){statusLine.textContent='Hãy nhập tin nhắn hoặc chọn ảnh.';return}
+ if(file?.size>2097152){statusLine.textContent='Ảnh vượt quá 2 MB.';return}
+ const start=performance.now();
+ Array.from(form.elements).forEach(x=>x.disabled=true);statusLine.textContent='Đang kiểm tra…';
+ try{
+  const image=file?await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=fail;r.readAsDataURL(file)}):null;
+  const res=await fetch('/v1/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,image})});
+  if(!res.ok) throw Error(res.status===422?'Hãy kiểm tra định dạng hoặc kích thước ảnh.':'Chưa xử lý được, hãy thử lại.');
+  const d=await res.json();
+  results[0].value=describe(d.text);
+  results[1].value=describe(d.image?.label)+(d.image?' · '+(100*d.image.scores[d.image.label]).toFixed(1)+'%':'');
+  results[2].value=describe(d.ocr?.label)+(d.ocr?.uncertain?' · Có vùng khó đọc':'')+(d.ocr?.text?'\n'+d.ocr.text:'');
+  statusLine.textContent='Đã kiểm tra trong '+((performance.now()-start)/1000).toFixed(2)+' giây.';
+ }catch(err){statusLine.textContent=err.message||'Không đọc được dữ liệu.'}
+ finally{Array.from(form.elements).forEach(x=>x.disabled=false)}
+};
+</script>
+</html>

@@ -71,6 +71,7 @@ internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> op
         message.Property(m => m.MessageType).HasColumnName("message_type");
         message.Property(m => m.ConversationSequence).HasColumnName("conversation_sequence");
         message.Property(m => m.Version).HasColumnName("version");
+        message.Property(m => m.Metadata).HasColumnName("metadata").HasColumnType("jsonb");
         message.Property(m => m.Content).HasColumnName("content");
         message.Property(m => m.ReplyToMessageId).HasColumnName("reply_to_message_id");
         message.Property(m => m.CreatedAt).HasColumnName("created_at");
