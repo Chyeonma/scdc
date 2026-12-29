@@ -20,6 +20,8 @@ import { CommunityList, CommunityDetail } from './community/CommunityViews.jsx';
 import { CommunityDiscovery } from './community/CommunityDiscovery.jsx';
 import { CommunityRoles } from './community/CommunityRoles.jsx';
 import { CommunityChannels } from './community/CommunityChannels.jsx';
+import { IS_CHANNEL_CHAT_MOCK } from './community/channelChatConfig.js';
+import { ChannelChatMockWorkspace } from './community/ChannelChatMockWorkspace.jsx';
 import { readPending } from './community/pendingCreate.js';
 import './chat.css';
 import './community/community.css';
@@ -27,6 +29,9 @@ import './community/community.css';
 const initialEmailLink = readEmailLink(window);
 
 export default function App() {
+  if (IS_CHANNEL_CHAT_MOCK) {
+    return <ChannelChatMockWorkspace />;
+  }
   const session = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
   const [emailLink, setEmailLink] = useState(initialEmailLink);
   const [authEntry, setAuthEntry] = useState(null);

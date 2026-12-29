@@ -1,5 +1,6 @@
 # SCDC — Hồ sơ triển khai DM
 
+- [E4-02 — Giao diện tin phòng với dữ liệu giả trên WebClient — 2026-12-26](e4-02-2026-12-26.md).
 - [COM-W12 — Sửa và xóa tin phòng theo quyền tác giả, CAS version, tombstone và outbox — 2026-12-08](com-w12-2026-12-08.md).
 - [COM-W05 — Thu hồi quyền xem phòng, tranh chấp hàng rào và dừng an toàn khi lỗi liên service — 2026-12-02](com-w05-2026-12-02.md).
 - [COM-W04 — Nhận tin phòng thời gian thực, Outbox và đối chiếu mất kết nối — 2026-12-02](com-w04-2026-12-02.md).

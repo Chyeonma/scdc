@@ -17,6 +17,7 @@ import {
   createChannelChatSource,
   createChannelOperation,
   describeChannelChatError,
+  describeChannelRevocation,
   emptyChannelSpaceState,
   isChannelAccessLost,
   mergeChannelLatestPage,
@@ -101,13 +102,15 @@ export function ChannelChat({
     if (active.current) setVersion((v) => v + 1);
   };
 
-  function purgeChannel(id, message) {
+  function purgeChannel(id, message, meta = null) {
     spacesRef.current = {
       ...spacesRef.current,
       [id]: {
         ...emptyChannelSpaceState(),
         unavailable: true,
-        unavailableMessage: message || 'Phòng không còn khả dụng hoặc bạn không còn quyền xem phòng này.',
+        unavailableKind: meta?.kind || 'unavailable',
+        unavailableTitle: meta?.title || 'Phòng không khả dụng',
+        unavailableMessage: message || meta?.message || 'Phòng không còn khả dụng hoặc bạn không còn quyền xem phòng này.',
       },
     };
     if (active.current) setVersion((v) => v + 1);
@@ -139,8 +142,26 @@ export function ChannelChat({
     active.current = true;
     if (source.mode === 'mock' || channel.kind !== 'text') {
       realtime.current = null;
+      const unsubscribe = source.mode === 'mock' && channel.kind === 'text' && typeof source.subscribeEvents === 'function'
+        ? source.subscribeEvents((event) => {
+          if (!active.current) return;
+          if (event.type === 'message' && event.message) {
+            clearTyping(event.message.author?.id);
+            handleRealtimeMessage(event.channelId || channelId, event);
+          } else if (event.type === 'revoked') {
+            const target = event.channelId || channelId;
+            if (target === currentChannelRef.current) {
+              historyGeneration.current++;
+              historyRequest.current?.abort();
+            }
+            const info = describeChannelRevocation(event.reason);
+            purgeChannel(target, info.message, info);
+          }
+        })
+        : null;
       return () => {
         active.current = false;
+        unsubscribe?.();
         historyRequest.current?.abort();
         requests.current.forEach((req) => req.abort());
         requests.current.clear();
@@ -176,10 +197,8 @@ export function ChannelChat({
           return;
         }
         const target = event.channelId || channelId;
-        const message = event.reason === 'account_unavailable'
-          ? 'Tài khoản không còn đủ điều kiện truy cập hoặc email chính chưa xác minh.'
-          : 'Quyền xem phòng đã bị thu hồi hoặc phòng không còn khả dụng.';
-        purgeChannel(target, message);
+        const info = describeChannelRevocation(event.reason);
+        purgeChannel(target, info.message, info);
       },
       onSessionRevoked: (event) => {
         historyGeneration.current++;
@@ -381,7 +400,11 @@ export function ChannelChat({
       } catch (error) {
         if (!active.current || request.signal.aborted || generation !== historyGeneration.current) return false;
         if (isChannelAccessLost(error)) {
-          purgeChannel(targetChannel, describeChannelChatError(error).message);
+          const described = describeChannelChatError(error);
+          purgeChannel(targetChannel, described.message, {
+            kind: described.unavailableKind,
+            title: described.unavailableTitle,
+          });
           return false;
         }
         if (beforeScroll) scrollChange.current = { id: targetChannel, older: true, ...beforeScroll };
@@ -472,7 +495,11 @@ export function ChannelChat({
     } catch (error) {
       if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
       if (isChannelAccessLost(error)) {
-        purgeChannel(targetChannel, describeChannelChatError(error).message);
+        const described = describeChannelChatError(error);
+        purgeChannel(targetChannel, described.message, {
+          kind: described.unavailableKind,
+          title: described.unavailableTitle,
+        });
         return;
       }
       const described = describeChannelChatError(error);
@@ -550,7 +577,11 @@ export function ChannelChat({
     } catch (error) {
       if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
       if (isChannelAccessLost(error)) {
-        purgeChannel(targetChannel, describeChannelChatError(error).message);
+        const described = describeChannelChatError(error);
+        purgeChannel(targetChannel, described.message, {
+          kind: described.unavailableKind,
+          title: described.unavailableTitle,
+        });
         return;
       }
       const code = error?.problem?.errorCode || error?.errorCode;
@@ -582,7 +613,8 @@ export function ChannelChat({
 
   if (state.unavailable) {
     return <section className="community-channel-chat" aria-label="Tin nhắn phòng">
-      <div className="community-notice" role="status">
+      <div className="community-notice channel-chat-unavailable" role="status" data-unavailable-kind={state.unavailableKind || 'unavailable'}>
+        <h3>{state.unavailableTitle || 'Phòng không khả dụng'}</h3>
         <p>{state.unavailableMessage}</p>
         {onChannelUnavailable && (
           <button type="button" className="btn btn--secondary" onClick={onChannelUnavailable}>

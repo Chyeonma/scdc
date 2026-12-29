@@ -1,5 +1,6 @@
 import { mergeDmMessages, mergeDmLatestPage } from '../dmHistory.js';
 import { validateDmText } from '../dmTextPolicy.js';
+import { CHANNEL_CHAT_MODE } from './channelChatConfig.js';
 
 let defaultApiPromise = null;
 const loadDefaultApi = () => (defaultApiPromise ??= import('./api.js'));
@@ -7,9 +8,7 @@ const loadDefaultApi = () => (defaultApiPromise ??= import('./api.js'));
 export const CHANNEL_SEND_TIMEOUT_MS = 15_000;
 
 // Single configuration point to switch between real backend API and offline mock adapter (E4-02 / COM-W03).
-export const DEFAULT_CHANNEL_CHAT_MODE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CHANNEL_CHAT_MODE === 'mock')
-  ? 'mock'
-  : 'api';
+export const DEFAULT_CHANNEL_CHAT_MODE = CHANNEL_CHAT_MODE;
 
 export function emptyChannelSpaceState() {
   return {
@@ -31,6 +30,9 @@ export function emptyChannelSpaceState() {
     mutationBusy: null,
     mutationError: null,
     unavailable: false,
+    unavailableKind: null,
+    unavailableTitle: null,
+    unavailableMessage: null,
   };
 }
 
@@ -159,9 +161,48 @@ export async function recoverChannelHistory({ read, cache, merge, progress, isCu
   }
 }
 
+export function describeChannelRevocation(reason) {
+  if (reason === 'channel_deleted') {
+    return {
+      kind: 'deleted',
+      title: 'Phòng đã bị xóa',
+      message: 'Phòng này đã bị xóa và không còn khả dụng.',
+    };
+  }
+  if (reason === 'permission_changed') {
+    return {
+      kind: 'revoked',
+      title: 'Không còn quyền xem phòng',
+      message: 'Quyền xem phòng đã bị thu hồi. Bạn không còn quyền xem phòng này.',
+    };
+  }
+  if (reason === 'membership_left') {
+    return {
+      kind: 'revoked',
+      title: 'Không còn quyền xem phòng',
+      message: 'Bạn không còn là thành viên của cộng đồng này và không còn quyền xem phòng.',
+    };
+  }
+  if (reason === 'account_unavailable') {
+    return {
+      kind: 'account',
+      title: 'Tài khoản chưa đủ điều kiện',
+      message: 'Tài khoản không còn đủ điều kiện truy cập hoặc email chính chưa xác minh.',
+    };
+  }
+  return {
+    kind: 'unavailable',
+    title: 'Phòng không khả dụng',
+    message: 'Phòng không còn khả dụng hoặc bạn đã mất quyền xem phòng này.',
+  };
+}
+
 export function isChannelAccessLost(error) {
   const code = error?.problem?.errorCode || error?.errorCode;
-  return error?.status === 404 || code === 'RESOURCE_NOT_FOUND';
+  return error?.status === 404
+    || code === 'RESOURCE_NOT_FOUND'
+    || code === 'CHANNEL_DELETED'
+    || code === 'CHANNEL_ACCESS_REVOKED';
 }
 
 export function describeChannelChatError(error) {
@@ -194,10 +235,30 @@ export function describeChannelChatError(error) {
       message: 'Tài khoản cần xác minh email chính trước khi đọc hoặc gửi tin nhắn phòng.',
     };
   }
+  if (code === 'CHANNEL_DELETED') {
+    return {
+      code: 'CHANNEL_DELETED',
+      nonRetryable: true,
+      unavailableKind: 'deleted',
+      unavailableTitle: 'Phòng đã bị xóa',
+      message: 'Phòng này đã bị xóa và không còn khả dụng.',
+    };
+  }
+  if (code === 'CHANNEL_ACCESS_REVOKED') {
+    return {
+      code: 'CHANNEL_ACCESS_REVOKED',
+      nonRetryable: true,
+      unavailableKind: 'revoked',
+      unavailableTitle: 'Không còn quyền xem phòng',
+      message: 'Quyền xem phòng đã bị thu hồi. Bạn không còn quyền xem phòng này.',
+    };
+  }
   if (isChannelAccessLost(error)) {
     return {
       code: 'RESOURCE_NOT_FOUND',
       nonRetryable: true,
+      unavailableKind: 'unavailable',
+      unavailableTitle: 'Phòng không khả dụng',
       message: 'Phòng không còn khả dụng hoặc bạn đã mất quyền xem phòng này.',
     };
   }
@@ -296,7 +357,7 @@ export function createChannelChatSource({
         clientMessageId: m.clientMessageId || crypto.randomUUID(),
         sequence: String(idx + 1),
         version: m.version || '1',
-        content: m.content ?? 'Tin nhắn mẫu',
+        content: m.deletedAt ? null : (m.content ?? 'Tin nhắn mẫu'),
         createdAt: m.createdAt || new Date().toISOString(),
         editedAt: m.editedAt || null,
         deletedAt: m.deletedAt || null,

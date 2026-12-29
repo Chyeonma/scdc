@@ -1591,3 +1591,190 @@
   .community-shell .channel-chat-composer textarea { font-size: 1rem; }
   .channel-tab--settings { margin-left: 0; }
 }
+
+/* E4-02 Standalone Mock Workspace */
+.e402-mock-shell .channel-app-grid.community-channel-layout {
+  grid-template-columns: minmax(250px, 290px) minmax(0, 1fr);
+}
+.e402-sidebar-header {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-bottom: 1px solid var(--chat-line);
+}
+.e402-sidebar-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.e402-sidebar-title strong {
+  font-size: .95rem;
+  color: var(--chat-text);
+}
+.e402-mock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid #4f887b;
+  background: #203b37;
+  color: var(--chat-accent);
+  font-size: .7rem;
+  font-weight: 700;
+}
+.e402-sidebar-hint {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: .74rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.e402-sidebar-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--chat-bg);
+  color: var(--chat-accent);
+  font-size: .7rem;
+}
+.e402-room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.e402-room-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--chat-muted);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.e402-room-btn:hover {
+  background: var(--chat-surface);
+  color: var(--chat-text);
+}
+.e402-room-btn.is-active {
+  border-color: #4f887b;
+  background: #203b37;
+  color: var(--chat-text);
+}
+.e402-room-prefix {
+  width: 18px;
+  text-align: center;
+  color: var(--chat-accent);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.e402-room-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .86rem;
+  font-weight: 600;
+}
+.e402-room-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-bg);
+  color: var(--chat-muted);
+  font-size: .68rem;
+  font-weight: 650;
+}
+.e402-room-badge.is-warning {
+  border-color: rgba(255, 192, 197, 0.35);
+  color: #ffc0c5;
+}
+.e402-scenario-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px var(--chat-gutter);
+  border-bottom: 1px solid var(--chat-line);
+  background: #142029;
+  min-width: 0;
+}
+.e402-scenario-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: .8rem;
+  color: var(--chat-muted);
+  font-weight: 650;
+  min-width: 0;
+  max-width: 100%;
+}
+.e402-scenario-select {
+  min-height: 34px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: .8rem;
+}
+.e402-scenario-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.e402-scenario-actions .btn {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: .76rem;
+}
+.channel-chat-unavailable {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: var(--chat-gutter);
+  max-width: 560px;
+}
+.channel-chat-unavailable h3 {
+  margin: 0;
+  color: var(--chat-text);
+  font-size: 1rem;
+}
+.channel-chat-unavailable p {
+  margin: 0;
+  color: var(--chat-muted);
+}
+
+@media (max-width: 900px) {
+  .e402-mock-shell .channel-app-grid.community-channel-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  .e402-scenario-bar {
+    align-items: stretch;
+  }
+  .e402-scenario-label {
+    width: 100%;
+  }
+  .e402-scenario-select {
+    flex: 1 1 180px;
+  }
+  .e402-scenario-actions .btn {
+    flex: 1 1 auto;
+  }
+}

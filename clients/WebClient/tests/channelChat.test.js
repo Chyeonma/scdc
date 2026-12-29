@@ -7,10 +7,21 @@ import {
   mergeChannelLatestPage,
   recoverChannelHistory,
   describeChannelChatError,
+  describeChannelRevocation,
   isChannelAccessLost,
   emptyChannelSpaceState,
   createChannelChatSource,
 } from '../src/community/channelChatState.js';
+import {
+  CHANNEL_CHAT_DEFAULT_MODE,
+  resolveChannelChatMode,
+} from '../src/community/channelChatConfig.js';
+import {
+  MOCK_ACTOR,
+  MOCK_CHANNELS,
+  MOCK_SERVER,
+  createMockChannelChatController,
+} from '../src/community/channelChatMock.js';
 
 const sampleDto = (op, extra = {}) => ({
   id: '01950000-0000-7000-8000-000000000001',
@@ -421,5 +432,145 @@ test('channelChatSource mock & api editMessage and deleteMessage enforce authors
   assert.equal(replayed.id, sent.id);
   assert.equal(replayed.content, null);
   assert.equal(replayed.version, '3');
+});
+
+test('E4-02 resolveChannelChatMode and revocation/deleted error mapping stay aligned with contract', () => {
+  assert.equal(CHANNEL_CHAT_DEFAULT_MODE, 'api');
+  assert.equal(resolveChannelChatMode({}), 'api');
+  assert.equal(resolveChannelChatMode({ VITE_CHANNEL_CHAT_MODE: 'mock' }), 'mock');
+  assert.equal(resolveChannelChatMode({ VITE_CHANNEL_CHAT_MODE: 'api' }), 'api');
+  assert.equal(resolveChannelChatMode({ VITE_CHANNEL_CHAT_MODE: 'invalid' }), 'api');
+
+  const deletedRevocation = describeChannelRevocation('channel_deleted');
+  assert.equal(deletedRevocation.kind, 'deleted');
+  assert.equal(deletedRevocation.title, 'Phòng đã bị xóa');
+
+  const permRevocation = describeChannelRevocation('permission_changed');
+  assert.equal(permRevocation.kind, 'revoked');
+  assert.equal(permRevocation.title, 'Không còn quyền xem phòng');
+
+  const leftRevocation = describeChannelRevocation('membership_left');
+  assert.equal(leftRevocation.kind, 'revoked');
+
+  const accountRevocation = describeChannelRevocation('account_unavailable');
+  assert.equal(accountRevocation.kind, 'account');
+
+  assert.equal(isChannelAccessLost({ problem: { errorCode: 'CHANNEL_DELETED' } }), true);
+  assert.equal(isChannelAccessLost({ problem: { errorCode: 'CHANNEL_ACCESS_REVOKED' } }), true);
+
+  const deletedError = describeChannelChatError({ status: 404, problem: { errorCode: 'CHANNEL_DELETED' } });
+  assert.equal(deletedError.code, 'CHANNEL_DELETED');
+  assert.equal(deletedError.nonRetryable, true);
+  assert.equal(deletedError.unavailableKind, 'deleted');
+
+  const revokedError = describeChannelChatError({ status: 404, problem: { errorCode: 'CHANNEL_ACCESS_REVOKED' } });
+  assert.equal(revokedError.code, 'CHANNEL_ACCESS_REVOKED');
+  assert.equal(revokedError.nonRetryable, true);
+  assert.equal(revokedError.unavailableKind, 'revoked');
+});
+
+test('E4-02 mock controller supports 65-message pagination, fault scenarios, live events, room loss, and reset', async () => {
+  const controller = createMockChannelChatController({ delayMs: { normal: 0, slow: 0, error: 0 } });
+  const events = [];
+  const unsubscribe = controller.source.subscribeEvents((event) => events.push(event));
+  const generalId = MOCK_CHANNELS[0].id;
+  const revokedId = MOCK_CHANNELS[2].id;
+  const deletedId = MOCK_CHANNELS[3].id;
+
+  // Pagination: 50 newest + 15 older = 65 total
+  const page1 = await controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { limit: 50 });
+  assert.equal(page1.items.length, 50);
+  assert.equal(page1.hasMore, true);
+  const page2 = await controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { before: page1.nextCursor, limit: 50 });
+  assert.equal(page2.items.length, 15);
+  assert.equal(page2.hasMore, false);
+  assert.equal(page1.items.some((m) => m.editedAt && !m.deletedAt), true);
+  assert.equal(page1.items.some((m) => m.deletedAt && m.content === null), true);
+  assert.equal(page2.items.some((m) => m.author?.availability === 'unavailable'), true);
+
+  // fail_once_503 fails once per clientMessageId then succeeds on explicit retry without duplicating
+  controller.setSendScenario('fail_once_503');
+  const retryOp = createChannelOperation(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, 'Tin thử retry E4-02', 1);
+  await assert.rejects(
+    controller.source.sendMessage(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, retryOp.clientMessageId, retryOp.content),
+    (e) => e.status === 503 && e.problem?.errorCode === 'AUTHORITY_UNAVAILABLE',
+  );
+  const retried = await controller.source.sendMessage(
+    MOCK_ACTOR.id,
+    MOCK_SERVER.id,
+    generalId,
+    retryOp.clientMessageId,
+    retryOp.content,
+    { author: MOCK_ACTOR },
+  );
+  assert.equal(retried.clientMessageId, retryOp.clientMessageId);
+
+  // timeout, conflict_409, unverified_403
+  controller.setSendScenario('timeout');
+  await assert.rejects(
+    controller.source.sendMessage(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, crypto.randomUUID(), 'timeout'),
+    (e) => e.errorCode === 'SEND_TIMEOUT',
+  );
+  controller.setSendScenario('conflict_409');
+  await assert.rejects(
+    controller.source.sendMessage(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, crypto.randomUUID(), 'conflict'),
+    (e) => e.status === 409 && e.problem?.errorCode === 'OPERATION_CONFLICT',
+  );
+  controller.setSendScenario('unverified_403');
+  await assert.rejects(
+    controller.source.sendMessage(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, crypto.randomUUID(), 'unverified'),
+    (e) => e.status === 403 && e.problem?.errorCode === 'ACCOUNT_ACCESS_DENIED',
+  );
+
+  // failNextHistoryLoad fails once then recovers
+  controller.setSendScenario('normal');
+  controller.failNextHistoryLoad();
+  await assert.rejects(
+    controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { limit: 50 }),
+    (e) => e.status === 503,
+  );
+  const recovered = await controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { limit: 50 });
+  assert.equal(recovered.items.length, 50);
+
+  // Preconfigured revoked and deleted rooms reject with distinct error codes
+  await assert.rejects(
+    controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, revokedId, { limit: 50 }),
+    (e) => e.status === 404 && e.problem?.errorCode === 'CHANNEL_ACCESS_REVOKED',
+  );
+  await assert.rejects(
+    controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, deletedId, { limit: 50 }),
+    (e) => e.status === 404 && e.problem?.errorCode === 'CHANNEL_DELETED',
+  );
+
+  // simulateIncomingMessage + revokeChannel + deleteChannel emit events
+  const incoming = await controller.simulateIncomingMessage(generalId, 'Tin đến từ Vg');
+  assert.equal(incoming.content, 'Tin đến từ Vg');
+  assert.equal(events.some((ev) => ev.type === 'message' && ev.message?.id === incoming.id), true);
+
+  controller.revokeChannel(generalId);
+  assert.equal(events.some((ev) => ev.type === 'revoked' && ev.reason === 'permission_changed'), true);
+  await assert.rejects(
+    controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { limit: 50 }),
+    (e) => e.problem?.errorCode === 'CHANNEL_ACCESS_REVOKED',
+  );
+
+  controller.deleteChannel(MOCK_CHANNELS[1].id);
+  assert.equal(events.some((ev) => ev.type === 'revoked' && ev.reason === 'channel_deleted'), true);
+  await assert.rejects(
+    controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, MOCK_CHANNELS[1].id, { limit: 50 }),
+    (e) => e.problem?.errorCode === 'CHANNEL_DELETED',
+  );
+
+  // reset restores default active statuses and seed count
+  controller.reset();
+  assert.equal(controller.getSendScenario(), 'normal');
+  assert.equal(controller.getChannelStatus(generalId), 'active');
+  assert.equal(controller.getChannelStatus(revokedId), 'revoked');
+  assert.equal(controller.getChannelStatus(deletedId), 'deleted');
+  const afterReset = await controller.source.getMessages(MOCK_ACTOR.id, MOCK_SERVER.id, generalId, { limit: 50 });
+  assert.equal(afterReset.items.length, 50);
+  assert.equal(afterReset.throughSequence, '65');
+
+  unsubscribe();
 });
 
