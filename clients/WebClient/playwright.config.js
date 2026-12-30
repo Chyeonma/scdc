@@ -55,6 +55,15 @@ const gateway = {
   use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
+const media = {
+  name: 'media', testMatch: ['media.spec.js'], timeout: 120_000,
+  outputDir: path.join(root, 'artifacts/media-cloud/browser'),
+  use: { baseURL: process.env.SCDC_MEDIA_URL || 'http://localhost:15320',
+    viewport: { width: 1280, height: 800 }, trace: 'off',
+    launchOptions: { executablePath: process.env.SCDC_BROWSER_EXECUTABLE || undefined,
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] },
+    permissions: ['camera', 'microphone'] },
+};
 const identity = {
   name: 'identity',
   testMatch: ['identity*.spec.js'],
@@ -63,7 +72,12 @@ const identity = {
   use: { baseURL: process.env.SCDC_GATEWAY_URL, viewport: { width: 1280, height: 800 }, trace: 'off' },
 };
 
-const PROJECTS = [community, ...dm, gateway, identity];
+const theme = {
+  ...media, name: 'theme', testMatch: ['theme.spec.js'], timeout: 90_000,
+  outputDir: path.join(root, 'artifacts/theme/browser'),
+  use: { ...media.use, viewport: { width: 1440, height: 1000 } },
+};
+const PROJECTS = [community, ...dm, gateway, identity, media, theme];
 
 // Đọc project được chọn từ dòng lệnh để kiểm tra môi trường và đặt file kết quả JSON.
 function selectedProjects(argv) {
@@ -90,6 +104,13 @@ if (selected[0] === 'community') {
   if (!baseURL || !database?.endsWith('_test') || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) {
     throw new Error('Set SCDC_E2E_URL to an isolated localhost WebClient and SCDC_E2E_DATABASE to its database ending _test.');
   }
+}
+
+if (['media', 'theme'].includes(selected[0]) && !isListing) {
+  const url = process.env.SCDC_MEDIA_URL;
+  if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)
+      || !/^scdc-media-cloud-[a-z0-9-]+$/.test(process.env.SCDC_MEDIA_TEST_PROJECT || ''))
+    throw new Error('Use scripts/test_media_cloud.py on its isolated stack to test real LiveKit Cloud calls.');
 }
 
 if (['gateway', 'identity'].includes(selected[0]) && !isListing) {

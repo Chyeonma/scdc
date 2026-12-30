@@ -62,3 +62,7 @@ make setup
 Mặc định dùng Podman; Docker dùng `make setup ENGINE=docker`. Lệnh tự tạo `.env` khi chưa có, build, khởi chạy và kiểm tra stack; Luồng setup tạo khóa, chuẩn bị DB và kiểm tra cutover trước khi bật ứng dụng. Các lần sau dùng `make up`; `make down` giữ dữ liệu. Chi tiết tại [hướng dẫn dựng môi trường tối thiểu](docs/guides/development.md#setup).
 
 Giá trị cấu hình container nằm trong file `compose*.env` của từng service; xem [cấu hình theo owner](ops/README.md#service-configuration). Các lệnh Compose chạy từ gốc repo. `make setup` ghép `compose.yaml` với `compose.dev.yaml`, gọi công cụ chuẩn bị riêng; `make up` chỉ mở ứng dụng sau preflight. Xem [cách tổ chức Compose](ops/README.md). Script kiểm thử tự chọn file trong `tests/compose/`. Cách bật email và chạy các cấu hình bổ sung trong `ops/compose/` nằm trong [hướng dẫn phát triển](docs/guides/development.md#setup) và README của từng service.
+
+### Chạy AI và gọi nhóm cùng lúc
+
+Chuẩn bị [mô hình kiểm duyệt](services/Moderation/README.md) và [cấu hình LiveKit Cloud](services/Media/README.md). Tại thư mục gốc, chạy `MEDIA_CLOUD=1 ./scripts/ai-local.sh setup` rồi mở http://localhost:3001. Xem [cách chạy lại và chuyển chế độ](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).

@@ -1,0 +1,26 @@
+# Run services/Moderation/prepare.sh on the host first.
+services:
+  moderation:
+    build: ./services/Moderation
+    volumes:
+      - ./.local/ai/models:/assets/models:ro
+    networks: [moderation-internal]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8091/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+  chat-service:
+    environment:
+      Moderation__Url: http://moderation:8091/
+    networks: [default, moderation-internal]
+    depends_on:
+      moderation:
+        condition: service_healthy
+networks:
+  moderation-internal:
+    internal: true

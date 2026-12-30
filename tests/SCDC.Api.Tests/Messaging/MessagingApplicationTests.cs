@@ -97,6 +97,86 @@ public sealed class MessagingApplicationTests
         Assert.Equal(3, blocked.Purposes.Count); Assert.Empty(blocked.Messages);
     }
 
+    [Fact]
+    public async Task Warning_needs_confirmation_and_does_not_publish_the_first_attempt()
+    {
+        var h = new Harness();
+        var sender = new TextMessageSender(h, h, h, h, TimeProvider.System,
+            new Detector(new("OFFENSIVE", null, null, null)));
+        var command = h.Send();
+        var first = await sender.SendAsync(command, default);
+        Assert.Equal("CONFIRMATION_REQUIRED", first.Error.Code);
+        Assert.Empty(h.Events);
+        Assert.Empty(h.Messages);
+        var accepted = await sender.SendAsync(command with { Confirmed = true }, default);
+        Assert.Equal("WARN", accepted.Value.Moderation);
+        Assert.Single(h.Events);
+    }
+
+    [Theory]
+    [InlineData("HATE", "SFW", "NO_TEXT")]
+    [InlineData("CLEAN", "NSFL", "CLEAN")]
+    [InlineData("CLEAN", "SFW", "HATE")]
+    public async Task Confirmation_never_overrides_rejection(string text, string image, string ocr)
+    {
+        var h = new Harness();
+        var sender = new TextMessageSender(h, h, h, h, TimeProvider.System,
+            new Detector(new(text, new(image), new(ocr, false), "AQID")));
+        var result = await sender.SendAsync(h.Send() with { Confirmed = true, Image = [1, 2] }, default);
+        Assert.Equal("CONTENT_REJECTED", result.Error.Code);
+        Assert.Empty(h.Events);
+        Assert.Empty(h.Messages);
+    }
+
+    [Theory]
+    [InlineData("SFW", "NO_TEXT", false, "IMAGE")]
+    [InlineData("SFW", "OFFENSIVE", false, "HIDE")]
+    [InlineData("NSFW", "CLEAN", false, "HIDE")]
+    [InlineData("SFW", "NO_TEXT", true, "HIDE")]
+    public async Task Image_visibility_survives_replay_and_deletion_removes_the_bytes(string image, string ocr, bool uncertain, string action)
+    {
+        var h = new Harness();
+        var sender = new TextMessageSender(h, h, h, h, TimeProvider.System,
+            new Detector(new("CLEAN", new(image), new(ocr, uncertain), "AQID")));
+        var command = h.Send() with { Confirmed = true, Image = [1, 2] };
+        var result = await sender.SendAsync(command, default);
+        Assert.Equal(action, result.Value.Moderation);
+        Assert.DoesNotContain("AQID", System.Text.Json.JsonSerializer.Serialize(result.Value));
+        h.Message = Assert.Single(h.Messages);
+        h.Existing = Assert.Single(h.Receipts);
+        Assert.Equal(action, (await h.Sender.SendAsync(command, default)).Value.Moderation);
+        Assert.Equal("IMAGE_EDIT_DISABLED", (await h.Mutator.MutateAsync(h.Edit("1"), default)).Error.Code);
+        var deleted = await h.Mutator.MutateAsync(h.Edit("1") with { Delete = true }, default);
+        Assert.True(deleted.IsSuccess);
+        Assert.False(h.Message.Metadata.TryGetProperty("aiImage", out _));
+    }
+
+    [Fact]
+    public async Task Missing_or_incomplete_detector_never_accepts_an_image()
+    {
+        var h = new Harness();
+        var result = await h.Sender.SendAsync(h.Send() with { Image = [1] }, default);
+        Assert.Equal("MODERATION_UNAVAILABLE", result.Error.Code);
+        Assert.Equal("MODERATION_UNAVAILABLE", Review.Decide(new("CLEAN", new("SFW"), null, "AQID"), true, true).Error?.Code);
+        Assert.Empty(h.Messages);
+    }
+
+    [Fact]
+    public async Task Edit_is_moderated_before_it_can_replace_the_existing_message()
+    {
+        var h = new Harness();
+        h.Message = new() { Id = Guid.NewGuid(), SpaceId = h.Space.Id, AuthorUserId = h.Actor, Content = "old" };
+        var mutator = new MessageMutator(h, h, h, TimeProvider.System, new Detector(new("HATE", null, null, null)));
+        Assert.Equal("CONTENT_REJECTED", (await mutator.MutateAsync(h.Edit("1"), default)).Error.Code);
+        Assert.Equal("old", h.Message.Content);
+        Assert.Empty(h.Events);
+    }
+
+    private sealed class Detector(Detection result) : IContentDetector
+    {
+        public Task<Detection> CheckAsync(string text, byte[]? image, CancellationToken token) => Task.FromResult(result);
+    }
+
     private sealed class Harness : MessagingDataStub, IMessagingAuthority, IMessagingProfiles, IMessageFingerprints
     {
         public Guid Actor { get; } = Guid.NewGuid();

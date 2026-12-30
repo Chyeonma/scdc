@@ -2,7 +2,7 @@
 
 Phòng thoại là một loại phòng trong server. Thành viên có quyền xem phòng thì bấm vào là tham gia ngay; người không có quyền thì không thấy và không vào được.
 
-**Trạng thái:** đã thiết kế, chưa có code. Chưa có module Media, API, LiveKit hay migration.
+**Trạng thái:** phòng thoại còn ở thiết kế, chưa có code. Service Media trên nhánh này mới hỗ trợ [gọi riêng 1–1 qua Cloud](../../../services/Media/README.md), chưa triển khai API phòng thoại trong trang này.
 
 Video và chia sẻ màn hình dùng chung cơ chế với cuộc gọi riêng, xem [micro, camera và chia sẻ màn hình](video-screen-sharing.md). Quyền quản lý phòng không cho phép đuổi, tắt tiếng hay ghi âm người khác; v1 không có các chức năng đó.
 

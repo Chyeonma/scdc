@@ -2,6 +2,8 @@
 
 Trang này mô tả các môi trường chạy SCDC: môi trường phát triển hiện tại, hạ tầng đang có, và các quyết định v1 về cách bố trí service, database, LiveKit, Redis, bí mật và backup trên máy.
 
+**Thay đổi 2026-11-29:** [DEC-174](../records/decisions/README.md#dec-174) chọn LiveKit Cloud thay SFU tự host. [Profile Media Cloud](../../services/Media/README.md) không chạy container SFU hay mở cổng RTC local. Các phần D24 và phần SFU trong D26 bên dưới giữ bối cảnh cũ; lựa chọn Cloud có hiệu lực cho triển khai mới. Profile direct-call hiện thêm database Media trong một container riêng, chưa gộp lên instance chung của topology v1.
+
 Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/development.md); thao tác phát hành xem [vận hành](../guides/operations.md).
 
 **Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Messaging dùng `scdc_messaging`, giữ nguồn cũ `scdc_chat/messaging` với tài khoản nguồn `NOLOGIN`; PR #64 đã merge vào main. Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).

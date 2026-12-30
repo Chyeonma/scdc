@@ -17,6 +17,9 @@ export function ChatHeader({
   statusDot = null,
   onBack,
   onOpenProfile,
+  onCall,
+  callLabel = 'Gọi thoại / video',
+  canCall = false,
 }) {
   return (
     <header className="chat-header">
@@ -39,6 +42,8 @@ export function ChatHeader({
 
       {/* Action Toolbar */}
       <div className="chat-header__actions">
+        {isDirectMessage && onCall && <button type="button" className="media-call-button"
+          onClick={onCall} disabled={!canCall} aria-label={callLabel} title={callLabel}>{callLabel}</button>}
         {/* Realtime Connection Status Pill */}
         {!isDirectMessage && <span
           className={`connection-pill connection-pill--${connectionState}`}

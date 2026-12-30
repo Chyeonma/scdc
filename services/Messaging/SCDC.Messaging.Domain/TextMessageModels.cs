@@ -10,6 +10,8 @@ internal sealed class TextMessage
     public long ConversationSequence { get; set; }
     public int Version { get; set; } = 1;
     public string? Content { get; set; }
+    public System.Text.Json.JsonElement Metadata { get; set; } = System.Text.Json.JsonSerializer.SerializeToElement(new { });
+    public string? Action => DeletedAt is null && Metadata.TryGetProperty("aiAction", out var value) ? value.GetString() : null;
     public Guid? ReplyToMessageId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? EditedAt { get; set; }

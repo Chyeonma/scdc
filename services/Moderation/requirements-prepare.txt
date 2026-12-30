@@ -1,0 +1,5 @@
+-r requirements.txt
+paddlepaddle==3.2.2
+paddle2onnx==2.1.0
+setuptools==78.1.1
+duckdb==1.4.3
