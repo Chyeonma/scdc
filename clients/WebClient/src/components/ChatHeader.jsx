@@ -20,6 +20,9 @@ export function ChatHeader({
   onOpenProfile,
   showConnectionStatus,
   onGroupSettings,
+  onCall,
+  callLabel = 'Gọi thoại / video',
+  canCall = false,
 }) {
   return (
     <header className="chat-header">
@@ -47,6 +50,8 @@ export function ChatHeader({
       <div className="chat-header__actions">
         {onGroupSettings && <button className="chat-tool" type="button" title="Cài đặt nhóm"
           aria-label="Cài đặt nhóm" onClick={onGroupSettings}><span aria-hidden="true">⚙</span></button>}
+        {isDirectMessage && onCall && <button type="button" className="media-call-button"
+          onClick={onCall} disabled={!canCall} aria-label={callLabel} title={callLabel}>{callLabel}</button>}
         {/* Realtime Connection Status Pill */}
         {!isDirectMessage && <span
           className={`connection-pill connection-pill--${connectionState}`}

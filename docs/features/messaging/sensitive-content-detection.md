@@ -2,6 +2,8 @@
 
 Tài liệu đề xuất cách phát hiện nội dung có nguy cơ gây hại trong văn bản và ảnh gửi qua Messaging. Mục tiêu là hỗ trợ quyết định hiển thị nội dung, đồng thời giữ đúng quyền truy cập, transaction, chống gửi trùng và độ tin cậy của hệ thống.
 
+**Bản thử nghiệm ngày 24/12/2026** trên nhánh `feat/ai-moderation` đã bổ sung kiểm tra tin nhắn và một ảnh tĩnh trong hội thoại riêng hoặc nhóm. Xem [hướng dẫn chạy, mô hình, kết quả và giới hạn](../../../services/Moderation/README.md). Tính năng được bật qua cấu hình. Các phần dưới đây ghi lại đề xuất ban đầu, gồm cả những hạng mục chưa triển khai.
+
 **Trạng thái — 2026-11-28:** bản đề xuất để thảo luận, chưa triển khai, chưa chọn mô hình hoặc nhà cung cấp và chưa bổ sung vào điều kiện nghiệm thu v1. Các thiết kế bên dưới chưa phải quyết định đã chốt. Việc phát hiện và chính sách xử lý là hai phần riêng.
 
 <a id="current"></a>

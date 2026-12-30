@@ -12,6 +12,7 @@ internal interface IGroupData
     void AddMembers(params SpaceMember[] members);
     Task SaveAsync(CancellationToken token);
     Task<GroupSummary?> ReadMemberGroupAsync(Guid actor, Guid id, CancellationToken token);
+    Task<List<Guid>> ReadActiveMembersAsync(Guid id, CancellationToken token);
     Task<List<Guid>> ReadAllMembersAsync(Guid id, CancellationToken token);
     Task<List<GroupSummary>> ListMemberGroupsAsync(Guid actor, Guid? after, int count, CancellationToken token);
     Task RenameAsync(Guid id, string name, CancellationToken token);

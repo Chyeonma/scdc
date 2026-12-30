@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { bootstrapSession, sessionStore, getMe, listGroupConversations } from './api.js';
 import { initials, ServerRail } from './components/ServerRail.jsx';
 import { SubSidebar } from './components/SubSidebar.jsx';
@@ -26,6 +26,9 @@ import { readInvitationLink } from './community/invitationLink.js';
 import { IS_CHANNEL_CHAT_MOCK } from './community/channelChatConfig.js';
 import { ChannelChatMockWorkspace } from './community/ChannelChatMockWorkspace.jsx';
 import { readPending } from './community/pendingCreate.js';
+import { mediaEnabled, useMediaCall } from './media/useMediaCall.js';
+import { ThemeBackdrop } from './theme/ThemeBackdrop.jsx';
+const MediaCall = lazy(() => import('./media/MediaCall.jsx').then(module => ({ default: module.MediaCall })));
 import './chat.css';
 import './community/community.css';
 
@@ -99,6 +102,7 @@ export default function App() {
 
 function Application({ session, onAuthRequired }) {
   const actorId = session?.user?.id;
+  const media = useMediaCall(actorId);
   const list = useCommunityList(actorId);
   const inbox = useConversationInbox(actorId);
   const [groupMode, setGroupMode] = useState(false);
@@ -260,7 +264,7 @@ function Application({ session, onAuthRequired }) {
   </div>;
   if (!session) return <><AuthScreen notify={notify} />{toastView}</>;
 
-  return <div className={`app-shell ${isHomeActive ? 'chat-shell' : 'community-shell'}${isHomeActive && threadOpen && conversation ? ' is-thread-open' : ''}`}
+  return <div className="app-stage"><ThemeBackdrop /><div className={`app-shell ${isHomeActive ? 'chat-shell' : 'community-shell'}${isHomeActive && threadOpen && conversation ? ' is-thread-open' : ''}`}
     style={isHomeActive ? { '--chat-inbox-width': `${inboxWidth}px` } : undefined}>
     <ServerRail servers={list.items} activeServerId={activeServerId} isHomeActive={isHomeActive}
       onSelectHome={() => { setThreadOpen(false); setIsHomeActive(true); }} onSelectOverview={() => setIsHomeActive(false)}
@@ -332,8 +336,11 @@ function Application({ session, onAuthRequired }) {
         icon={conversationTitle ? initials(conversationTitle) : groupMode ? '#' : '@'}
         onOpenProfile={!groupMode && activeDm?.user ? () => setMemberProfile(activeDm.user) : undefined}
         onBack={threadOpen ? () => setThreadOpen(false) : undefined}
-        connectionState={connectionState} showConnectionStatus={Boolean(conversation)} isDirectMessage={true}
-        onGroupSettings={groupMode && activeGroup ? () => setGroupSettingsId(activeGroup.id) : undefined} />
+        connectionState={connectionState} showConnectionStatus={Boolean(conversation)}
+        onGroupSettings={groupMode && activeGroup ? () => setGroupSettingsId(activeGroup.id) : undefined} isDirectMessage={true}
+        callLabel={groupMode ? 'Gọi nhóm' : 'Gọi thoại / video'}
+        onCall={mediaEnabled && conversation ? () => groupMode ? media.startGroup(selectedGroupId) : media.start(activeDm.user.id) : undefined}
+        canCall={!!(groupMode ? selectedGroupId : activeDm?.user?.id) && media.ready && !media.busy && !media.pending && (!media.call || media.call.status === 'ended')} />
       <DmChat key={actorId} actorId={actorId} author={currentUser || session.user}
         conversation={conversation} groupMode={groupMode} threadOpen={threadOpen} onStart={openConversationSearch} onOpenProfile={setMemberProfile}
         notify={notify} onCommitted={groupMode ? undefined : inbox.refresh} onConnectionState={setConnectionState} />
@@ -384,5 +391,6 @@ function Application({ session, onAuthRequired }) {
         setMemberProfile(null);
       }} />}
     {toastView}
-  </div>;
+    {mediaEnabled && <Suspense fallback={null}><MediaCall media={media} actorId={actorId} /></Suspense>}
+  </div></div>;
 }

@@ -14,7 +14,7 @@ public abstract class ConversationMessagesController(ITextMessageSender sender, 
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<MessageResponse>> Edit(Guid conversationId, Guid messageId, EditMessageRequest request,
         CancellationToken token) => FromResult(await mutator.MutateAsync(new(User.GetUserId(), User.GetSessionId(),
-            Guid.Parse(User.FindFirst("sst")!.Value), conversationId, messageId, request.ExpectedVersion, request.Content, false, User.GetAccessExpiresAt(), Kind), token));
+            Guid.Parse(User.FindFirst("sst")!.Value), conversationId, messageId, request.ExpectedVersion, request.Content, false, User.GetAccessExpiresAt(), Kind, request.Confirmed), token));
 
     [HttpDelete("{conversationId:guid}/messages/{messageId:guid}")]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
@@ -33,23 +33,37 @@ public abstract class ConversationMessagesController(ITextMessageSender sender, 
         return FromResult(await history.ReadAsync(new(User.GetUserId(), User.GetSessionId(),
             Guid.Parse(User.FindFirst("sst")!.Value), conversationId, limit, before, after, through, User.GetAccessExpiresAt(), Kind), cancellationToken));
     }
+    [HttpGet("{conversationId:guid}/messages/{messageId:guid}/image")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<MessageMedia>> Image(Guid conversationId, Guid messageId,
+        [FromServices] IMessageMedia media, CancellationToken token) =>
+        FromResult(await media.AccessAsync(new(User.GetUserId(), User.GetSessionId(), Guid.Parse(User.FindFirst("sst")!.Value),
+            User.GetAccessExpiresAt()), conversationId, messageId, Kind, null, token));
+
+    [HttpPost("{conversationId:guid}/messages/{messageId:guid}/feedback")]
+    public async Task<ActionResult<MessageMedia>> Feedback(Guid conversationId, Guid messageId, [FromQuery, Required] string version,
+        [FromServices] IMessageMedia media, CancellationToken token) =>
+        FromResult(await media.AccessAsync(new(User.GetUserId(), User.GetSessionId(), Guid.Parse(User.FindFirst("sst")!.Value),
+            User.GetAccessExpiresAt()), conversationId, messageId, Kind, version, token));
+
     [HttpPost("{conversationId:guid}/messages")]
+    [RequestSizeLimit(3 * 1024 * 1024)]
     [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<MessageResponse>> Send(Guid conversationId, SendMessageRequest request,
         CancellationToken cancellationToken) => FromResult(await sender.SendAsync(new(
             User.GetUserId(), User.GetSessionId(), Guid.Parse(User.FindFirst("sst")!.Value), conversationId,
-            request.ClientMessageId!.Value, request.Content, User.GetAccessExpiresAt(), Kind, request.ReplyToMessageId), cancellationToken));
+            request.ClientMessageId!.Value, request.Content, User.GetAccessExpiresAt(), Kind, request.ReplyToMessageId, request.Image, request.Confirmed), cancellationToken));
 
 }
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record EditMessageRequest(
     [property: System.Text.Json.Serialization.JsonConverter(typeof(DmContentConverter))] string? Content,
-    [Required] string ExpectedVersion);
+    [Required] string ExpectedVersion, bool Confirmed = false);
 
 public sealed record SendMessageRequest([Required] Guid? ClientMessageId,
     [property: System.Text.Json.Serialization.JsonConverter(typeof(DmContentConverter))] string? Content,
-    Guid? ReplyToMessageId = null);
+    Guid? ReplyToMessageId = null, byte[]? Image = null, bool Confirmed = false);
 
 public sealed class DmContentConverter : System.Text.Json.Serialization.JsonConverter<string>
 {

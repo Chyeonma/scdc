@@ -3,6 +3,8 @@ import { initials } from './ServerRail.jsx';
 import { updateMe, logout, sessionStore } from '../api.js';
 import { useSecurityActions } from '../auth/useSecurityActions.js';
 import { PasswordSettings, SecurityOperationStatus, SessionSettings } from './AccountSecurity.jsx';
+import { AppearanceSettings } from '../theme/AppearanceSettings.jsx';
+import { ThemeBackdrop } from '../theme/ThemeBackdrop.jsx';
 
 export function UserSettingsModal({
   currentUser,
@@ -19,6 +21,24 @@ export function UserSettingsModal({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const profileBusy = useRef(false);
+  const dialogRef = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement;
+    dialogRef.current?.querySelector('button')?.focus();
+    const keyboard = event => {
+      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); return; }
+      if (event.key !== 'Tab') return;
+      const elements = [...dialogRef.current.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]')]
+        .filter(element => element.getClientRects().length);
+      const first = elements[0], last = elements.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', keyboard);
+    return () => { document.removeEventListener('keydown', keyboard); previous?.focus(); };
+  }, []);
 
   const security = useSecurityActions({ actorId: currentUser?.id, notify, onAuthRequired });
   useEffect(() => {
@@ -73,7 +93,8 @@ export function UserSettingsModal({
   }
 
   return (
-    <div className="settings-overlay account-settings" role="dialog" aria-modal="true" aria-label="Cài đặt tài khoản">
+    <div ref={dialogRef} className="settings-overlay account-settings" role="dialog" aria-modal="true" aria-label="Cài đặt tài khoản">
+      <ThemeBackdrop inside />
       <div className="settings-layout">
         {/* Settings Navigation Sidebar */}
         <aside className="settings-sidebar">
@@ -131,7 +152,7 @@ export function UserSettingsModal({
               {activeTab === 'sessions' && 'Phiên đăng nhập'}
               {activeTab === 'appearance' && 'Tuỳ chỉnh Giao diện'}
             </h2>
-            <button type="button" className="settings-close-btn" onClick={onClose} title="Đóng cài đặt (Esc)">
+            <button type="button" className="settings-close-btn" onClick={onClose} title="Đóng cài đặt (Esc)" aria-label="Đóng cài đặt">
               <span className="close-circle">✕</span>
               <kbd>ESC</kbd>
             </button>
@@ -212,23 +233,7 @@ export function UserSettingsModal({
             {activeTab === 'security' && <PasswordSettings security={security} />}
             {activeTab === 'sessions' && <SessionSettings security={security} />}
 
-            {/* Tab 4: Appearance */}
-            {activeTab === 'appearance' && (
-              <div className="settings-sections">
-                <div className="theme-selector-grid">
-                  <div className="theme-card is-active">
-                    <div className="theme-preview theme-preview--dark" />
-                    <strong>Dark Mode (Mặc định)</strong>
-                    <p>Giao diện tối chuyên nghiệp chuẩn Discord / Slack.</p>
-                  </div>
-                  <div className="theme-card" onClick={() => alert('Theme đã được tối ưu sẵn cho chế độ Dark.')}>
-                    <div className="theme-preview theme-preview--midnight" />
-                    <strong>Midnight AMOLED</strong>
-                    <p>Màu đen sâu tiết kiệm pin.</p>
-                  </div>
-                </div>
-              </div>
-            )}
+            {activeTab === 'appearance' && <AppearanceSettings />}
           </div>
         </main>
       </div>

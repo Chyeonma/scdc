@@ -50,7 +50,7 @@ internal sealed class ConversationAccess(IConversationData data, IMessagingAutho
                 var reply = message.DeletedAt is null ? (message.ReplyToMessageId is Guid replyId ? (await data.ReadRepliesAsync(spaceId, [replyId], token)).GetValueOrDefault(replyId) : null) : null;
                 var response = new MessageResponse(message.Id, message.SpaceId, person, message.ClientMessageId,
                     message.ConversationSequence.ToString(CultureInfo.InvariantCulture), message.Version.ToString(CultureInfo.InvariantCulture),
-                    message.DeletedAt is null ? message.Content : null, message.CreatedAt, message.EditedAt, message.DeletedAt, Reply: reply);
+                    message.DeletedAt is null ? message.Content : null, message.CreatedAt, message.EditedAt, message.DeletedAt, Reply: reply, Moderation: message.Action);
                 await data.EnsureAccessAsync(permit, token);
                 // Complete/cancel network handoff before the local one-second transaction budget.
                 using var delivery = CancellationTokenSource.CreateLinkedTokenSource(token); delivery.CancelAfter(TimeSpan.FromMilliseconds(500));

@@ -117,7 +117,7 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
 
         var sql = forward
             ? """
-              SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+              SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id, metadata->>'aiAction'
               FROM messaging.messages
               WHERE space_id = @space AND conversation_sequence <= @frontier AND conversation_sequence > @position
               ORDER BY conversation_sequence ASC
@@ -125,14 +125,14 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
               """
             : hasCursor
                 ? """
-                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id, metadata->>'aiAction'
                   FROM messaging.messages
                   WHERE space_id = @space AND conversation_sequence <= @frontier AND conversation_sequence < @position
                   ORDER BY conversation_sequence DESC
                   LIMIT @take
                   """
                 : """
-                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id
+                  SELECT id, space_id, author_user_id, client_message_id, conversation_sequence, version, content, created_at, edited_at, deleted_at, reply_to_message_id, metadata->>'aiAction'
                   FROM messaging.messages
                   WHERE space_id = @space AND conversation_sequence <= @frontier
                   ORDER BY conversation_sequence DESC
@@ -161,7 +161,8 @@ internal sealed partial class MessagingData(MessagingDbContext db, MessagingSess
                 reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
                 reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),
-                reader.IsDBNull(10) ? null : reader.GetGuid(10)));
+                reader.IsDBNull(10) ? null : reader.GetGuid(10),
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
         }
         return rows;
     });

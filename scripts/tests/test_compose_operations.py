@@ -33,6 +33,22 @@ def tool(name, *arguments):
 
 
 class ComposeOperationsTests(unittest.TestCase):
+    def test_cloud_profile_adds_media_and_stops_it_before_any_database_gates(self):
+        stack = RecordingStack(SCDC_MEDIA_CLOUD="1")
+        stack.execute("up")
+        files = [p for p in stack.command if p.endswith('.yaml')]
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), files)
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.dev.yaml'), files)
+        calls = [args for args, _ in stack.calls]
+        self.assertIn(('stop', *operations.WRITERS, 'media-service'), calls)
+        self.assertIn(('up', '-d', '--no-build', *operations.INFRASTRUCTURE, 'media-postgres'), calls)
+        self.assertLess(calls.index(('stop', *operations.WRITERS, 'media-service')), calls.index(tool('identity-cutover-gate')))
+
+    def test_cloud_prebuilt_runtime_does_not_include_development_build_configuration(self):
+        stack = RecordingStack(SCDC_MEDIA_CLOUD="1", SCDC_DEV="0")
+        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), stack.command)
+        self.assertNotIn(str(ROOT / 'ops/compose/compose.media-cloud.dev.yaml'), stack.command)
+
     def setUp(self):
         printing = patch("builtins.print")
         printing.start()
@@ -52,6 +68,7 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("identity-email-migration", "--check"),
             tool("identity-account-migration", "--check"),
             tool("community-admission-migration", "--check"),
+            tool("chat-service", "--encrypt-message-storage"),
             ("up", "-d", "--no-build", "--remove-orphans"),
         ]]
         self.assertEqual(positions, sorted(positions))
@@ -92,6 +109,8 @@ class ComposeOperationsTests(unittest.TestCase):
         stack.execute("migrate")
         self.assertIn((("stop", *operations.WRITERS), False), stack.calls)
         self.assertIn((tool("identity-email-migration"), True), stack.calls)
+        self.assertLess(stack.calls.index((tool("messaging-keygen"), True)),
+                        stack.calls.index((tool("chat-service", "--encrypt-message-storage"), True)))
         self.assertNotIn((("up", "-d", "--no-build", "--remove-orphans"), False), stack.calls)
 
     def test_standalone_preflight_is_read_only_and_does_not_stop_apps(self):
@@ -126,15 +145,16 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertNotIn((("build",), False), stack.calls)
 
     def test_tool_and_runtime_commands_keep_project_env_file_and_override_order(self):
+        config_path = ROOT / "config with spaces.env"
         stack = operations.Stack(["-p", "isolated-test"], environment={
-            "COMPOSE": "podman compose", "SCDC_ENV_FILE": "/tmp/config with spaces.env",
+            "COMPOSE": "podman compose", "SCDC_ENV_FILE": str(config_path),
             "COMPOSE_ARGS": "-f '/tmp/overlay with spaces.yaml'", "SCDC_SAMPLE": "1",
         })
         with patch.object(operations.subprocess, "run") as run:
             stack.tool("identity-cutover-gate")
             command = run.call_args.args[0]
             self.assertEqual(command[:2], ["podman", "compose"])
-            self.assertIn("/tmp/config with spaces.env", command)
+            self.assertIn(str(config_path), command)
             self.assertIn("/tmp/overlay with spaces.yaml", command)
             self.assertLess(command.index(str(ROOT / "ops/compose/compose.prepare.yaml")),
                             command.index("/tmp/overlay with spaces.yaml"))

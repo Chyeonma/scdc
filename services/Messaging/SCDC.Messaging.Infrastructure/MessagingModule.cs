@@ -61,6 +61,16 @@ public static class MessagingModule
         services.AddScoped<IDirectConversationService, DirectConversationService>();
         services.AddScoped<IConversationInbox, ConversationInbox>();
         services.AddScoped<ITextMessageSender, TextMessageSender>();
+        services.AddScoped<IMessageMedia, MessageMediaService>();
+        if (configuration["Moderation:Url"] is { Length: > 0 } url)
+        {
+            services.AddHttpClient<IContentDetector, ContentDetector>(client =>
+            {
+                client.BaseAddress = new Uri(url);
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.MaxResponseContentBufferSize = 6 * 1024 * 1024;
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        }
         services.AddScoped<IMessageHistory, MessageHistory>();
         services.AddScoped<IChannelMessageHistory, ChannelMessageHistory>();
         services.AddScoped<IChannelMessageSender, ChannelMessageSender>();

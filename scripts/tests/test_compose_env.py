@@ -19,7 +19,11 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.directory = Path(temporary.name)
         self.env_file = self.directory / "stack.env"
         self.env_file.write_text("")
-        self.environment = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
+        self.environment = {
+            key: os.environ[key]
+            for key in ("PATH", "HOME", "LANG", "SystemRoot", "USERPROFILE", "ProgramFiles")
+            if key in os.environ
+        }
         self.environment.update(
             COMMUNITY_OPERATION_KEY="Y29tcG9zZS10ZXN0LW9ubHkta2V5LWF0LWxlYXN0LTMyLWJ5dGVz",
             SCDC_COMMUNITY_ROLLBACK_IMAGE="example.invalid/verified-legacy:test",
@@ -36,6 +40,23 @@ class ServiceEnvironmentTests(unittest.TestCase):
         result = subprocess.run(command + ["config", "--format", "json"], env=self.environment,
                                 text=True, capture_output=True, check=True)
         return json.loads(result.stdout)["services"]
+
+    def test_local_moderation_and_cloud_share_the_gateway_without_extra_host_ports(self):
+        services = self.resolve("compose.dev.yaml", "ops/compose/compose.media-cloud.yaml",
+                                "ops/compose/compose.media-cloud.dev.yaml", "ops/compose/compose.moderation.yaml",
+                                "ops/compose/compose.moderation.local.yaml", "ops/compose/compose.moderation.media-local.yaml")
+        web = services["web-client"]
+        self.assertEqual(web["build"]["args"]["VITE_MEDIA_ENABLED"], "true")
+        self.assertEqual(web["environment"]["SCDC_MEDIA_CONNECT_SOURCES"], "https://*.livekit.cloud wss://*.livekit.cloud")
+        self.assertEqual([str(port["published"]) for port in web["ports"]], ["3001"])
+        self.assertIn("media-service", web["depends_on"])
+        self.assertFalse(services["media-service"].get("ports"))
+        self.assertFalse(services["moderation"].get("ports"))
+        chat = services["chat-service"]
+        self.assertEqual(chat["environment"]["Moderation__Url"], "http://moderation:8091/")
+        self.assertEqual(chat["depends_on"]["moderation"]["condition"], "service_healthy")
+        self.assertIn("default", chat["networks"])
+        self.assertIn("moderation-internal", chat["networks"])
 
     def test_owner_defaults_keep_authentication_database_and_key_generation_consistent(self):
         services = self.resolve("ops/compose/compose.prepare.yaml", tools=True)

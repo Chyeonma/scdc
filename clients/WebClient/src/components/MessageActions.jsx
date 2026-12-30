@@ -143,7 +143,7 @@ export function MessageActions({ content, notify, onReply, replyLabel = 'Trả l
                 onReact(emoji);
               }}>{emoji}</button>
           )) : <>
-            <button type="button" onClick={copy}>Sao chép nội dung</button>
+            {typeof content === 'string' && <button type="button" onClick={copy}>Sao chép nội dung</button>}
             {onEdit && <button type="button" disabled={mutationBusy} onClick={() => {
               close();
               onEdit();

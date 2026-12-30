@@ -8,6 +8,7 @@ public sealed record CreateGroup(AuthenticatedSession Actor, Guid Id, string? Na
 public sealed record ListGroups(AuthenticatedSession Actor, int Limit, Guid? After);
 public sealed record GroupSummary(Guid Id, string Name, Guid OwnerUserId, int MemberCount,
     DateTimeOffset CreatedAt, string LastSequence, DateTimeOffset? LastActivityAt);
+public sealed record CallRoster(Guid Id, string Name, IReadOnlyList<Guid> Members);
 public sealed record GroupPage(IReadOnlyList<GroupSummary> Items, Guid? NextCursor);
 
 public sealed class ManageGroupHandler
@@ -128,6 +129,23 @@ public sealed class ListGroupsHandler
     private readonly IGroupData data;
     private readonly IMessagingAuthority access;
     internal ListGroupsHandler(IGroupData data, IMessagingAuthority access) { this.data = data; this.access = access; }
+
+    public async Task<Result<CallRoster>> CallMembersAsync(AuthenticatedSession actor, Guid id, CancellationToken token)
+    {
+        try
+        {
+            var permit = await access.AcquireAsync(actor, IdentityPurpose.DmRead, id, token);
+            await using var owner = await data.BeginAsync([permit], token);
+            var group = await data.ReadMemberGroupAsync(actor.UserId, id, token);
+            if (group is null)
+                return Result.Failure<CallRoster>(Error.NotFound("RESOURCE_NOT_FOUND", "Group unavailable."));
+            var ids = await data.ReadActiveMembersAsync(id, token);
+            await owner.CommitAsync(token);
+            return Result.Success(new CallRoster(id, group.Name, ids));
+        }
+        catch (MessagingAccessFailure e) { return Result.Failure<CallRoster>(e.Error); }
+        catch (MessagingUnavailableException) { return Result.Failure<CallRoster>(Error.ServiceUnavailable("AUTHORITY_UNAVAILABLE", "Cannot verify membership.")); }
+    }
 
     public async Task<Result<GroupPage>> HandleAsync(ListGroups query, CancellationToken token)
     {

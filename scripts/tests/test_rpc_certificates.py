@@ -11,6 +11,20 @@ spec.loader.exec_module(rpc)
 
 
 class RpcCertificatesTests(unittest.TestCase):
+    def test_add_media_keeps_existing_three_service_trust_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as parent:
+            directory = Path(parent) / 'rpc'
+            rpc.initialize(directory, include_community=True)
+            original = {p.name: p.read_bytes() for p in directory.iterdir()}
+            rpc.add_media(directory)
+            for name, content in original.items():
+                self.assertEqual(content, (directory/name).read_bytes())
+            complete = {p.name: p.read_bytes() for p in directory.iterdir()}
+            rpc.add_media(directory)
+            self.assertEqual(complete, {p.name: p.read_bytes() for p in directory.iterdir()})
+            subprocess.run(['openssl', 'verify', '-CAfile', str(directory/'ca.crt'), '-purpose', 'sslclient',
+                            '-verify_hostname', 'media-service', str(directory/'media-service.crt')], check=True, capture_output=True)
+
     def test_community_identity_is_opt_in_and_does_not_rotate_an_existing_legacy_set(self):
         with tempfile.TemporaryDirectory() as parent:
             legacy = Path(parent) / 'legacy'

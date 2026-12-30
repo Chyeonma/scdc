@@ -592,9 +592,16 @@ function messagesPath(id, group) {
   return `/${group ? 'group-conversations' : 'direct-conversations'}/${id}/messages`;
 }
 
-export function sendDirectMessage(conversationId, clientMessageId, content, { signal, group = false, replyToMessageId, expectedActorId = session?.user?.id ?? null } = {}) {
+export function messageMedia(conversationId, messageId, { group, expectedActorId, signal, version }) {
+  const path = messagesPath(conversationId, group) + '/' + messageId;
+  return version
+    ? api(path + '/feedback?version=' + encodeURIComponent(version), { method: 'POST', signal, expectedActorId, retry: false })
+    : api(path + '/image', { signal, expectedActorId });
+}
+
+export function sendDirectMessage(conversationId, clientMessageId, content, { signal, group = false, image, confirmed, replyToMessageId, expectedActorId = session?.user?.id ?? null } = {}) {
   return api(messagesPath(conversationId, group), {
-    method: 'POST', body: { clientMessageId, content, replyToMessageId }, retry: false, signal, expectedActorId,
+    method: 'POST', body: { clientMessageId, content, replyToMessageId, image, confirmed }, retry: false, signal, expectedActorId,
   });
 }
 
@@ -605,9 +612,9 @@ export function getDirectMessages(conversationId, { before = null, after = null,
   return api(`${messagesPath(conversationId, group)}?${parameters}`, { signal, expectedActorId });
 }
 
-export function editDirectMessage(conversationId, messageId, content, expectedVersion, { signal, group = false, expectedActorId = session?.user?.id ?? null } = {}) {
+export function editDirectMessage(conversationId, messageId, content, expectedVersion, { signal, group = false, confirmed, expectedActorId = session?.user?.id ?? null } = {}) {
   return api(`${messagesPath(conversationId, group)}/${messageId}`, {
-    method: 'PATCH', body: { content, expectedVersion }, retry: false, signal, expectedActorId,
+    method: 'PATCH', body: { content, expectedVersion, confirmed }, retry: false, signal, expectedActorId,
   });
 }
 export function deleteDirectMessage(conversationId, messageId, expectedVersion, { signal, group = false, expectedActorId = session?.user?.id ?? null } = {}) {

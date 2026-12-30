@@ -60,6 +60,12 @@ Các quyết định lịch sử trước DEC-114 dùng tên “MVP” cho bản
 | <a id="dec-172"></a>DEC-172 | Từng thành viên tự phân rã, tạo, ước lượng, thực hiện và cập nhật nhiệm vụ Trello cho phần mình. Nhóm họp hằng tuần để trình bày kết quả, vấn đề phát sinh, giải pháp/quyết định và kế hoạch tiếp theo. | Người dùng thống nhất ngày 2026-11-01. Mỗi thẻ giữ đầu ra, tiêu chí, phụ thuộc, người phụ trách/review và minh chứng; Vg tổng hợp ưu tiên/tiến độ, quyết định vấn đề chung. Vướng mắc chặn người khác được trao đổi ngay, ghi lại tại họp tuần. Chưa chốt ngày/giờ họp cố định; chưa tự tạo/cập nhật thẻ ngoài repo. | Đã xác nhận cách làm việc |
 | <a id="dec-173"></a>DEC-173 | Bổ sung định hướng ứng dụng mobile, thông báo và gửi file vào phạm vi dự án. Sáng phụ trách thông báo, Thái phụ trách file; UI/UX mobile chia theo chức năng của từng người, Vg thống nhất tổng thể. | Người dùng thống nhất ngày 2026-11-01. Bổ sung REQ-014–016/SCP-009–011; thay chủ trương để file ngoài kế hoạch của DEC-017/023. Chưa khóa nền tảng/chức năng mobile, loại thông báo, giới hạn file, công nghệ, số service riêng, đợt v1 hay tiếp theo, ước lượng hoặc tiêu chí nghiệm thu chi tiết. Các ngưỡng browser/media đã chọn giữ phạm vi cũ cho tới khi có quyết định mới. | Đã xác nhận chủ trương và đầu mối; chi tiết/đợt bàn giao còn mở |
 
+## Cập nhật ngày 2026-11-29 — LiveKit Cloud
+
+<a id="dec-174"></a>
+
+**DEC-174:** người dùng yêu cầu chuyển chức năng gọi sang LiveKit Cloud và tích hợp với main mới. Cloud vận hành SFU; Media control vẫn là service riêng với quyền, trạng thái, database và Hub của ứng dụng. Thay lựa chọn tự host ở DEC-084, vị trí SFU cùng máy ở DEC-142 và phần Compose quản lý SFU của DEC-144; giữ lịch sử các quyết định cũ. Không tự thay các quy tắc quyền/quota hoặc xác nhận nghiệm thu toàn Media v1. API key/secret chỉ nằm ở backend; gọi thật phải được kiểm chứng trên project Cloud, không lấy bằng chứng SFU local thay thế. [Triển khai và phạm vi](../../../services/Media/README.md), [kiểm chứng](../verification/media/livekit-cloud-2026-11-29.md).
+
 <a id="dec-architecture"></a>
 
 <a id="kiến-trúc-và-hợp-đồng-tích-hợp"></a>

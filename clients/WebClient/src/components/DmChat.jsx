@@ -8,6 +8,7 @@ import { useMessageReactions } from '../useMessageReactions.js';
 import { createDmOperation, sendDmOperation } from '../dmSendOperation.js';
 import { createDmRealtime } from '../dmRealtime.js';
 import { recoverDmHistory } from '../dmRecovery.js';
+import { ModeratedContent, ImagePicker, guarded, hasImage } from './ModeratedContent.jsx';
 import { initials } from './ServerRail.jsx';
 
 const dayFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full' });
@@ -19,6 +20,10 @@ function messageDay(value) {
 }
 
 const errors = {
+  CONFIRMATION_REQUIRED: 'Nội dung có thể nhạy cảm. Bạn có muốn gửi kèm cảnh báo?',
+  CONTENT_REJECTED: 'Không thể gửi nội dung này. Hãy kiểm tra lại tin nhắn hoặc ảnh.',
+  MODERATION_UNAVAILABLE: 'Chưa kiểm tra được nội dung. Hãy thử lại sau.',
+  INVALID_IMAGE: 'Ảnh không hợp lệ. Hãy chọn ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB.',
   CONTENT_EMPTY: 'Nhập nội dung có ký tự hiển thị.',
   CONTENT_INVALID: 'Nội dung chứa Unicode không hợp lệ hoặc NUL.',
   CONTENT_TOO_LONG: 'Nội dung vượt quá 2.000 đơn vị UTF-16.',
@@ -50,7 +55,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
   const selectedId = useRef(id); selectedId.current = id;
   const state = spaces[id] || { draft: '', rows: [] };
   const reactions = useMessageReactions(id ? `/${group ? 'group-conversations' : 'direct-conversations'}/${encodeURIComponent(id)}/messages` : null, actorId, state.rows);
-  const validation = validateDmText(state.draft);
+  const validation = validateDmText(state.image && !state.draft.trim() ? '[Ảnh]' : state.draft);
   const peerUnavailable = conversation?.user?.availability === 'unavailable';
   const update = (space, change) => {
     const next = { ...spacesRef.current, [space]: change(spacesRef.current[space] || { draft: '', rows: [] }) };
@@ -218,38 +223,44 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
     return execute();
   }
 
-  async function send(existing = null) {
+  async function send(existing = null, confirmed = false) {
     if (!id || locked.current.has(id)) return;
     if (!existing && peerUnavailable) return;
     if (!existing && validation.error) {
       update(id, s => ({ ...s, validationError: errors[validation.error] })); return;
     }
     const space = id;
-    const operation = existing ? existing.operation : createDmOperation(actorId, space, validation.content,
-      state.draftRevision || 0, state.replyDraft?.id);
+    const operation = existing ? existing.operation : Object.freeze({ ...createDmOperation(actorId, space, validation.content,
+      state.draftRevision || 0, state.replyDraft?.id), image: state.image?.data, confirmed: confirmed || undefined });
     if (!operation || operation.actorId !== actorId || operation.conversationId !== space) return;
     locked.current.set(space, operation.clientMessageId);
     if (!existing) scrollChange.current = { id: space };
     const request = new AbortController(); requests.current.add(request);
-    update(space, s => ({ ...s, validationError: null, rows: existing
+    update(space, s => ({ ...s, validationError: null, confirmSend: false, rows: existing
       ? s.rows.map(row => !row.id && row.author?.id === actorId && row.clientMessageId === operation.clientMessageId
         ? { ...row, status: 'sending', error: null } : row)
       : [...s.rows, { clientMessageId: operation.clientMessageId, content: operation.content, author,
         reply: s.replyDraft, operation, status: 'sending' }] }));
     try {
       const response = await sendDmOperation(operation, (spaceId, clientId, content, options) =>
-        sendDirectMessage(spaceId, clientId, content, { ...options, group }), { signal: request.signal });
+        sendDirectMessage(spaceId, clientId, content, { ...options, group, image: operation.image, confirmed: operation.confirmed }), { signal: request.signal });
       if (!active.current || request.signal.aborted || sessionStore.getSnapshot()?.user?.id !== actorId) return;
       update(space, s => {
         const sentDraft = (s.draftRevision || 0) === operation.draftRevision
-          && validateDmText(s.draft).content === operation.content;
-        return { ...s, draft: sentDraft ? '' : s.draft, replyDraft: sentDraft ? null : s.replyDraft,
+          && validateDmText(s.image && !s.draft.trim() ? '[Ảnh]' : s.draft).content === operation.content;
+        return { ...s, draft: sentDraft ? '' : s.draft, image: sentDraft ? null : s.image, replyDraft: sentDraft ? null : s.replyDraft,
           rows: mergeDmMessages(s.rows, [response]) };
       });
       onCommitted?.();
     } catch (error) {
       if (!active.current || request.signal.aborted || sessionStore.getSnapshot()?.user?.id !== actorId) return;
       const code = error?.problem?.errorCode || error?.errorCode;
+      if (errors[code]) {
+        update(space, s => ({ ...s, validationError: errors[code],
+          confirmSend: code === 'CONFIRMATION_REQUIRED' && (s.draftRevision || 0) === operation.draftRevision,
+          rows: s.rows.filter(row => row.id || row.clientMessageId !== operation.clientMessageId) }));
+        return;
+      }
       if (code === 'RESOURCE_NOT_FOUND') onCommitted?.();
       const detail = code === 'SEND_TIMEOUT' ? 'Quá 15 giây chờ phản hồi; tin có thể đã được lưu.'
         : error?.status === 401 ? 'Yêu cầu bị từ chối (401). Kiểm tra phiên trước khi thử gửi lại.'
@@ -271,13 +282,14 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
     try {
       const response = deleting
         ? await deleteDirectMessage(space, row.id, state.deleting.version, { group, signal: request.signal, expectedActorId: actorId })
-        : await editDirectMessage(space, row.id, checked.content, edit.version, { group, signal: request.signal, expectedActorId: actorId });
+        : await editDirectMessage(space, row.id, checked.content, edit.version, { group, confirmed: edit.confirmed, signal: request.signal, expectedActorId: actorId });
       if (!active.current || request.signal.aborted || sessionStore.getSnapshot()?.user?.id !== actorId) return;
       update(space, s => ({ ...s, rows: mergeDmMessages(s.rows, [response]), edit: null, deleting: null })); onCommitted?.();
     } catch (error) {
       if (!active.current || request.signal.aborted) return;
       const code = error?.problem?.errorCode || 'Không xác nhận được thay đổi. Hãy tải lại trước khi thử lại.';
-      update(space, s => ({ ...s, mutationError: code }));
+      update(space, s => ({ ...s, mutationError: errors[code] || code,
+        edit: code === 'CONFIRMATION_REQUIRED' && s.edit?.text === edit?.text ? { ...s.edit, confirmed: true } : s.edit }));
       if ((code === 'VERSION_CONFLICT' || code === 'MESSAGE_DELETED') && selectedId.current === space) {
         await loadHistory(false);
         update(space, s => ({ ...s, edit: null, deleting: null, mutationError: 'Tin đã thay đổi. Đã tải bản hiện tại; hãy kiểm tra trước khi sửa tiếp.' }));
@@ -297,7 +309,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
   function selectReply(row) {
     update(id, s => ({ ...s, replyDraft: {
       id: row.id, authorUserId: row.author?.id, authorName: row.author?.displayName || row.author?.username,
-      content: row.content,
+      content: guarded(row) ? 'Nội dung có cảnh báo' : row.content,
     }, draftRevision: (s.draftRevision || 0) + 1 }));
     composer.current?.focus();
   }
@@ -333,7 +345,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
             const parent = row.reply && state.rows.find(candidate => candidate.id === row.reply.id);
             const replyName = row.reply && (parent?.author?.displayName || row.reply.authorName
               || state.rows.find(candidate => candidate.author?.id === row.reply.authorUserId)?.author?.displayName);
-            const replyText = parent?.deletedAt || row.reply?.isDeleted ? 'Tin nhắn gốc đã bị xóa.' : parent?.content ?? row.reply?.content;
+            const replyText = parent?.deletedAt || row.reply?.isDeleted ? 'Tin nhắn gốc đã bị xóa.' : guarded(parent) ? 'Nội dung có cảnh báo' : parent?.content ?? row.reply?.content;
             return <React.Fragment key={row.id || `${row.author?.id}:${row.clientMessageId}`}>
                 {newDay && <div className="chat-day"><span>{day}</span></div>}
                 <article className={`dm-text-message${mine ? ' is-own' : ''}`} data-status={row.status} data-message-id={row.id} data-sequence={row.sequence} data-version={row.version}>
@@ -348,16 +360,16 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
                       <strong>{replyName || 'Tin nhắn gốc'}</strong>
                       <span>{replyText || 'Không có bản xem trước.'}</span>
                     </div>}
-                    <p className={`dm-text-content${row.deletedAt ? ' is-deleted' : ''}`}>{row.content ?? 'Tin nhắn đã bị xóa.'}</p>
+                    <ModeratedContent key={row.version} row={row} group={group} actorId={actorId} />
                     {(actionable || mine || row.status !== 'sent') && <div className="chat-message-footer">
                       {actionable && <MessageReactions values={reactionValues} onReact={react} busy={reactionBusy} />}
                       {(mine || row.status !== 'sent') && <small role="status" className="chat-send-state">{row.status === 'sent' ? 'Đã gửi' : row.status === 'sending' ? 'Đang gửi…' : `Gửi chưa được xác nhận: ${row.error}`}</small>}
                       {row.status === 'error' && <button type="button" disabled={busy} onClick={() => send(row)}>Thử gửi lại</button>}
-                      {actionable && <MessageActions content={row.content} own={mine} notify={notify}
+                      {actionable && <MessageActions content={guarded(row) ? null : row.content} own={mine} notify={notify}
                         onReply={mine ? undefined : () => selectReply(row)}
                         onReact={react} reactions={reactionValues} reactionBusy={reactionBusy}
                         mutationBusy={Boolean(state.mutationBusy)}
-                        onEdit={mine ? () => update(id, s => ({ ...s,
+                        onEdit={mine && !hasImage(row) ? () => update(id, s => ({ ...s,
                           edit: { id: row.id, text: row.content, version: row.version }, deleting: null, mutationError: null,
                         })) : undefined}
                         onDelete={mine ? () => update(id, s => ({ ...s,
@@ -366,8 +378,8 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
                     </div>}
                     {state.edit && state.edit.id === row.id && !row.deletedAt && <div className="dm-message-editor">
                       <textarea aria-label="Sửa nội dung tin nhắn" autoFocus value={state.edit.text} disabled={!!state.mutationBusy}
-                        onChange={e => update(id, s => ({ ...s, edit: { ...s.edit, text: e.target.value }, mutationError: null }))} />
-                      <button type="button" disabled={!!state.mutationBusy} onClick={() => mutate(row, false)}>Lưu thay đổi</button>
+                        onChange={e => update(id, s => ({ ...s, edit: { ...s.edit, confirmed: undefined, text: e.target.value }, mutationError: null }))} />
+                      <button type="button" disabled={!!state.mutationBusy} onClick={() => mutate(row, false)}>{state.edit.confirmed ? 'Lưu kèm cảnh báo' : 'Lưu thay đổi'}</button>
                       <button type="button" disabled={!!state.mutationBusy} onClick={() => update(id, s => ({ ...s, edit: null }))}>Hủy sửa</button>
                     </div>}
                     {state.deleting && state.deleting.id === row.id && !row.deletedAt && <div role="alertdialog" aria-label="Xác nhận xóa tin nhắn">
@@ -397,12 +409,18 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
         }))}>×</button>
       </div>}
       <TypingIndicator users={typingUsers} rows={state.rows} peer={conversation.user} />
+      {state.image && <div className="dm-image-draft">{state.image.name}
+        <button type="button" disabled={busy} onClick={() => update(id, s => ({ ...s, image: null, confirmSend: false,
+          draftRevision: (s.draftRevision || 0) + 1, validationError: null }))}>Bỏ ảnh</button>
+      </div>}
       <div className="chat-composer-row">
+      <ImagePicker key={id} disabled={busy || peerUnavailable} onPick={(image, error) => update(id, s => ({ ...s, image,
+        confirmSend: false, validationError: error, draftRevision: (s.draftRevision || 0) + 1 }))} />
       <textarea aria-label="Nội dung tin nhắn" aria-description="Enter để gửi, Shift+Enter để xuống dòng" ref={composer} rows={1}
         placeholder={group ? 'Viết tin nhắn…' : `Nhắn tin cho ${conversation.user?.displayName || 'người nhận'}`}
         value={state.draft} disabled={busy || peerUnavailable} onChange={e => {
           const draft = e.target.value;
-          update(id, s => ({ ...s, draft, draftRevision: (s.draftRevision || 0) + 1, validationError: null }));
+          update(id, s => ({ ...s, draft, confirmSend: false, draftRevision: (s.draftRevision || 0) + 1, validationError: null }));
           if (draft.trim()) realtime.current?.reportTyping(id);
         }}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
@@ -414,8 +432,12 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
       {state.draft.length >= 1800 && <small className={validation.error === 'CONTENT_TOO_LONG' ? 'chat-count--over' : 'chat-count'}>
         {validation.content?.length ?? state.draft.length}/2000
       </small>}
-      {unresolved && <button className="chat-composer-reset" type="button" disabled={busy} onClick={() => update(id, s => ({ ...s, draft: '',
+      {unresolved && <button className="chat-composer-reset" type="button" disabled={busy} onClick={() => update(id, s => ({ ...s, draft: '', image: null, confirmSend: false,
         replyDraft: null, draftRevision: (s.draftRevision || 0) + 1, validationError: null }))}>Soạn tin mới</button>}
+      {state.confirmSend && <div className="dm-warning">
+        <button type="button" disabled={busy} onClick={() => send(null, true)}>Gửi kèm cảnh báo</button>
+        <button type="button" onClick={() => update(id, s => ({ ...s, confirmSend: false, validationError: null }))}>Quay lại sửa</button>
+      </div>}
       {state.validationError && <p role="alert">{state.validationError}</p>}
       {peerUnavailable && <p role="status">Người này hiện không nhận tin mới. Bạn vẫn có thể xem lịch sử và sửa/xóa tin của mình.</p>}
       {unresolved && <p role="alert">Chọn “Thử gửi lại” trên tin chưa xác nhận để tránh gửi trùng.</p>}

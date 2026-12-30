@@ -444,8 +444,22 @@ public sealed class RedisAccessTests(RedisAccessDatabase database) : IClassFixtu
             var serviceAfterRestart = restarted.ServiceProvider.GetRequiredService<IAccountOperator>();
             var replay = await serviceAfterRestart.ExecuteAsync(credential, command, default);
             Assert.True(replay.IsSuccess); Assert.Equal("committed", replay.Value.Phase);
-            // DB commit precedes the final Redis snapshot. The original-command
-            // replay waits for that publication before asserting its final deny reason.
+            // Replay reads the committed DB receipt. Redis may still be publishing
+            // the final snapshot, but the old session must never regain access.
+            var sessions = restarted.ServiceProvider.GetRequiredService<IAuthenticatedSessionReader>();
+            await Wait(async () =>
+            {
+                try
+                {
+                    var access = await sessions.ReadAsync(actor, default);
+                    Assert.False(access.Allowed);
+                    return true;
+                }
+                catch (AccessCheckException error) when (error.Code == "ACCESS_PENDING")
+                {
+                    return false;
+                }
+            });
             Assert.Equal(HttpStatusCode.Unauthorized, (await Me(auth)).StatusCode);
             Assert.Equal(1L, await database.Sql("SELECT count(*) FROM identity.security_events WHERE user_id=@id AND event_type='account_locked'", actor.UserId));
         }

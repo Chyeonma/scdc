@@ -1,0 +1,1102 @@
+{
+  "active": "v3",
+  "facebook_training": {
+    "CLEAN": 1253,
+    "OFFENSIVE": 963,
+    "HATE": 764
+  },
+  "facebook_experiment": {
+    "counts": [
+      63314,
+      2347,
+      5791
+    ],
+    "original": 24046,
+    "extra": 39268,
+    "source": {
+      "tdtu_youtube": 19741,
+      "tdtu_voz": 16547,
+      "facebook": 2980
+    },
+    "classes": {
+      "0": 53138,
+      "2": 6236,
+      "1": 3940
+    },
+    "labels": [
+      "CLEAN",
+      "OFFENSIVE",
+      "HATE"
+    ],
+    "facebook_splits": {
+      "test": 800,
+      "val": 431,
+      "train": 2980
+    },
+    "previous_validation": {
+      "score": 0.7027987042170967,
+      "primary": 0.7334680436980011,
+      "macro_f1": 0.6839386681030253,
+      "accuracy": 0.8687686408180656,
+      "short_balanced_accuracy": 0.6543405870053435,
+      "confusion": [
+        [
+          1799,
+          40,
+          61
+        ],
+        [
+          71,
+          92,
+          36
+        ],
+        [
+          74,
+          26,
+          148
+        ]
+      ],
+      "facebook_macro_f1": 0.5801213462934787,
+      "facebook_accuracy": 0.6241299303944315,
+      "facebook_confusion": [
+        [
+          161,
+          10,
+          8
+        ],
+        [
+          66,
+          39,
+          40
+        ],
+        [
+          15,
+          23,
+          69
+        ]
+      ]
+    },
+    "validation": [
+      {
+        "score": 0.7102737564553634,
+        "primary": 0.7298641783692447,
+        "macro_f1": 0.6776356211143013,
+        "accuracy": 0.8683425649765658,
+        "short_balanced_accuracy": 0.652717991595621,
+        "confusion": [
+          [
+            1800,
+            37,
+            63
+          ],
+          [
+            69,
+            87,
+            43
+          ],
+          [
+            70,
+            27,
+            151
+          ]
+        ],
+        "facebook_macro_f1": 0.6319120687998382,
+        "facebook_accuracy": 0.6612529002320185,
+        "facebook_confusion": [
+          [
+            158,
+            13,
+            8
+          ],
+          [
+            51,
+            57,
+            37
+          ],
+          [
+            9,
+            28,
+            70
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.3,
+          -0.35
+        ],
+        "C": 0.15,
+        "facebook": 0.25,
+        "extra_clean": 0.75,
+        "extra_sensitive": 0.9,
+        "power": 0.85
+      },
+      {
+        "score": 0.7182987427625109,
+        "primary": 0.7298299807591004,
+        "macro_f1": 0.6770474348048713,
+        "accuracy": 0.8674904132935662,
+        "short_balanced_accuracy": 0.6552956968429747,
+        "confusion": [
+          [
+            1800,
+            38,
+            62
+          ],
+          [
+            70,
+            89,
+            40
+          ],
+          [
+            73,
+            28,
+            147
+          ]
+        ],
+        "facebook_macro_f1": 0.6721737907761529,
+        "facebook_accuracy": 0.6937354988399071,
+        "facebook_confusion": [
+          [
+            156,
+            14,
+            9
+          ],
+          [
+            42,
+            69,
+            34
+          ],
+          [
+            7,
+            26,
+            74
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.25,
+          -0.35
+        ],
+        "C": 0.15,
+        "facebook": 0.65,
+        "extra_clean": 0.75,
+        "extra_sensitive": 0.9,
+        "power": 0.85
+      },
+      {
+        "score": 0.7165675935083211,
+        "primary": 0.7254472530804303,
+        "macro_f1": 0.6726820428694101,
+        "accuracy": 0.8666382616105667,
+        "short_balanced_accuracy": 0.6455737658127761,
+        "confusion": [
+          [
+            1802,
+            48,
+            50
+          ],
+          [
+            67,
+            91,
+            41
+          ],
+          [
+            76,
+            31,
+            141
+          ]
+        ],
+        "facebook_macro_f1": 0.6810489552198837,
+        "facebook_accuracy": 0.6960556844547564,
+        "facebook_confusion": [
+          [
+            151,
+            21,
+            7
+          ],
+          [
+            41,
+            76,
+            28
+          ],
+          [
+            5,
+            29,
+            73
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.3,
+          -0.5
+        ],
+        "C": 0.2,
+        "facebook": 1,
+        "extra_clean": 0.16,
+        "extra_sensitive": 0.6,
+        "power": 1
+      },
+      {
+        "score": 0.7108510700379885,
+        "primary": 0.7268658598091907,
+        "macro_f1": 0.6727574915921716,
+        "accuracy": 0.8670643374520665,
+        "short_balanced_accuracy": 0.6518390638874251,
+        "confusion": [
+          [
+            1801,
+            36,
+            63
+          ],
+          [
+            73,
+            82,
+            44
+          ],
+          [
+            73,
+            23,
+            152
+          ]
+        ],
+        "facebook_macro_f1": 0.6467919109531793,
+        "facebook_accuracy": 0.6705336426914154,
+        "facebook_confusion": [
+          [
+            154,
+            16,
+            9
+          ],
+          [
+            49,
+            60,
+            36
+          ],
+          [
+            11,
+            21,
+            75
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.35,
+          -0.4
+        ],
+        "C": 0.1,
+        "facebook": 0.45,
+        "extra_clean": 0.2,
+        "extra_sensitive": 0.4,
+        "power": 0.9
+      },
+      {
+        "score": 0.7141057721391402,
+        "primary": 0.722084347308247,
+        "macro_f1": 0.6684564584022207,
+        "accuracy": 0.8662121857690669,
+        "short_balanced_accuracy": 0.6399623118820826,
+        "confusion": [
+          [
+            1805,
+            36,
+            59
+          ],
+          [
+            74,
+            81,
+            44
+          ],
+          [
+            79,
+            22,
+            147
+          ]
+        ],
+        "facebook_macro_f1": 0.6821914714627128,
+        "facebook_accuracy": 0.703016241299304,
+        "facebook_confusion": [
+          [
+            157,
+            15,
+            7
+          ],
+          [
+            44,
+            66,
+            35
+          ],
+          [
+            6,
+            21,
+            80
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.35,
+          -0.35
+        ],
+        "C": 0.2,
+        "facebook": 1.35,
+        "extra_clean": 0.75,
+        "extra_sensitive": 0.9,
+        "power": 0.85
+      },
+      {
+        "score": 0.7188398795075668,
+        "primary": 0.730616140577226,
+        "macro_f1": 0.6768236190786999,
+        "accuracy": 0.8674904132935662,
+        "short_balanced_accuracy": 0.6597860352490306,
+        "confusion": [
+          [
+            1798,
+            40,
+            62
+          ],
+          [
+            69,
+            87,
+            43
+          ],
+          [
+            71,
+            26,
+            151
+          ]
+        ],
+        "facebook_macro_f1": 0.6717348352289297,
+        "facebook_accuracy": 0.691415313225058,
+        "facebook_confusion": [
+          [
+            154,
+            17,
+            8
+          ],
+          [
+            43,
+            68,
+            34
+          ],
+          [
+            5,
+            26,
+            76
+          ]
+        ],
+        "offsets": [
+          0,
+          -0.4,
+          -0.45
+        ],
+        "C": 0.15,
+        "facebook": 0.8,
+        "extra_clean": 0.4,
+        "extra_sensitive": 0.7,
+        "power": 1
+      }
+    ],
+    "chosen": {
+      "score": 0.7188398795075668,
+      "primary": 0.730616140577226,
+      "macro_f1": 0.6768236190786999,
+      "accuracy": 0.8674904132935662,
+      "short_balanced_accuracy": 0.6597860352490306,
+      "confusion": [
+        [
+          1798,
+          40,
+          62
+        ],
+        [
+          69,
+          87,
+          43
+        ],
+        [
+          71,
+          26,
+          151
+        ]
+      ],
+      "facebook_macro_f1": 0.6717348352289297,
+      "facebook_accuracy": 0.691415313225058,
+      "facebook_confusion": [
+        [
+          154,
+          17,
+          8
+        ],
+        [
+          43,
+          68,
+          34
+        ],
+        [
+          5,
+          26,
+          76
+        ]
+      ],
+      "offsets": [
+        0,
+        -0.4,
+        -0.45
+      ],
+      "C": 0.15,
+      "facebook": 0.8,
+      "extra_clean": 0.4,
+      "extra_sensitive": 0.7,
+      "power": 1
+    },
+    "report": {
+      "CLEAN": {
+        "precision": 0.9240998363338789,
+        "recall": 0.9499474237644585,
+        "f1-score": 0.9368453800684434,
+        "support": 4755.0
+      },
+      "OFFENSIVE": {
+        "precision": 0.4831804281345566,
+        "recall": 0.3969849246231156,
+        "f1-score": 0.43586206896551727,
+        "support": 398.0
+      },
+      "HATE": {
+        "precision": 0.6302083333333334,
+        "recall": 0.5689655172413793,
+        "f1-score": 0.5980230642504119,
+        "support": 638.0
+      },
+      "accuracy": 0.8699706441029184,
+      "macro avg": {
+        "precision": 0.6791628659339229,
+        "recall": 0.6386326218763179,
+        "f1-score": 0.6569101710947909,
+        "support": 5791.0
+      },
+      "weighted avg": {
+        "precision": 0.8614183126976023,
+        "recall": 0.8699706441029184,
+        "f1-score": 0.8650857538707455,
+        "support": 5791.0
+      }
+    },
+    "confusion": [
+      [
+        4517,
+        96,
+        142
+      ],
+      [
+        169,
+        158,
+        71
+      ],
+      [
+        202,
+        73,
+        363
+      ]
+    ],
+    "facebook_test": {
+      "previous": {
+        "report": {
+          "CLEAN": {
+            "precision": 0.6935483870967742,
+            "recall": 0.8905325443786982,
+            "f1-score": 0.7797927461139896,
+            "support": 338.0
+          },
+          "OFFENSIVE": {
+            "precision": 0.625,
+            "recall": 0.3088803088803089,
+            "f1-score": 0.4134366925064599,
+            "support": 259.0
+          },
+          "HATE": {
+            "precision": 0.6050420168067226,
+            "recall": 0.7093596059113301,
+            "f1-score": 0.6530612244897959,
+            "support": 203.0
+          },
+          "accuracy": 0.65625,
+          "macro avg": {
+            "precision": 0.6411968013011656,
+            "recall": 0.6362574863901124,
+            "f1-score": 0.6154302210367485,
+            "support": 800.0
+          },
+          "weighted avg": {
+            "precision": 0.648897355313093,
+            "recall": 0.65625,
+            "f1-score": 0.6290268501464127,
+            "support": 800.0
+          }
+        },
+        "confusion": [
+          [
+            301,
+            16,
+            21
+          ],
+          [
+            106,
+            80,
+            73
+          ],
+          [
+            27,
+            32,
+            144
+          ]
+        ]
+      },
+      "candidate": {
+        "report": {
+          "CLEAN": {
+            "precision": 0.7808219178082192,
+            "recall": 0.8431952662721893,
+            "f1-score": 0.8108108108108109,
+            "support": 338.0
+          },
+          "OFFENSIVE": {
+            "precision": 0.6136363636363636,
+            "recall": 0.5212355212355212,
+            "f1-score": 0.5636743215031316,
+            "support": 259.0
+          },
+          "HATE": {
+            "precision": 0.6604651162790698,
+            "recall": 0.6995073891625616,
+            "f1-score": 0.6794258373205742,
+            "support": 203.0
+          },
+          "accuracy": 0.7025,
+          "macro avg": {
+            "precision": 0.6849744659078842,
+            "recall": 0.6879793922234242,
+            "f1-score": 0.6846369898781722,
+            "support": 800.0
+          },
+          "weighted avg": {
+            "precision": 0.6961550562570593,
+            "recall": 0.7025,
+            "f1-score": 0.6974614353743022,
+            "support": 800.0
+          }
+        },
+        "confusion": [
+          [
+            285,
+            36,
+            17
+          ],
+          [
+            68,
+            135,
+            56
+          ],
+          [
+            12,
+            49,
+            142
+          ]
+        ]
+      }
+    }
+  },
+  "ocr": {
+    "runtime": {
+      "CLEAN": {
+        "OFFENSIVE": 96,
+        "CLEAN": 4512,
+        "HATE": 142,
+        "UNCERTAIN": 5
+      },
+      "OFFENSIVE": {
+        "CLEAN": 169,
+        "OFFENSIVE": 158,
+        "HATE": 71
+      },
+      "HATE": {
+        "HATE": 363,
+        "CLEAN": 202,
+        "OFFENSIVE": 73
+      }
+    },
+    "original": {
+      "count": 90,
+      "exact": 80,
+      "chars": 2346,
+      "edits": 14,
+      "uncertain": 0,
+      "old_correct": 66,
+      "correct": 66,
+      "direct": 68,
+      "same_as_direct": 88
+    },
+    "new": {
+      "count": 180,
+      "exact": 152,
+      "chars": 4730,
+      "edits": 73,
+      "uncertain": 2,
+      "old_correct": 112,
+      "correct": 109,
+      "direct": 111,
+      "same_as_direct": 178
+    },
+    "low_contrast": {
+      "count": 36,
+      "exact": 31,
+      "chars": 950,
+      "edits": 10,
+      "uncertain": 0,
+      "old_correct": 23,
+      "correct": 23,
+      "direct": 23,
+      "same_as_direct": 36
+    },
+    "facebook": {
+      "count": 45,
+      "exact": 43,
+      "chars": 1088,
+      "edits": 4,
+      "uncertain": 0,
+      "old_correct": 27,
+      "correct": 27,
+      "direct": 27,
+      "same_as_direct": 45
+    }
+  },
+  "source_weighted_validation": {
+    "trials": [
+      {
+        "score": 0.709333106820835,
+        "primary": 0.7351625622535419,
+        "macro_f1": 0.6864428703485969,
+        "accuracy": 0.8713250958670643,
+        "short_balanced_accuracy": 0.652717991595621,
+        "confusion": [
+          [
+            1804,
+            37,
+            59
+          ],
+          [
+            72,
+            89,
+            38
+          ],
+          [
+            72,
+            24,
+            152
+          ]
+        ],
+        "facebook_macro_f1": 0.6060152850900069,
+        "facebook_accuracy": 0.6496519721577726,
+        "facebook_confusion": [
+          [
+            163,
+            8,
+            8
+          ],
+          [
+            58,
+            41,
+            46
+          ],
+          [
+            9,
+            22,
+            76
+          ]
+        ],
+        "C": 0.15,
+        "facebook": 0.5,
+        "offensive": 1,
+        "tdtu_clean": 0.75,
+        "power": 0.85,
+        "offsets": [
+          0,
+          -0.38,
+          -0.44
+        ]
+      },
+      {
+        "score": 0.7129091300907071,
+        "primary": 0.7319078933649724,
+        "macro_f1": 0.6824129612971584,
+        "accuracy": 0.8691947166595654,
+        "short_balanced_accuracy": 0.649714988592618,
+        "confusion": [
+          [
+            1800,
+            41,
+            59
+          ],
+          [
+            71,
+            89,
+            39
+          ],
+          [
+            72,
+            25,
+            151
+          ]
+        ],
+        "facebook_macro_f1": 0.636914076993646,
+        "facebook_accuracy": 0.6728538283062645,
+        "facebook_confusion": [
+          [
+            162,
+            10,
+            7
+          ],
+          [
+            53,
+            48,
+            44
+          ],
+          [
+            7,
+            20,
+            80
+          ]
+        ],
+        "C": 0.15,
+        "facebook": 1,
+        "offensive": 1,
+        "tdtu_clean": 0.75,
+        "power": 0.85,
+        "offsets": [
+          0,
+          -0.32,
+          -0.42
+        ]
+      },
+      {
+        "score": 0.7109507189709028,
+        "primary": 0.7348821787274722,
+        "macro_f1": 0.6865720134878588,
+        "accuracy": 0.8721772475500639,
+        "short_balanced_accuracy": 0.649714988592618,
+        "confusion": [
+          [
+            1809,
+            36,
+            55
+          ],
+          [
+            75,
+            88,
+            36
+          ],
+          [
+            75,
+            23,
+            150
+          ]
+        ],
+        "facebook_macro_f1": 0.615224879944625,
+        "facebook_accuracy": 0.6566125290023201,
+        "facebook_confusion": [
+          [
+            164,
+            8,
+            7
+          ],
+          [
+            60,
+            43,
+            42
+          ],
+          [
+            10,
+            21,
+            76
+          ]
+        ],
+        "C": 0.2,
+        "facebook": 0.65,
+        "offensive": 1.2,
+        "tdtu_clean": 0.3,
+        "power": 1,
+        "offsets": [
+          0,
+          -0.38,
+          -0.46
+        ]
+      },
+      {
+        "score": 0.7094772529658329,
+        "primary": 0.7347647836144728,
+        "macro_f1": 0.6860397561812496,
+        "accuracy": 0.8721772475500639,
+        "short_balanced_accuracy": 0.6504586562941445,
+        "confusion": [
+          [
+            1804,
+            35,
+            61
+          ],
+          [
+            68,
+            87,
+            44
+          ],
+          [
+            69,
+            23,
+            156
+          ]
+        ],
+        "facebook_macro_f1": 0.6083271303712726,
+        "facebook_accuracy": 0.6519721577726219,
+        "facebook_confusion": [
+          [
+            162,
+            7,
+            10
+          ],
+          [
+            56,
+            41,
+            48
+          ],
+          [
+            9,
+            20,
+            78
+          ]
+        ],
+        "C": 0.25,
+        "facebook": 0.35,
+        "offensive": 1.3,
+        "tdtu_clean": 0.6,
+        "power": 0.95,
+        "offsets": [
+          0,
+          -0.42,
+          -0.4
+        ]
+      },
+      {
+        "score": 0.7039494401509669,
+        "primary": 0.734208628578184,
+        "macro_f1": 0.6849085468535914,
+        "accuracy": 0.8696207925010652,
+        "short_balanced_accuracy": 0.6543405870053435,
+        "confusion": [
+          [
+            1800,
+            42,
+            58
+          ],
+          [
+            71,
+            93,
+            35
+          ],
+          [
+            71,
+            29,
+            148
+          ]
+        ],
+        "facebook_macro_f1": 0.5829126864420983,
+        "facebook_accuracy": 0.6241299303944315,
+        "facebook_confusion": [
+          [
+            160,
+            10,
+            9
+          ],
+          [
+            63,
+            43,
+            39
+          ],
+          [
+            14,
+            27,
+            66
+          ]
+        ],
+        "C": 0.15,
+        "facebook": 0.18,
+        "offensive": 1.15,
+        "tdtu_clean": 0.75,
+        "power": 0.85,
+        "offsets": [
+          0,
+          -0.32,
+          -0.46
+        ]
+      }
+    ],
+    "chosen": {
+      "score": 0.7039494401509669,
+      "primary": 0.734208628578184,
+      "macro_f1": 0.6849085468535914,
+      "accuracy": 0.8696207925010652,
+      "short_balanced_accuracy": 0.6543405870053435,
+      "confusion": [
+        [
+          1800,
+          42,
+          58
+        ],
+        [
+          71,
+          93,
+          35
+        ],
+        [
+          71,
+          29,
+          148
+        ]
+      ],
+      "facebook_macro_f1": 0.5829126864420983,
+      "facebook_accuracy": 0.6241299303944315,
+      "facebook_confusion": [
+        [
+          160,
+          10,
+          9
+        ],
+        [
+          63,
+          43,
+          39
+        ],
+        [
+          14,
+          27,
+          66
+        ]
+      ],
+      "C": 0.15,
+      "facebook": 0.18,
+      "offensive": 1.15,
+      "tdtu_clean": 0.75,
+      "power": 0.85,
+      "offsets": [
+        0,
+        -0.32,
+        -0.46
+      ]
+    }
+  },
+  "source_weighted_test": {
+    "report": {
+      "CLEAN": {
+        "precision": 0.9267692307692308,
+        "recall": 0.9501577287066246,
+        "f1-score": 0.9383177570093458,
+        "support": 4755.0
+      },
+      "OFFENSIVE": {
+        "precision": 0.4702549575070821,
+        "recall": 0.41708542713567837,
+        "f1-score": 0.4420772303595206,
+        "support": 398.0
+      },
+      "HATE": {
+        "precision": 0.6234458259325044,
+        "recall": 0.5501567398119123,
+        "f1-score": 0.5845129059117402,
+        "support": 638.0
+      },
+      "accuracy": 0.8694525988603005,
+      "macro avg": {
+        "precision": 0.6734900047362724,
+        "recall": 0.6391332985514051,
+        "f1-score": 0.6549692977602023,
+        "support": 5791.0
+      },
+      "weighted avg": {
+        "precision": 0.8619767919772837,
+        "recall": 0.8694525988603005,
+        "f1-score": 0.8652334495310341,
+        "support": 5791.0
+      }
+    },
+    "confusion": [
+      [
+        4518,
+        97,
+        140
+      ],
+      [
+        160,
+        166,
+        72
+      ],
+      [
+        197,
+        90,
+        351
+      ]
+    ],
+    "facebook_test": {
+      "report": {
+        "CLEAN": {
+          "precision": 0.7075471698113207,
+          "recall": 0.8875739644970414,
+          "f1-score": 0.7874015748031497,
+          "support": 338.0
+        },
+        "OFFENSIVE": {
+          "precision": 0.6323529411764706,
+          "recall": 0.33204633204633205,
+          "f1-score": 0.43544303797468353,
+          "support": 259.0
+        },
+        "HATE": {
+          "precision": 0.6083333333333333,
+          "recall": 0.7192118226600985,
+          "f1-score": 0.6591422121896162,
+          "support": 203.0
+        },
+        "accuracy": 0.665,
+        "macro avg": {
+          "precision": 0.6494111481070415,
+          "recall": 0.646277373067824,
+          "f1-score": 0.6273289416558164,
+          "support": 800.0
+        },
+        "weighted avg": {
+          "precision": 0.6580275272844988,
+          "recall": 0.665,
+          "f1-score": 0.6409091852417497,
+          "support": 800.0
+        }
+      },
+      "confusion": [
+        [
+          300,
+          18,
+          20
+        ],
+        [
+          99,
+          86,
+          74
+        ],
+        [
+          25,
+          32,
+          146
+        ]
+      ]
+    },
+    "original": 66,
+    "new": 110,
+    "facebook": 25
+  }
+}

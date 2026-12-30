@@ -76,7 +76,8 @@ internal sealed class MessageHistory(IHistoryData data, IMessagingAuthority acce
                 m.ConversationSequence.ToString(CultureInfo.InvariantCulture), m.Version.ToString(CultureInfo.InvariantCulture),
                 m.DeletedAt is null ? m.Content : null, m.CreatedAt, m.EditedAt, m.DeletedAt,
                 m.DeletedAt is null ? likes?.GetValueOrDefault(m.Id, new MessageLikes(0, false)) : null,
-                m.DeletedAt is null && m.ReplyToMessageId is Guid replyId ? replies.GetValueOrDefault(replyId) : null)).ToArray();
+                m.DeletedAt is null && m.ReplyToMessageId is Guid replyId ? replies.GetValueOrDefault(replyId) : null,
+                m.DeletedAt is null ? m.Moderation : null)).ToArray();
             string Protect(string mode, long pos, DateTimeOffset cursorExpires) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(1, request.ActorId,
                 request.ConversationId, request.Limit, scope, mode, pos, frontier, cursorExpires)));
             var more = rows.Count > request.Limit;
