@@ -2,7 +2,7 @@
 
 Thành viên có quyền xem một phòng chữ có thể đọc lịch sử, gửi tin, sửa và xóa tin của mình, và nhận tin mới theo thời gian thực. Khi mất quyền, họ ngừng nhận tin của phòng đó.
 
-**Trạng thái:** chưa có. Nền `900e226` đã có ChatHub và outbox cho DM, và Community đã có tạo phòng, ACL, guard. Nhưng chưa có: ghi tin phòng, `SubscribeChannel`, `UnsubscribeChannel`, sự kiện `ChannelMessageChanged`. MVP chuyển phần lịch sử, gửi, nhận và mất quyền sang v1 ([MVP](../../releases/mvp.md#community-scope)); sửa và xóa (UC-COM-24) cũng thuộc v1.
+**Trạng thái:** nhánh triển khai `feat/channel-messaging` đã có đọc lịch sử có cursor (`COM-W01`), gửi/gửi lại nguyên tử kèm outbox (`COM-W02`), giao diện phòng chat nối API thật (`COM-W03`), nhận tin thời gian thực và bù nhiều trang khi mất kết nối (`COM-W04`, [hồ sơ COM-W04](../../records/verification/messaging/com-w04-2026-12-02.md)), đầy đủ thu hồi quyền xem phòng `< 5s` kèm kiểm thử tranh chấp và dừng an toàn (`COM-W05`, [hồ sơ COM-W05](../../records/verification/messaging/com-w05-2026-12-02.md)) và sửa/xóa tin phòng theo quyền tác giả, CAS `expectedVersion`, tombstone cùng outbox (`COM-W12`, UC-COM-24, [hồ sơ COM-W12](../../records/verification/messaging/com-w12-2026-12-08.md)). Nghiệm thu toàn luồng bốn service (`COM-W06`), xóa phòng (`COM-W08`) và rời server (`COM-W11`) thuộc các thẻ kế tiếp của v1 ([MVP](../../releases/mvp.md#community-scope)).
 
 **Người phụ trách:** Sáng (tin phòng và giao diện liên quan); Vg (Community, quyền, vòng đời phòng). Xem [phân công](../../project/planning.md#team).
 

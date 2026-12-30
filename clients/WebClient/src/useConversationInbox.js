@@ -59,6 +59,12 @@ export function useConversationInbox(actorId, listConversations = listDirectConv
     load(null, [conversation]);
   }, [actorId, load]);
   const refreshInBackground = useCallback((count, selectedId) => load(null, [], { count, selectedId }), [load]);
+  function removed(id) {
+    setState(previous => previous.actorId === actorId
+      ? { ...previous, items: previous.items.filter(item => item.id !== id) }
+      : previous);
+    return load();
+  }
   return { ...visible, refresh: () => load(), loadMore: () => load(visible.nextCursor),
-    retry: () => load(visible.retryCursor), opened, refreshInBackground };
+    retry: () => load(visible.retryCursor), opened, removed, refreshInBackground };
 }

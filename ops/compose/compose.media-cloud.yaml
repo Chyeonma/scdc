@@ -52,6 +52,8 @@ services:
     restart: unless-stopped
 
   web-client:
+    environment:
+      SCDC_MEDIA_CONNECT_SOURCES: https://*.livekit.cloud wss://*.livekit.cloud
     depends_on:
       media-service:
         condition: service_started
@@ -61,16 +63,16 @@ volumes:
 
 secrets:
   media_database_admin_password:
-    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME}/.local/share/scdc/media-cloud-secrets}/media_database_admin_password
+    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/media-cloud-secrets}/media_database_admin_password
   media_database_password:
-    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME}/.local/share/scdc/media-cloud-secrets}/media_database_password
+    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/media-cloud-secrets}/media_database_password
   livekit_url:
-    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME}/.local/share/scdc/media-cloud-secrets}/livekit_url
+    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/media-cloud-secrets}/livekit_url
   livekit_api_key:
-    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME}/.local/share/scdc/media-cloud-secrets}/livekit_api_key
+    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/media-cloud-secrets}/livekit_api_key
   livekit_api_secret:
-    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME}/.local/share/scdc/media-cloud-secrets}/livekit_api_secret
+    file: ${SCDC_MEDIA_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/media-cloud-secrets}/livekit_api_secret
   rpc_media_certificate:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/media-service.crt
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/media-service.crt
   rpc_media_private_key:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/media-service.key
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/media-service.key

@@ -54,15 +54,23 @@ export function createDmRealtime({ getToken, isCurrent, onState, onRevoked, onPr
       if (target.buffer.size > 1000) { target.buffer.clear(); selected = null; onState('offline'); void hub.stop(); }
     }
   });
-  hub.on('GroupTyping', event => {
+  const receiveTyping = (event, group) => {
     const target = selected;
-    if (target && current(target) && subscribed === target.id && event?.conversationId === target.id && event.userId)
+    if (target && current(target) && target.group === group && subscribed === target.id
+      && event?.conversationId === target.id && typeof event.userId === 'string' && event.userId)
       target.onTyping?.(event);
-  });
+  };
+  hub.on('GroupTyping', event => receiveTyping(event, true));
+  hub.on('DirectTyping', event => receiveTyping(event, false));
   hub.on('GroupLikesChanged', event => {
     const target = selected;
     if (target && current(target) && subscribed === target.id && event?.conversationId === target.id && event.messageId)
       target.onLikesChanged?.(event);
+  });
+  hub.on('MessageReactionsChanged', event => {
+    const target = selected;
+    if (target && current(target) && subscribed === target.id && event?.conversationId === target.id && event.messageId)
+      target.onReactionsChanged?.(event);
   });
   hub.on('AccessRevoked', event => {
     if (closed || !isCurrent() || !event || !['session','user','conversation'].includes(event.scope)) return;
@@ -84,9 +92,9 @@ export function createDmRealtime({ getToken, isCurrent, onState, onRevoked, onPr
     subscribed = null;
     if (selected && !closed && isCurrent()) void select(selected.id, selected);
   });
-  function select(id, { onMessage, loadHistory, onTyping, onLikesChanged } = {}) {
+  function select(id, { onMessage, loadHistory, onTyping, onLikesChanged, onReactionsChanged, group = false } = {}) {
     if (id !== selected?.id) lastTypingAt = 0;
-    const target = id ? { id, onMessage, loadHistory, onTyping, onLikesChanged, ready: false, buffer: new Map() } : null;
+    const target = id ? { id, onMessage, loadHistory, onTyping, onLikesChanged, onReactionsChanged, group, ready: false, buffer: new Map() } : null;
     selected = target;
     transition = transition.catch(() => {}).then(async () => {
       if (closed || !isCurrent() || selected !== target) return;
@@ -125,7 +133,7 @@ export function createDmRealtime({ getToken, isCurrent, onState, onRevoked, onPr
     if (!selected || !current(selected) || selected.id !== id || subscribed !== id
       || hub.state !== HubConnectionState.Connected || now - lastTypingAt < 2200) return;
     lastTypingAt = now;
-    void hub.invoke('ReportGroupTyping', { conversationId: id }).catch(() => {});
+    void hub.invoke(selected.group ? 'ReportGroupTyping' : 'ReportDirectTyping', { conversationId: id }).catch(() => {});
   }
   return { select, flush, reportTyping, stop() { closed = true; clearTimeout(retry); selected = null; subscribed = null; return hub.stop(); } };
 }

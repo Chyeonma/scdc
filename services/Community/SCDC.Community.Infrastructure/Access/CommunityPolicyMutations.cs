@@ -15,6 +15,7 @@ internal sealed class CommunityPolicyMutations(RolePolicyWriter roles, ChannelPo
         CommunityPolicyCommand command, IdentityPermit permit, Guid? operation, CancellationToken ct) => command.Kind switch
         {
             "channel_access" => channels.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceChannelAccessCommand>(), permit, operation, ct),
+            "channel_delete" => channels.DeleteAsync(local, actor, server, command.ResourceId, command.Read<string>(), permit, operation, ct),
             "role_update" => roles.UpdatePolicyAsync(local, actor, server, command.ResourceId, command.Read<UpdateRoleCommand>(), permit, operation, ct),
             "role_delete" => roles.DeletePolicyAsync(local, actor, server, command.ResourceId, command.Read<string>(), permit, operation, ct),
             "member_roles" => roles.ReplacePolicyAsync(local, actor, server, command.ResourceId, command.Read<ReplaceMemberRolesCommand>(), permit, operation, ct),

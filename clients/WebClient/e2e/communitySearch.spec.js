@@ -65,7 +65,7 @@ test('real search → public preview → join → same query → own list on mob
   await cards(page).first().getByRole('button').click();
   await expect(page.getByText('Bạn chưa tham gia cộng đồng này.')).toBeVisible();
   await page.getByRole('button', { name: 'Tham gia cộng đồng', exact: true }).click();
-  await expect(page.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Phòng cộng đồng', exact: true })).toBeVisible();
   expect(posts).toBe(1);
   await page.getByRole('button', { name: '← Kết quả tìm kiếm' }).click();
   await expect(cards(page)).toHaveCount(2);

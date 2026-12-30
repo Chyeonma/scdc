@@ -2,7 +2,7 @@
 
 Khi một người bị đăng xuất, bị khóa tài khoản, rời server hay mất quyền xem phòng, hệ thống phải cắt mọi đường truy cập của họ: request HTTP mới, thao tác ghi, kết nối chat và media đang mở. Trang này mô tả yêu cầu thời gian, trách nhiệm của từng service, và thiết kế v1 khi các service tách rời nhau.
 
-**Trạng thái:** S2-06 đến S2-10 đã triển khai Redis, permit/fence, coordinator Identity/Community và transaction riêng trong process. S2-11 thu hẹp quyền DB, đặt timeout trước advisory lock và chặn adapter reader treo bằng deadline tại watchdog; [hồ sơ S2-11](../records/verification/architecture/s2-11-2026-11-25.md) ghi kiểm chứng registry, lỗi và lệch đồng hồ. Thiết kế triển khai S2-02 nằm [bên dưới](#s2-02-protocol); transport giữa các service thuộc STEP-3.
+**Trạng thái:** S2-06 đến S2-10 đã triển khai Redis, permit/fence, coordinator Identity/Community và transaction riêng; S2-11 thu hẹp quyền DB và chặn reader treo ([hồ sơ S2-11](../records/verification/architecture/s2-11-2026-11-25.md)). Trên nhánh `feat/channel-messaging`, [COM-W04](../records/verification/messaging/com-w04-2026-12-02.md) và [COM-W05](../records/verification/messaging/com-w05-2026-12-02.md) đã hoàn thiện và kiểm chứng qua mTLS 3-service cùng E2E 4-service việc cắt kết nối chat phòng trong `< 5 giây` cho ACL, vai trò (UC-COM-20, 21), epoch, phiên, tài khoản và sập authority; Media (DEC-099) cần bằng chứng riêng. Thiết kế triển khai S2-02 nằm [bên dưới](#s2-02-protocol).
 
 Cách tính quyền xem [quyền truy cập Community](../features/community/access-control.md); vòng đời phiên xem [tài khoản](../features/accounts/README.md).
 

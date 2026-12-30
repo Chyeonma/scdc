@@ -17,8 +17,13 @@ internal static class ReplyPreviews
     private static IQueryable<MessageReply> Query(MessagingDbContext db, Guid spaceId, Guid[] ids) =>
         db.Messages.AsNoTracking().Where(m => m.SpaceId == spaceId && ids.Contains(m.Id))
             .Select(m => new MessageReply(m.Id, (Guid?)m.AuthorUserId ?? Guid.Empty,
-                m.DeletedAt != null || m.Content == null ? null :
-                m.Metadata.GetProperty("aiAction").GetString() == "HIDE" || m.Metadata.GetProperty("aiAction").GetString() == "WARN"
-                    ? "Nội dung có cảnh báo" : m.Content.Length > 160 ? m.Content.Substring(0, 160) : m.Content,
+                Preview(m.DeletedAt != null ? null : m.Content, m.Metadata.GetProperty("aiAction").GetString()),
                 m.DeletedAt != null));
+
+    private static string? Preview(string? content, string? action)
+    {
+        if (content is null) return null;
+        if (action is "HIDE" or "WARN") return "N?i dung c? c?nh b?o";
+        return content.Length > 160 ? content[..(char.IsHighSurrogate(content[159]) ? 159 : 160)] : content;
+    }
 }

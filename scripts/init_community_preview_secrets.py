@@ -45,7 +45,7 @@ def initialize(directory: Path) -> None:
                   base64.b64encode(secrets.token_bytes(32)).decode() + '\n', public]
         for name, value in zip(FILES, values):
             descriptor = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, 'w') as stream:
+            with os.fdopen(descriptor, 'w', encoding="utf-8", newline="\n") as stream:
                 stream.write(value)
     # The parent remains private; individual Compose secret mounts are readable by app/PG UIDs.
     for name in FILES:

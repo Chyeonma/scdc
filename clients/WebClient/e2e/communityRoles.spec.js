@@ -22,7 +22,8 @@ async function managed(page, request) {
   await page.locator('.auth-form').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Cộng đồng của tôi' })).toBeVisible();
   await page.goto(`/#community/${server.id}`);
-  await page.getByRole('button', { name: 'Quản lý vai trò và thành viên' }).click();
+  await page.getByRole('button', { name: 'Cài đặt trang', exact: true }).click();
+  await page.getByRole('button', { name: 'Quản lý vai trò và thành viên', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Vai trò và thành viên' })).toBeVisible();
   await expect(page.getByLabel('Tên vai trò', { exact: true })).toBeEnabled();
   return { owner, server };

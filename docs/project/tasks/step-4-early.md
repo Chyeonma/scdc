@@ -25,6 +25,7 @@ Quy tắc khi nhận việc ở đây:
 - Xong khi: chuyển được giữa dữ liệu giả và API bằng một chỗ cấu hình; Sáng review xong giao diện.
 - Phụ thuộc: không.
 - Khả năng bắt đầu: **Có thể làm ngay — 2026-11-24**. Chỉ làm giao diện và dữ liệu giả theo hợp đồng; nối API thật thuộc COM-W03 sau STEP-3.
+- Kết quả: **Đã triển khai và kiểm chứng cục bộ — 2026-12-26; chờ Sáng review giao diện.** Thêm công tắc cấu hình duy nhất `channelChatConfig.js` (`VITE_CHANNEL_CHAT_MODE=mock|api`), dữ liệu giả 5 phòng/65 tin phân trang, thanh kịch bản lỗi/thử lại/timeout/409/403, lỗi tải lịch sử, nhận tin mẫu, mất quyền và xóa phòng trực tiếp trên `ChannelChat` tái sử dụng thành phần DM. 133/133 unit test, 3/3 Playwright E2E `e4-02-mock` (Edge, gồm mobile `390×844`) và cả hai bản build mock/api đạt. [Hồ sơ E4-02](../../records/verification/messaging/e4-02-2026-12-26.md).
 
 ## E4-03 · Prototype phòng thoại trên trình duyệt (MEDIA-GAP-05)
 - Nhãn: UI/UX

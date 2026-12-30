@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { THEME_PRESETS } from '../src/theme/palette.js';
+import { cookieTransport, enterBrowserSession } from './browserSession.js';
 
 const password = 'MediaCall!Test123';
 async function account(request) {
@@ -24,29 +25,32 @@ async function tab(browser, session, { blockAudio = false } = {}) {
       return play.apply(this, args);
     };
   });
-  await context.addInitScript(session => {
-    localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session));
+  await context.addInitScript(() => {
     // Observe real Chromium transports without exposing SDK internals in production code.
     window.__mediaTestPeers = [];
     const Native = window.RTCPeerConnection;
     window.RTCPeerConnection = class extends Native {
       constructor(...args) { super(...args); window.__mediaTestPeers.push(this); }
     };
-  }, session);
-  const page = await context.newPage(); let instance; const cloudSockets = [];
+  });
+  const page = await context.newPage(); let instance; let authorization; const cloudSockets = [];
   page.on('websocket', socket => {
     if (new URL(socket.url()).hostname.endsWith('.livekit.cloud')) cloudSockets.push(true);
   });
   page.on('request', request => {
-    if (request.url().includes('/api/v1/media/state?')) instance = new URL(request.url()).searchParams.get('clientInstanceId');
+    if (request.url().includes('/api/v1/media/state?')) {
+      instance = new URL(request.url()).searchParams.get('clientInstanceId');
+      authorization = request.headers().authorization;
+    }
   });
-  await page.goto('/#home');
+  await enterBrowserSession(page, session, '/#home');
   await expect.poll(() => instance, { timeout: 20000 }).toBeTruthy();
-  const api = async (path, body, method = 'POST') => page.evaluate(async ({ path, body, method }) => {
-    const session = JSON.parse(localStorage.getItem('scdc.chat.session.v1'));
-    const result = await fetch(`/api/v1/media${path}`, { method, headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-    return { status: result.status, body: await result.json().catch(() => null) };
-  }, { path, body, method });
+  const api = async (path, body, method = 'POST') => {
+    const result = await context.request.fetch(`/api/v1/media${path}`, {
+      method, headers: { Authorization: authorization }, data: body ?? undefined,
+    });
+    return { status: result.status(), body: await result.json().catch(() => null) };
+  };
   await expect.poll(async () => (await api(`/state?clientInstanceId=${instance}`, null, 'GET')).status, { timeout: 20000 }).toBe(200);
   return { context, page, get instance() { return instance; }, session, api, cloudSockets, close: () => context.close(), state: async () => (await api(`/state?clientInstanceId=${instance}`, null, 'GET')).body.call };
 }
@@ -317,7 +321,11 @@ test('main DM and group messaging remain usable and group headers do not expose 
 });
 
 test('two recipient tabs race: exactly one owner; outsider, other tab and forged grants denied', async ({ browser, request }) => {
-  const { a, b } = await pair(browser, request); const other = await tab(browser, b.session); const outsider = await tab(browser, await account(request));
+  const { a, b } = await pair(browser, request);
+  const login = await request.post('/api/v1/auth/login', { data: { login: b.session.user.username, password } });
+  expect(login.status()).toBe(200);
+  const other = await tab(browser, await login.json());
+  const outsider = await tab(browser, await account(request));
   try {
     await start(a, b); const call = await b.state();
     expect((await action(outsider, call, 'accept')).status).toBe(404);
@@ -341,7 +349,7 @@ test('revoking the real session ends the call and Cloud rejects the stale partic
     await start(a, b); await accept(a, b); const call = await a.state();
     const grant = await a.api(`/calls/${call.id}/connection`, { clientInstanceId: a.instance }); expect(grant.status).toBe(200);
     const revokedAt = Date.now();
-    expect((await request.post('/api/v1/auth/logout', { data: { refreshToken: b.session.refreshToken } })).ok()).toBeTruthy();
+    expect((await b.context.request.post('/api/v1/auth/logout', { headers: cookieTransport, data: {} })).ok()).toBeTruthy();
     await expect(dialog(a).getByText(/Phiên đăng nhập của một người đã kết thúc|Quyền truy cập đang thay đổi/)).toBeVisible({ timeout: 10000 });
     console.log(`Session revocation reached the caller UI after ${Date.now() - revokedAt}ms`);
     expect(Date.now() - revokedAt).toBeLessThan(10000);

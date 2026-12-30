@@ -19,7 +19,11 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.directory = Path(temporary.name)
         self.env_file = self.directory / "stack.env"
         self.env_file.write_text("")
-        self.environment = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
+        self.environment = {
+            key: os.environ[key]
+            for key in ("PATH", "HOME", "LANG", "SystemRoot", "USERPROFILE", "ProgramFiles")
+            if key in os.environ
+        }
         self.environment.update(
             COMMUNITY_OPERATION_KEY="Y29tcG9zZS10ZXN0LW9ubHkta2V5LWF0LWxlYXN0LTMyLWJ5dGVz",
             SCDC_COMMUNITY_ROLLBACK_IMAGE="example.invalid/verified-legacy:test",
@@ -43,6 +47,7 @@ class ServiceEnvironmentTests(unittest.TestCase):
                                 "ops/compose/compose.moderation.local.yaml", "ops/compose/compose.moderation.media-local.yaml")
         web = services["web-client"]
         self.assertEqual(web["build"]["args"]["VITE_MEDIA_ENABLED"], "true")
+        self.assertEqual(web["environment"]["SCDC_MEDIA_CONNECT_SOURCES"], "https://*.livekit.cloud wss://*.livekit.cloud")
         self.assertEqual([str(port["published"]) for port in web["ports"]], ["3001"])
         self.assertIn("media-service", web["depends_on"])
         self.assertFalse(services["media-service"].get("ports"))

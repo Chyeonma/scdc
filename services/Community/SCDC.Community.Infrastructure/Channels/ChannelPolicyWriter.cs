@@ -10,6 +10,23 @@ namespace SCDC.Modules.Community.Infrastructure.Channels;
 
 internal sealed class ChannelPolicyWriter(CommunityChannelGuard guard, ChannelReader reader, ChannelPersistence writes)
 {
+    internal async Task<object?> DeleteAsync(RelationalWorkScope scope, AccountActor actor, Guid server, Guid channel,
+        string expectedVersion, IdentityPermit permit, Guid? acceptedOperation, CancellationToken ct)
+    {
+        var expected = Version(expectedVersion, "expectedVersion");
+        var lease = await guard.AcquireCoreAsync(scope, actor, server, channel, true, "manage_channels", ct, permit, acceptedOperation);
+        if (lease.Channel.Version != expected)
+            throw PermissionFailure.Conflict("VERSION_CONFLICT", "The channel has changed. Reload before deleting.");
+        if (lease.Channel.View.Kind != "text") throw Invalid("kind", "Only text channels can be deleted.");
+        Capacity(lease.Server, lease.Channel.Version, lease.Channel.AccessVersion);
+        await Write(scope, """
+            UPDATE community.channels SET status=3, deleted_at=clock_timestamp(), access_version=access_version+1
+            WHERE space_id=@channel AND server_id=@server
+            """, ct, ("channel", channel), ("server", server));
+        await writes.ChangedAsync(scope, server, channel, lease.Server, "channel_deleted", lease.Channel.AccessVersion + 1, ct);
+        return true;
+    }
+
     internal async Task<object?> ReplacePolicyAsync(RelationalWorkScope scope, AccountActor actor, Guid server, Guid channel, ReplaceChannelAccessCommand command, IdentityPermit permit, Guid? acceptedOperation, CancellationToken ct)
     {
         var expected = Version(command.ExpectedAccessVersion, "expectedAccessVersion");
