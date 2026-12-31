@@ -11,7 +11,8 @@ internal sealed class ChannelMessageMutator(
     IChannelMessageData data,
     IMessagingChannelAuthority access,
     IMessagingProfiles profiles,
-    TimeProvider clock) : IChannelMessageMutator
+    TimeProvider clock,
+    IContentDetector? detector = null) : IChannelMessageMutator
 {
     public async Task<Result<ChannelMessageResponse>> MutateAsync(MutateChannelMessage command, CancellationToken cancellationToken)
     {
@@ -42,6 +43,9 @@ internal sealed class ChannelMessageMutator(
         try
         {
             var actor = new AuthenticatedSession(command.ActorId, command.SessionId, command.SecurityStamp, command.AccessExpiresAt);
+            var review = new Review();
+            if (!command.Delete && TextContent.Validate(command.Content) is { Error: null, Content: { } body })
+                review = await Review.CheckAsync(detector, body, null, command.Confirmed, cancellationToken);
             var purpose = command.Delete ? IdentityPurpose.ChannelDeleteOwn : IdentityPurpose.ChannelEditOwn;
 
             var (identityPermit, communityPermit) = await access.AcquireAsync(
@@ -85,6 +89,9 @@ internal sealed class ChannelMessageMutator(
                 {
                     var validated = TextContent.Validate(command.Content);
                     if (validated.Error is not null) return Fail(validated.Error);
+                    if (message.Action is "IMAGE" or "HIDE")
+                        return Fail(Error.Validation("IMAGE_EDIT_DISABLED", "Send the image again to change the caption."));
+                    if (review.Error is not null) return Fail(review.Error);
                     content = validated.Content;
                 }
 
@@ -96,6 +103,7 @@ internal sealed class ChannelMessageMutator(
                     // PostgreSQL stores microseconds; truncate sub-microsecond ticks for deterministic round-trips.
                     var now = new DateTimeOffset(time.Ticks - time.Ticks % 10, time.Offset);
                     message.Version++;
+                    review.Apply(message);
                     message.Content = content;
                     if (command.Delete) message.DeletedAt = now;
                     else message.EditedAt = now;
@@ -132,7 +140,7 @@ internal sealed class ChannelMessageMutator(
                 message.DeletedAt is null ? message.Content : null,
                 message.CreatedAt,
                 message.EditedAt,
-                message.DeletedAt);
+                message.DeletedAt, message.Action);
 
             await owner.CommitAsync(cancellationToken);
             return Result.Success(response);

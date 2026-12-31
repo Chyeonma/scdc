@@ -35,6 +35,10 @@ class Stack:
                          "-f", str(ROOT / "compose.yaml")]
         if self.development:
             self.command += ["-f", str(ROOT / "compose.dev.yaml")]
+        self.moderation = (self.development and not self.messaging_rollback
+                           and self.environment.get("SCDC_MODERATION", "1") == "1")
+        if self.moderation:
+            self.command += ["-f", str(ROOT / "ops/compose/compose.moderation.yaml")]
         if self.sample:
             self.command += ["-f", str(ROOT / "ops/compose/compose.sample.yaml")]
         if self.media:
@@ -142,6 +146,15 @@ class Stack:
                             str(Path(mounts[mount]["file"]).parent), "--label-for-containers", *arguments],
                            cwd=ROOT, env=self.environment, check=True)
 
+    def prepare_models(self):
+        models = ROOT / ".local" / "ai" / "models"
+        required = ("image.onnx", "det.onnx", "vi.onnx", "vi.yml", "svm.joblib")
+        if all((models / name).is_file() and (models / name).stat().st_size for name in required):
+            return
+        print("Preparing moderation models for first use. This requires network access.", flush=True)
+        self.run("build", "moderation-prepare")
+        self.tool("moderation-prepare")
+
     def execute(self, action):
         if action in ("setup", "migrate") and (self.rollback or self.messaging_rollback):
             raise ValueError("Rollback uses verified owner images: run up with ROLLBACK=1; do not prepare or migrate it")
@@ -151,6 +164,8 @@ class Stack:
                 if not self.development:
                     raise ValueError("setup builds local images; use migrate and up with DEV=0 for prebuilt images")
                 self.run("build")
+            if self.moderation and action in ("setup", "up"):
+                self.prepare_models()
             if action != "preflight":
                 # Offline updates: leave every writer stopped if any gate or migration fails.
                 self.run("stop", *self.writers)

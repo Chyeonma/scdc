@@ -11,6 +11,44 @@ namespace SCDC.Api.Tests.Messaging;
 
 public sealed class ChannelMessageSenderUnitTests
 {
+    private sealed class Detector(Harness h) : IContentDetector
+    {
+        public int Calls { get; private set; }
+        public Task<Detection> CheckAsync(string text, byte[]? image, CancellationToken token)
+        {
+            Assert.False(h.ActiveTx);
+            Calls++;
+            return Task.FromResult(image is null
+                ? new Detection("HATE", null, null, null)
+                : new Detection("CLEAN", new("NSFW"), new("NO_TEXT", false), "sanitized"));
+        }
+    }
+
+    [Fact]
+    public async Task Channel_checks_images_and_text_before_commit_and_replays_without_inference()
+    {
+        var h = new Harness();
+        var detector = new Detector(h);
+        var sender = new ChannelMessageSender(h, h, h, h, h.Clock, detector);
+        var request = h.Cmd(Guid.NewGuid(), "[Ảnh]") with { Image = [1, 2] };
+        Assert.Equal("MODERATION_UNAVAILABLE", (await h.Sut.SendAsync(request, default)).Error.Code);
+        Assert.Equal("CONTENT_REJECTED", (await sender.SendAsync(h.Cmd(Guid.NewGuid(), "blocked"), default)).Error.Code);
+        Assert.Equal("CONFIRMATION_REQUIRED", (await sender.SendAsync(request, default)).Error.Code);
+        Assert.Empty(h.Messages);
+        var confirmed = request with { Confirmed = true };
+        var sent = await sender.SendAsync(confirmed, default);
+        Assert.True(sent.IsSuccess, sent.Error.Code);
+        Assert.Equal("HIDE", sent.Value.Moderation);
+        Assert.Equal("sanitized", Assert.Single(h.Messages).Metadata.GetProperty("aiImage").GetString());
+        Assert.DoesNotContain("sanitized", JsonSerializer.Serialize(sent.Value));
+        var again = await sender.SendAsync(confirmed, default);
+        Assert.Equal(sent.Value.Id, again.Value.Id);
+        var changed = await sender.SendAsync(confirmed with { Image = [3] }, default);
+        Assert.Equal("OPERATION_CONFLICT", changed.Error.Code);
+        Assert.Equal(3, detector.Calls);
+        Assert.Single(h.Messages);
+    }
+
     [Fact]
     public async Task New_send_allocates_sequence_normalizes_line_endings_writes_privacy_safe_outbox_and_replays_current_state()
     {

@@ -152,7 +152,7 @@ internal sealed class ChannelMessageHistory(
                 m.DeletedAt is null ? m.Content : null,
                 m.CreatedAt,
                 m.EditedAt,
-                m.DeletedAt)).ToArray();
+                m.DeletedAt, m.DeletedAt is null ? m.Moderation : null)).ToArray();
 
             string Protect(string mode, long pos, DateTimeOffset cursorExpires) => cursors.Protect(CursorPurpose, JsonSerializer.Serialize(new Cursor(
                 1,

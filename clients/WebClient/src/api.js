@@ -592,8 +592,11 @@ function messagesPath(id, group) {
   return `/${group ? 'group-conversations' : 'direct-conversations'}/${id}/messages`;
 }
 
-export function messageMedia(conversationId, messageId, { group, expectedActorId, signal, version }) {
-  const path = messagesPath(conversationId, group) + '/' + messageId;
+export function messageMedia(conversationId, messageId, { group, serverId, expectedActorId, signal, version }) {
+  const base = serverId
+    ? `/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(conversationId)}/messages`
+    : messagesPath(conversationId, group);
+  const path = base + '/' + encodeURIComponent(messageId);
   return version
     ? api(path + '/feedback?version=' + encodeURIComponent(version), { method: 'POST', signal, expectedActorId, retry: false })
     : api(path + '/image', { signal, expectedActorId });

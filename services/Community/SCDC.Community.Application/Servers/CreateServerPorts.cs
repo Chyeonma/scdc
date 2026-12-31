@@ -35,7 +35,8 @@ internal interface IServerCreationTransaction : IAsyncDisposable
     Task CommitAsync(CancellationToken ct);
 }
 internal sealed class ServerCreationRaceException(Exception? inner = null) : Exception("A concurrent creation committed this operation.", inner);
-internal sealed class ServerCreationFailure(Error error) : Exception
+internal sealed class ServerCreationFailure(Error error, bool transactionAborted = false) : Exception
 {
+    public bool TransactionAborted { get; } = transactionAborted;
     public Error Error { get; } = error;
 }

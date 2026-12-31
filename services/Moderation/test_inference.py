@@ -95,6 +95,22 @@ class PreprocessingTests(unittest.TestCase):
         pixels[:40] = 255
         self.assertEqual(vision.retry_line(pixels, original), original)
 
+    def test_blank_small_patch_does_not_mask_uncertain_text(self):
+        vision = object.__new__(Vision)
+        image = Image.new("RGB", (440, 280), "white")
+        small = np.float32([[0, 0], [20, 0], [20, 16], [0, 16]])
+        with patch.object(vision, "boxes", return_value=[small]) as boxes, patch.object(
+            vision, "read_line", return_value=("", 0.0)
+        ) as read:
+            self.assertEqual(vision.ocr(image), ("", False))
+            read.return_value = ("abc", 0.42)
+            self.assertEqual(vision.ocr(image), ("", True))
+            read.return_value = ("", 0.0)
+            boxes.return_value = [small * 5]
+            self.assertEqual(vision.ocr(image), ("", True))
+            boxes.return_value = [small] * 25
+            self.assertEqual(vision.ocr(image), ("", True))
+
     def test_retry_guard(self):
         vision = object.__new__(Vision)
         pixels = np.full((80, 100, 3), 100, dtype=np.uint8)

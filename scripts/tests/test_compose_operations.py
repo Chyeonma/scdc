@@ -33,6 +33,22 @@ def tool(name, *arguments):
 
 
 class ComposeOperationsTests(unittest.TestCase):
+    def test_development_includes_moderation_and_reuses_local_weights(self):
+        stack = RecordingStack()
+        self.assertIn(str(ROOT / "ops/compose/compose.moderation.yaml"), stack.command)
+        with tempfile.TemporaryDirectory() as folder, patch.object(operations, "ROOT", Path(folder)):
+            stack.prepare_models()
+            self.assertIn((tool("moderation-prepare"), True), stack.calls)
+            models = Path(folder) / ".local/ai/models"
+            models.mkdir(parents=True)
+            for name in ("image.onnx", "det.onnx", "vi.onnx", "vi.yml", "svm.joblib"):
+                (models / name).write_bytes(b"fixture")
+            stack.calls.clear()
+            stack.prepare_models()
+            self.assertEqual(stack.calls, [])
+        self.assertFalse(RecordingStack(SCDC_MODERATION="0").moderation)
+        self.assertFalse(RecordingStack(SCDC_DEV="0").moderation)
+
     def test_cloud_profile_adds_media_and_stops_it_before_any_database_gates(self):
         stack = RecordingStack(SCDC_MEDIA_CLOUD="1")
         stack.execute("up")

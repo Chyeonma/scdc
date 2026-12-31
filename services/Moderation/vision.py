@@ -130,5 +130,10 @@ class Vision:
         if len(lines) == 1:
             lines[0] = self.retry_line(bgr, lines[0])
         text = " ".join(t for t, score in lines if score >= .65)
-        uncertain = len(boxes) > 24 or any(score < .65 for _, score in lines)
+        # Small patches of solid colour can trigger the detector with no glyphs.
+        # Keep warnings for faint text, large unreadable regions and truncated pages.
+        uncertain = len(boxes) > 24 or any(
+            score < .65 and (bool(value) or max(cv2.minAreaRect(box)[1]) > 48)
+            for box, (value, score) in zip(boxes, lines)
+        )
         return text, uncertain

@@ -25,7 +25,9 @@ public sealed record ChannelMessageResponse(
     string? Content,
     DateTimeOffset CreatedAt,
     DateTimeOffset? EditedAt,
-    DateTimeOffset? DeletedAt);
+    DateTimeOffset? DeletedAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Moderation = null);
 
 public sealed record ChannelMessagePage(
     IReadOnlyList<ChannelMessageResponse> Items,

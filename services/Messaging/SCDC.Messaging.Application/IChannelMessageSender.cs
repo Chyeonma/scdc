@@ -11,7 +11,9 @@ public sealed record SendChannelMessage(
     Guid ClientMessageId,
     string? Content,
     DateTimeOffset AccessExpiresAt = default,
-    Guid? ReplyToMessageId = null);
+    Guid? ReplyToMessageId = null,
+    byte[]? Image = null,
+    bool Confirmed = false);
 
 public interface IChannelMessageSender
 {

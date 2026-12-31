@@ -44,7 +44,7 @@ help:
 	@printf '%s\n' \
 	  'SCDC — môi trường phát triển (chạy từ gốc repo)' \
 	  '' \
-	  '  make setup       Chuẩn bị .env, build, chạy và kiểm tra stack' \
+	  '  make setup       Chuẩn bị .env và AI, build, chạy và kiểm tra stack' \
 	  '  MEDIA_CLOUD=1    Bật Media + LiveKit Cloud; điền .env.livekit-cloud trước' \
 	  '  make up          Kiểm tra database rồi chạy runtime bằng image hiện có' \
 	  '  make build       Build lại image sau khi sửa code; sau đó chạy make up' \

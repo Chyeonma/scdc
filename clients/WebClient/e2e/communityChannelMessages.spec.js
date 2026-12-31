@@ -683,3 +683,77 @@ test('author edits and deletes own channel message live across two accounts, own
     await memberCtx.close();
   }
 });
+
+test('channel photos persist for members only and moderation requires consent', async ({ page, request, browser }) => {
+  test.skip(process.env.SCDC_TEST_MODERATION !== '1', 'Requires the local moderation models');
+  test.setTimeout(90000);
+  const { owner, member, server, channel } = await setupServerAndChannel(request, 'phong-anh');
+  const path = `/api/v1/servers/${server.id}/channels/${channel.id}/messages`;
+  await loginAndOpenChannel(page, owner, server.id, channel.name);
+  const peer = await browser.newPage();
+  try {
+    await loginAndOpenChannel(peer, member, server.id, channel.name);
+    const chat = page.locator('.community-channel-chat');
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 440;
+      canvas.height = 280;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#67b8f8';
+      ctx.fillRect(0, 0, 440, 280);
+      ctx.fillStyle = '#ffdb66';
+      ctx.beginPath();
+      ctx.arc(320, 76, 47, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#165138';
+      ctx.beginPath();
+      ctx.moveTo(0, 225);
+      for (const [x, y] of [[142, 88], [310, 260], [440, 176], [440, 280], [0, 280]]) ctx.lineTo(x, y);
+      ctx.fill();
+      return canvas.toDataURL().split(',')[1];
+    });
+    await chat.getByLabel('Chọn ảnh', { exact: true }).setInputFiles({
+      name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+    });
+    await expect(chat.locator('.dm-image-draft')).toBeVisible();
+    const sent = () => page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path);
+    const send = chat.locator('.chat-composer-row .chat-primary');
+    const response = sent();
+    await send.click();
+    const photo = await (await response).json();
+    expect(photo.moderation).toBe('IMAGE');
+    const width = p => p.locator('.community-channel-chat .dm-photo').evaluate(img => img.naturalWidth);
+    await expect.poll(() => width(page)).toBe(440);
+    await expect.poll(() => width(peer)).toBe(440);
+    await peer.getByRole('button', { name: '↻ Tải lại tin nhắn', exact: true }).click();
+    await expect.poll(() => width(peer)).toBe(440);
+    const url = `${path}/${photo.id}/image`;
+    const outsider = await registerAccount(request, 'Khách');
+    expect([403, 404]).toContain((await request.get(url, { headers: authHeaders(outsider) })).status());
+    const composer = chat.getByLabel('Nội dung tin nhắn phòng', { exact: true });
+    await composer.fill('chán vl');
+    const challenge = sent();
+    await send.click();
+    expect((await challenge).status()).toBe(409);
+    const confirmed = sent();
+    await chat.getByRole('button', { name: 'Gửi kèm cảnh báo' }).click();
+    const warning = await (await confirmed).json();
+    expect(warning.moderation).toBe('WARN');
+    const feedback = await request.post(`${path}/${warning.id}/feedback?version=${warning.version}`, {
+      headers: authHeaders(member),
+    });
+    expect(feedback.status()).toBe(200);
+    const denied = await request.patch(`${path}/${warning.id}`, {
+      headers: authHeaders(owner), data: { content: 'mày là thằng ngu', expectedVersion: warning.version },
+    });
+    expect(denied.status()).toBe(400);
+    expect((await denied.json()).errorCode).toBe('CONTENT_REJECTED');
+    const deleted = await request.delete(`${path}/${photo.id}?expectedVersion=${photo.version}`, {
+      headers: authHeaders(owner),
+    });
+    expect(deleted.ok()).toBeTruthy();
+    expect((await request.get(url, { headers: authHeaders(member) })).status()).toBe(404);
+  } finally {
+    await peer.close();
+  }
+});

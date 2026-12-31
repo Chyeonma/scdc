@@ -8,7 +8,7 @@ import { useMessageReactions } from '../useMessageReactions.js';
 import { createDmOperation, sendDmOperation } from '../dmSendOperation.js';
 import { createDmRealtime } from '../dmRealtime.js';
 import { recoverDmHistory } from '../dmRecovery.js';
-import { ModeratedContent, ImagePicker, guarded, hasImage } from './ModeratedContent.jsx';
+import { ModeratedContent, ImagePicker, guarded, hasImage, moderationErrors } from './ModeratedContent.jsx';
 import { initials } from './ServerRail.jsx';
 
 const dayFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full' });
@@ -20,10 +20,7 @@ function messageDay(value) {
 }
 
 const errors = {
-  CONFIRMATION_REQUIRED: 'Nội dung có thể nhạy cảm. Bạn có muốn gửi kèm cảnh báo?',
-  CONTENT_REJECTED: 'Không thể gửi nội dung này. Hãy kiểm tra lại tin nhắn hoặc ảnh.',
-  MODERATION_UNAVAILABLE: 'Chưa kiểm tra được nội dung. Hãy thử lại sau.',
-  INVALID_IMAGE: 'Ảnh không hợp lệ. Hãy chọn ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB.',
+  ...moderationErrors,
   CONTENT_EMPTY: 'Nhập nội dung có ký tự hiển thị.',
   CONTENT_INVALID: 'Nội dung chứa Unicode không hợp lệ hoặc NUL.',
   CONTENT_TOO_LONG: 'Nội dung vượt quá 2.000 đơn vị UTF-16.',

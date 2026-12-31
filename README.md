@@ -25,7 +25,7 @@ Phạm vi v1 gồm:
 |---|---|
 | [Tài khoản](docs/features/accounts/README.md) | Đăng ký, xác minh email, đăng nhập và quản lý hồ sơ, mật khẩu, phiên đăng nhập. |
 | [Cộng đồng](docs/features/community/README.md) | Tạo và tham gia server. Quản lý thành viên, phòng và quyền truy cập. |
-| [Nhắn tin](docs/features/messaging/README.md) | Nhắn riêng giữa hai người hoặc trao đổi trong phòng. Xem lịch sử, sửa và xóa tin nhắn. |
+| [Nhắn tin](docs/features/messaging/README.md) | Gửi văn bản và ảnh trong chat riêng, nhóm và phòng cộng đồng. Xem lịch sử, sửa tin văn bản và xóa tin nhắn. |
 | [Thoại và video](docs/features/media/README.md) | Gọi riêng hoặc tham gia phòng thoại. Sử dụng micro, camera và chia sẻ màn hình. |
 
 ## Phân công và phần bổ sung
@@ -49,7 +49,7 @@ Phân công hiện hành nằm tại [kế hoạch](docs/project/planning.md#tea
 | [CI](.github/workflows/ci.yml) | Build và chạy test backend, frontend trên mỗi pull request; [hướng dẫn](docs/guides/continuous-integration.md). |
 | [docs](docs/README.md) | Tài liệu sản phẩm, thiết kế hệ thống và hướng dẫn làm việc. |
 
-Stack mặc định chạy Identity, Community và Messaging. Media dùng LiveKit Cloud và được bật riêng. Messaging dùng database `scdc_messaging`; nguồn `scdc_chat/messaging` lưu dữ liệu cũ phục vụ cutover. Xem [kiến trúc hiện tại](docs/system/architecture.md#current).
+Môi trường phát triển mặc định chạy Identity, Community, Messaging và [Moderation](services/Moderation/README.md). Media dùng LiveKit Cloud và được bật riêng. Messaging dùng database `scdc_messaging`; nguồn `scdc_chat/messaging` lưu dữ liệu cũ phục vụ cutover. Xem [kiến trúc hiện tại](docs/system/architecture.md#current).
 
 ## Khởi chạy
 
@@ -60,6 +60,8 @@ make setup
 ```
 
 Mặc định dùng Podman; Docker dùng `make setup ENGINE=docker`. Lệnh tự tạo `.env` khi chưa có, build, khởi chạy và kiểm tra stack; Luồng setup tạo khóa, chuẩn bị DB và kiểm tra cutover trước khi bật ứng dụng. Các lần sau dùng `make up`; `make down` giữ dữ liệu. Chi tiết tại [hướng dẫn dựng môi trường tối thiểu](docs/guides/development.md#setup).
+
+Tại http://localhost:3000, AI tự kiểm tra văn bản, ảnh và chữ trong ảnh. Lần đầu, nếu thiếu mô hình trong `.local/ai/models`, Compose cần Internet để tải dữ liệu, chuẩn bị OCR và huấn luyện bộ phân loại văn bản. Bước này có thể mất nhiều phút. Những lần sau hệ thống dùng lại mô hình có sẵn.
 
 ### Windows với Docker Desktop
 
@@ -80,4 +82,4 @@ Giá trị cấu hình container nằm trong file `compose*.env` của từng se
 
 ### Chạy AI và gọi nhóm cùng lúc
 
-Chuẩn bị [mô hình kiểm duyệt](services/Moderation/README.md) và [cấu hình LiveKit Cloud](services/Media/README.md). Tại thư mục gốc, chạy `MEDIA_CLOUD=1 ./scripts/ai-local.sh setup` rồi mở http://localhost:3001. Xem [cách chạy lại và chuyển chế độ](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).
+Sau khi [cấu hình LiveKit Cloud](services/Media/README.md), chạy `make setup ENGINE=docker MEDIA_CLOUD=1` rồi mở http://localhost:3000. Giữ `MEDIA_CLOUD=1` cho các lệnh tiếp theo. Nếu đang dùng project riêng ở cổng 3001, xem [hướng dẫn cho project scdc-ai](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).

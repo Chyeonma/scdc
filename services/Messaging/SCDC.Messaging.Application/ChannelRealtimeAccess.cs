@@ -296,7 +296,7 @@ internal sealed class ChannelRealtimeAccess(
         message.DeletedAt is null ? message.Content : null,
         message.CreatedAt,
         message.EditedAt,
-        message.DeletedAt);
+        message.DeletedAt, message.Action);
 
     private static Result MapFailure(Error error) => error.Code switch
     {
