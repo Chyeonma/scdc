@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { messageMedia } from '../api.js';
 
+export const moderationErrors = {
+  CONFIRMATION_REQUIRED: 'Nội dung có thể nhạy cảm. Bạn có muốn gửi kèm cảnh báo?',
+  CONTENT_REJECTED: 'Không thể gửi nội dung này. Hãy kiểm tra lại tin nhắn hoặc ảnh.',
+  MODERATION_UNAVAILABLE: 'Dịch vụ kiểm duyệt chưa sẵn sàng. Hãy kiểm tra kết nối AI trước khi gửi lại.',
+  INVALID_IMAGE: 'Ảnh không hợp lệ. Hãy chọn ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB.',
+};
+
 export function guarded(row) {
   return row?.moderation === 'WARN' || row?.moderation === 'HIDE';
 }
@@ -36,7 +43,7 @@ export function ImagePicker({ disabled, onPick }) {
   </>;
 }
 
-export function ModeratedContent({ row, group, actorId }) {
+export function ModeratedContent({ row, group, actorId, serverId }) {
   const [revealed, setRevealed] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [jpeg, setJpeg] = useState(null);
@@ -44,21 +51,22 @@ export function ModeratedContent({ row, group, actorId }) {
   const warning = guarded(row);
   const visible = !warning || revealed;
   const fetchImage = hasImage(row) && visible && !row.deletedAt;
-  const { conversationId, id, version } = row;
+  const { id, version } = row;
+  const conversationId = serverId ? row.channelId : row.conversationId;
   useEffect(() => {
     if (!fetchImage) return;
     const controller = new AbortController();
     setJpeg(null);
-    messageMedia(conversationId, id, { group, expectedActorId: actorId, signal: controller.signal })
+    messageMedia(conversationId, id, { group, serverId, expectedActorId: actorId, signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setJpeg(result.jpeg || false); })
       .catch(() => { if (!controller.signal.aborted) setJpeg(false); });
     return () => controller.abort();
-  }, [fetchImage, conversationId, id, actorId, group, attempt]);
+  }, [fetchImage, conversationId, id, actorId, group, serverId, attempt]);
 
   async function report() {
     setFeedback('Đang gửi…');
     try {
-      await messageMedia(conversationId, id, { group, expectedActorId: actorId, version });
+      await messageMedia(conversationId, id, { group, serverId, expectedActorId: actorId, version });
       setFeedback('Đã gửi phản hồi');
     } catch { setFeedback('Thử gửi lại phản hồi'); }
   }

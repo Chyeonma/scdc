@@ -1,6 +1,13 @@
-# Run services/Moderation/prepare.sh on the host first.
 services:
+  moderation-prepare:
+    profiles: [prepare-ai]
+    build:
+      context: ./services/Moderation
+      dockerfile: Dockerfile.prepare
+    volumes:
+      - ./.local/ai/models:/models
   moderation:
+    image: ${SCDC_IMAGE_PREFIX:-scdc}-moderation:${SCDC_IMAGE_TAG:-latest}
     build: ./services/Moderation
     volumes:
       - ./.local/ai/models:/assets/models:ro

@@ -44,6 +44,19 @@ public sealed class ChannelMessagesController(
             cancellationToken));
     }
 
+    [HttpGet("{messageId:guid}/image")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<MessageMedia>> Image(Guid serverId, Guid channelId, Guid messageId,
+        [FromServices] IMessageMedia media, CancellationToken token) =>
+        FromResult(await media.AccessChannelAsync(new(User.GetUserId(), User.GetSessionId(),
+            Guid.Parse(User.FindFirst("sst")!.Value), User.GetAccessExpiresAt()), serverId, channelId, messageId, null, token));
+
+    [HttpPost("{messageId:guid}/feedback")]
+    public async Task<ActionResult<MessageMedia>> Feedback(Guid serverId, Guid channelId, Guid messageId,
+        [FromQuery, Required] string version, [FromServices] IMessageMedia media, CancellationToken token) =>
+        FromResult(await media.AccessChannelAsync(new(User.GetUserId(), User.GetSessionId(),
+            Guid.Parse(User.FindFirst("sst")!.Value), User.GetAccessExpiresAt()), serverId, channelId, messageId, version, token));
+
     [HttpPost]
     [ProducesResponseType<ChannelMessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ChannelMessageResponse>> Send(
@@ -61,7 +74,7 @@ public sealed class ChannelMessagesController(
                 request.ClientMessageId!.Value,
                 request.Content,
                 User.GetAccessExpiresAt(),
-                request.ReplyToMessageId),
+                request.ReplyToMessageId, request.Image, request.Confirmed),
             cancellationToken));
 
     [HttpPatch("{messageId:guid}")]
@@ -83,7 +96,7 @@ public sealed class ChannelMessagesController(
                 request.ExpectedVersion,
                 request.Content,
                 Delete: false,
-                User.GetAccessExpiresAt()),
+                User.GetAccessExpiresAt(), request.Confirmed),
             cancellationToken));
 
     [HttpDelete("{messageId:guid}")]
@@ -117,10 +130,10 @@ public sealed class ChannelMessagesController(
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EditChannelMessageRequest(
     [property: JsonConverter(typeof(DmContentConverter))] string? Content,
-    string? ExpectedVersion);
+    string? ExpectedVersion, bool Confirmed = false);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SendChannelMessageRequest(
     [Required] Guid? ClientMessageId,
     [property: JsonConverter(typeof(DmContentConverter))] string? Content,
-    Guid? ReplyToMessageId = null);
+    Guid? ReplyToMessageId = null, byte[]? Image = null, bool Confirmed = false);

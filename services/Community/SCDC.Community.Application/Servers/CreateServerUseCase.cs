@@ -15,7 +15,15 @@ internal sealed class CreateServerUseCase(IServerCreationAccess access, IServerC
         try
         {
             var input = Normalize(command);
-            try { return Result.Success(await CreateOnceAsync(actor, input, ct)); }
+            try
+            {
+                try { return Result.Success(await CreateOnceAsync(actor, input, ct)); }
+                catch (ServerCreationFailure failure) when (failure.TransactionAborted && !ct.IsCancellationRequested)
+                {
+                    // PostgreSQL terminated the first transaction. Keep its operation ID and reacquire access.
+                    return Result.Success(await CreateOnceAsync(actor, input, ct));
+                }
+            }
             catch (ServerCreationRaceException)
             {
                 // The failed transaction has been disposed. Reauthorize and read the committed winner.

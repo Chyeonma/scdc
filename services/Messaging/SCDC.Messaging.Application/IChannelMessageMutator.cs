@@ -12,7 +12,8 @@ public sealed record MutateChannelMessage(
     string? ExpectedVersion,
     string? Content,
     bool Delete,
-    DateTimeOffset AccessExpiresAt = default);
+    DateTimeOffset AccessExpiresAt = default,
+    bool Confirmed = false);
 
 public interface IChannelMessageMutator
 {

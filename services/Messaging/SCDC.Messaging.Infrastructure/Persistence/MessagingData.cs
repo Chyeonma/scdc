@@ -196,6 +196,10 @@ internal static class MessagingPersistenceErrors
     public static async Task<T> RunAsync<T>(Func<Task<T>> action)
     {
         try { return await action(); }
+        catch (Exception error) when (error.GetBaseException() is PostgresException { SqlState: "25P04" })
+        {
+            throw new MessagingTransactionTimeoutException(error);
+        }
         catch (Exception error) when (IsLockTimeout(error)) { throw new MessagingLockContentionException(error); }
         catch (Exception error) when (MessagingFailures.Temporary(error)) { throw new MessagingUnavailableException(error); }
     }

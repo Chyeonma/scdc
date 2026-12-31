@@ -9,6 +9,29 @@ namespace SCDC.Api.Tests.Messaging;
 
 public sealed class ChannelMessageMutatorUnitTests
 {
+    private sealed class BlockedText : IContentDetector
+    {
+        public Task<Detection> CheckAsync(string text, byte[]? image, CancellationToken token) =>
+            Task.FromResult(new Detection("HATE", null, null, null));
+    }
+
+    [Fact]
+    public async Task Channel_moderation_applies_to_edits_and_removes_image_on_delete()
+    {
+        var h = new Harness();
+        var message = h.SeedMessage(h.ActorId, "before");
+        var mutator = new ChannelMessageMutator(h, h, h, h.Clock, new BlockedText());
+        var edit = h.EditCmd(message.Id, "1", "after") with { Confirmed = true };
+        Assert.Equal("CONTENT_REJECTED", (await mutator.MutateAsync(edit, default)).Error.Code);
+        Assert.Equal("before", message.Content);
+        new Review("IMAGE", "sanitized").Apply(message);
+        Assert.Equal("IMAGE_EDIT_DISABLED", (await h.Sut.MutateAsync(edit, default)).Error.Code);
+        var deleted = await mutator.MutateAsync(h.DeleteCmd(message.Id, "1"), default);
+        Assert.True(deleted.IsSuccess, deleted.Error.Code);
+        Assert.Null(deleted.Value.Moderation);
+        Assert.False(message.Metadata.TryGetProperty("aiImage", out _));
+    }
+
     [Fact]
     public async Task Edit_and_delete_increment_version_skip_noop_keep_tombstone_idempotent_and_write_body_free_outbox()
     {

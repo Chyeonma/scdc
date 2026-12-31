@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { getAccessToken, sessionStore } from '../api.js';
 import { validateDmText } from '../dmTextPolicy.js';
 import { initials } from '../components/ServerRail.jsx';
+import { ImagePicker, ModeratedContent, guarded, hasImage, moderationErrors } from '../components/ModeratedContent.jsx';
 import { MessageActions, MessageReactions } from '../components/MessageActions.jsx';
 import { TypingIndicator, useTypingUsers } from '../components/TypingIndicator.jsx';
 import { useMessageReactions } from '../useMessageReactions.js';
@@ -33,6 +34,8 @@ function messageDay(value) {
   const time = Date.parse(value);
   return Number.isFinite(time) ? dayFormat.format(time) : null;
 }
+
+const checkDraft = ({ draft, image }) => validateDmText(image && !draft.trim() ? '[Ảnh]' : draft);
 
 const validationMessages = {
   CONTENT_EMPTY: 'Nhập nội dung tin nhắn có ký tự hiển thị.',
@@ -94,7 +97,7 @@ export function ChannelChat({
   const reactionPath = source.mode === 'api' && channel.kind === 'text' && !state.unavailable
     ? `/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}/messages` : null;
   const reactions = useMessageReactions(reactionPath, actorId, state.rows);
-  const validation = validateDmText(state.draft);
+  const validation = checkDraft(state);
 
   const updateSpace = (id, updater) => {
     const nextState = updater(readSpace(id));
@@ -131,6 +134,8 @@ export function ChannelChat({
       return {
         ...s,
         draft: unchangedDraft ? '' : s.draft,
+          image: unchangedDraft ? null : s.image,
+          confirmSend: unchangedDraft ? false : s.confirmSend,
         edit: msg.deletedAt && s.edit?.id === msg.id ? null : s.edit,
         deleting: msg.deletedAt && s.deleting?.id === msg.id ? null : s.deleting,
         rows: mergeChannelMessages(s.rows, [msg]),
@@ -433,7 +438,14 @@ export function ChannelChat({
     return execute();
   }
 
-  async function send(existingRow = null) {
+  function pickImage(image, error) {
+    updateSpace(channelId, s => ({
+      ...s, image, validationError: error, confirmSend: false,
+      draftRevision: (s.draftRevision || 0) + 1,
+    }));
+  }
+
+  async function send(existingRow = null, confirmed = false) {
     const targetChannel = channelId;
     const current = readSpace(targetChannel);
     if (!targetChannel || current.unavailable || locked.current.has(targetChannel)) return;
@@ -447,7 +459,11 @@ export function ChannelChat({
 
     const operation = existingRow
       ? existingRow.operation
-      : createChannelOperation(actorId, serverId, targetChannel, validation.content, current.draftRevision || 0);
+      : Object.freeze({
+          ...createChannelOperation(actorId, serverId, targetChannel, validation.content, current.draftRevision || 0),
+          image: current.image?.data,
+          confirmed: confirmed || undefined,
+        });
     if (!operation || operation.actorId !== actorId || operation.channelId !== targetChannel || operation.serverId !== serverId) {
       return;
     }
@@ -480,16 +496,18 @@ export function ChannelChat({
     try {
       const response = await sendChannelOperation(
         operation,
-        (act, srv, ch, clientId, body, opts) => source.sendMessage(act, srv, ch, clientId, body, { ...opts, author: optimisticAuthor }),
+        (act, srv, ch, clientId, body, opts) => source.sendMessage(act, srv, ch, clientId, body, { ...opts, author: optimisticAuthor, image: operation.image, confirmed: operation.confirmed }),
         { signal: request.signal },
       );
       if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
       updateSpace(targetChannel, (s) => {
         const unchangedDraft = (s.draftRevision || 0) === operation.draftRevision
-          && validateDmText(s.draft).content === operation.content;
+          && checkDraft(s).content === operation.content;
         return {
           ...s,
           draft: unchangedDraft ? '' : s.draft,
+          image: unchangedDraft ? null : s.image,
+          confirmSend: unchangedDraft ? false : s.confirmSend,
           rows: mergeChannelMessages(s.rows, [response]),
         };
       });
@@ -501,6 +519,16 @@ export function ChannelChat({
           kind: described.unavailableKind,
           title: described.unavailableTitle,
         });
+        return;
+      }
+      const code = error?.problem?.errorCode || error?.errorCode;
+      if (Object.hasOwn(moderationErrors, code)) {
+        updateSpace(targetChannel, (s) => ({
+          ...s,
+          rows: s.rows.filter(row => row.id || row.clientMessageId !== operation.clientMessageId),
+          validationError: moderationErrors[code],
+          confirmSend: code === 'CONFIRMATION_REQUIRED' && (s.draftRevision || 0) === operation.draftRevision,
+        }));
         return;
       }
       const described = describeChannelChatError(error);
@@ -565,7 +593,7 @@ export function ChannelChat({
     try {
       const response = deleting
         ? await source.deleteMessage(actorId, serverId, targetChannel, row.id, expectedVersion, { signal: request.signal })
-        : await source.editMessage(actorId, serverId, targetChannel, row.id, checked.content, expectedVersion, { signal: request.signal });
+        : await source.editMessage(actorId, serverId, targetChannel, row.id, checked.content, expectedVersion, { signal: request.signal, confirmed: edit.confirmed });
 
       if (!active.current || request.signal.aborted || !isSameSessionActor()) return;
       updateSpace(targetChannel, (s) => ({
@@ -587,7 +615,12 @@ export function ChannelChat({
       }
       const code = error?.problem?.errorCode || error?.errorCode;
       const described = describeChannelChatError(error);
-      updateSpace(targetChannel, (s) => ({ ...s, mutationError: described.message }));
+      updateSpace(targetChannel, (s) => ({
+        ...s,
+        mutationError: moderationErrors[code] || described.message,
+        edit: !deleting && s.edit === edit && code === 'CONFIRMATION_REQUIRED'
+          ? { ...edit, confirmed: true } : s.edit,
+      }));
       if ((code === 'VERSION_CONFLICT' || code === 'MESSAGE_DELETED') && currentChannelRef.current === targetChannel) {
         await loadHistory(false);
         if (!active.current || !isSameSessionActor()) return;
@@ -748,9 +781,7 @@ export function ChannelChat({
                       {day && <time dateTime={row.createdAt}>{timeFormat.format(Date.parse(row.createdAt))}</time>}
                       {row.editedAt && !row.deletedAt && <small>Đã sửa</small>}
                     </div>
-                    <p className={`dm-text-content${row.deletedAt ? ' is-deleted' : ''}`}>
-                      {row.deletedAt ? 'Tin nhắn đã bị xóa.' : row.content}
-                    </p>
+                    <ModeratedContent key={row.version} row={row} actorId={actorId} serverId={serverId} />
                     {(actionable || mine || row.status !== 'sent') && (
                       <div className="chat-message-footer">
                         {actionable && <MessageReactions values={reactionValues} onReact={react} busy={reactionBusy} />}
@@ -773,16 +804,16 @@ export function ChannelChat({
                         )}
                         {actionable && (
                           <MessageActions
-                            content={row.content}
+                            content={guarded(row) ? undefined : row.content}
                             notify={notify}
                             own={mine}
-                            onReply={mine ? undefined : () => quoteMessage(row, name)}
+                            onReply={mine || guarded(row) ? undefined : () => quoteMessage(row, name)}
                             replyLabel="Trích dẫn để trả lời"
                             onReact={react}
                             reactions={reactionValues}
                             reactionBusy={reactionBusy}
                             mutationBusy={Boolean(state.mutationBusy)}
-                            onEdit={mine ? () => updateSpace(channelId, (s) => ({
+                            onEdit={mine && !hasImage(row) ? () => updateSpace(channelId, (s) => ({
                               ...s,
                               edit: { id: row.id, text: row.content ?? '', version: row.version },
                               deleting: null,
@@ -807,7 +838,7 @@ export function ChannelChat({
                           disabled={Boolean(state.mutationBusy)}
                           onChange={(event) => updateSpace(channelId, (s) => ({
                             ...s,
-                            edit: { ...s.edit, text: event.target.value },
+                            edit: { ...s.edit, text: event.target.value, confirmed: undefined },
                             mutationError: null,
                           }))}
                           onKeyDown={(event) => {
@@ -818,7 +849,7 @@ export function ChannelChat({
                           }}
                         />
                         <button type="button" disabled={Boolean(state.mutationBusy)} onClick={() => void mutate(row, false)}>
-                          Lưu thay đổi
+                          {state.edit.confirmed ? 'Lưu kèm cảnh báo' : 'Lưu thay đổi'}
                         </button>
                         <button
                           type="button"
@@ -868,7 +899,11 @@ export function ChannelChat({
 
     <div className="composer-container dm-text-composer channel-chat-composer">
       <TypingIndicator users={typingUsers} rows={state.rows} />
+      {state.image && <div className="dm-image-draft">{state.image.name}
+        <button type="button" disabled={busy} onClick={() => pickImage(null)}>Bỏ ảnh</button>
+      </div>}
       <div className="chat-composer-row">
+        {source.mode === 'api' && <ImagePicker key={channelId} disabled={busy} onPick={pickImage} />}
         <textarea
           aria-label="Nội dung tin nhắn phòng"
           aria-description="Enter để gửi, Shift+Enter để xuống dòng"
@@ -885,6 +920,7 @@ export function ChannelChat({
               draft,
               draftRevision: (s.draftRevision || 0) + 1,
               validationError: null,
+              confirmSend: false,
             }));
           }}
           onCompositionStart={() => { composing.current = true; }}
@@ -914,6 +950,12 @@ export function ChannelChat({
           {validation.content?.length ?? state.draft.length}/2000
         </small>
       )}
+      {state.confirmSend && <div className="dm-warning">
+        <button type="button" disabled={busy} onClick={() => void send(null, true)}>Gửi kèm cảnh báo</button>
+        <button type="button" disabled={busy} onClick={() => updateSpace(channelId, s => ({
+          ...s, confirmSend: false, validationError: null,
+        }))}>Quay lại sửa</button>
+      </div>}
       {state.validationError && <p className="channel-chat-alert" role="alert">{state.validationError}</p>}
       {unresolved && !state.validationError && (
         <p className="channel-chat-hint" role="status">

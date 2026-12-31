@@ -100,7 +100,8 @@ internal sealed class ServerCreationTransactions(RelationalWorkScopeFactory scop
         {
             logger.LogWarning("Community database operation was interrupted ({FailureType}).", error.GetType().Name);
             throw new ServerCreationFailure(Error.ServiceUnavailable("COMMUNITY_TEMPORARILY_UNAVAILABLE",
-                "Community is temporarily unavailable. Reconcile using the same operation key."));
+                "Community is temporarily unavailable. Reconcile using the same operation key."),
+                transactionAborted: error.GetBaseException() is PostgresException { SqlState: "25P04" });
         }
     }
     private static bool IsTemporaryDatabaseFailure(Exception error)

@@ -12,7 +12,8 @@ internal sealed class ChannelMessageSender(
     IMessagingChannelAuthority access,
     IMessagingProfiles profiles,
     IMessageFingerprints fingerprints,
-    TimeProvider clock) : IChannelMessageSender
+    TimeProvider clock,
+    IContentDetector? detector = null) : IChannelMessageSender
 {
     public async Task<Result<ChannelMessageResponse>> SendAsync(SendChannelMessage command, CancellationToken cancellationToken)
     {
@@ -45,6 +46,10 @@ internal sealed class ChannelMessageSender(
             var actor = new AuthenticatedSession(command.ActorId, command.SessionId, command.SecurityStamp, command.AccessExpiresAt);
             var replayHint = command.ClientMessageId != Guid.Empty && command.ClientMessageId.Version == 4
                 && await data.HasSendOperationAsync(command.ChannelId, command.ActorId, command.ClientMessageId, cancellationToken);
+            // Run inference before the short-lived access permits and database locks.
+            Review? review = null;
+            if (!replayHint && TextContent.Validate(command.Content) is { Error: null, Content: { } body })
+                review = await Review.CheckAsync(detector, body, command.Image, command.Confirmed, cancellationToken);
             var purpose = replayHint ? IdentityPurpose.ChannelReplay : IdentityPurpose.ChannelSend;
 
             var (identityPermit, communityPermit) = await access.AcquireAsync(
@@ -70,6 +75,7 @@ internal sealed class ChannelMessageSender(
             var validated = TextContent.Validate(command.Content);
             if (validated.Error is not null) return Fail(validated.Error);
             var content = validated.Content!;
+            var fingerprintInput = Review.FingerprintInput(content, command.Image);
 
             var operation = await data.ReadSendOperationAsync(space.Id, command.ActorId, command.ClientMessageId, cancellationToken);
             TextMessage message;
@@ -78,7 +84,7 @@ internal sealed class ChannelMessageSender(
                 if (operation.FingerprintVersion != 1 || operation.KeyId is null || operation.Fingerprint is null)
                     return Fail(Error.Conflict("OPERATION_UNVERIFIABLE", "This operation has no verifiable original fingerprint."));
 
-                var hash = fingerprints.Compute(operation.KeyId, space.Id, command.ActorId, command.ClientMessageId, content);
+                var hash = fingerprints.Compute(operation.KeyId, space.Id, command.ActorId, command.ClientMessageId, fingerprintInput);
                 if (hash is null) return KeyUnavailable();
                 if (!CryptographicOperations.FixedTimeEquals(hash, operation.Fingerprint))
                     return Fail(Error.Conflict("OPERATION_CONFLICT", "This clientMessageId was used for different content."));
@@ -91,8 +97,10 @@ internal sealed class ChannelMessageSender(
                     || communityPermit.Request.Purpose != IdentityPurpose.ChannelSend)
                     return Fail(Error.Conflict("ACCESS_CHANGED", "The original operation changed. Reconcile before sending."));
 
+                if (review is null) return Unavailable();
+                if (review.Error is not null) return Fail(review.Error);
                 var keyId = fingerprints.ActiveKeyId;
-                var hash = fingerprints.Compute(keyId, space.Id, command.ActorId, command.ClientMessageId, content);
+                var hash = fingerprints.Compute(keyId, space.Id, command.ActorId, command.ClientMessageId, fingerprintInput);
                 if (hash is null) return KeyUnavailable();
                 if (space.LastMessageSequence == long.MaxValue) return Unavailable();
 
@@ -107,6 +115,7 @@ internal sealed class ChannelMessageSender(
                     CreatedAt = now,
                     ConversationSequence = (space.LastMessageSequence ?? 0) + 1
                 };
+                review.Apply(message);
                 data.Add(message);
                 await data.SaveAsync(cancellationToken);
 
@@ -155,7 +164,7 @@ internal sealed class ChannelMessageSender(
                 message.DeletedAt is null ? message.Content : null,
                 message.CreatedAt,
                 message.EditedAt,
-                message.DeletedAt);
+                message.DeletedAt, message.Action);
 
             await owner.CommitAsync(cancellationToken);
             return Result.Success(response);

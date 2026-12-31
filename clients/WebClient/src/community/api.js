@@ -89,23 +89,23 @@ export function getChannelMessages(actorId, serverId, channelId, { before = null
   return api(`${channelPath(serverId, channelId)}/messages?${query}`, { actorId, signal });
 }
 
-export function sendChannelMessage(actorId, serverId, channelId, clientMessageId, content, { signal } = {}) {
+export function sendChannelMessage(actorId, serverId, channelId, clientMessageId, content, { signal, image, confirmed } = {}) {
   // Never automatically retry message POSTs; only explicit user retry reuses clientMessageId.
   return api(`${channelPath(serverId, channelId)}/messages`, {
     actorId,
     method: 'POST',
-    body: { clientMessageId, content },
+    body: { clientMessageId, content, image, confirmed },
     signal,
     retry: false,
   });
 }
 
-export function editChannelMessage(actorId, serverId, channelId, messageId, content, expectedVersion, { signal } = {}) {
+export function editChannelMessage(actorId, serverId, channelId, messageId, content, expectedVersion, { signal, confirmed } = {}) {
   // Never automatically retry message PATCH mutations; reconcile state on uncertain/conflict outcomes.
   return api(`${channelPath(serverId, channelId)}/messages/${encodeURIComponent(messageId)}`, {
     actorId,
     method: 'PATCH',
-    body: { content, expectedVersion },
+    body: { content, expectedVersion, confirmed },
     signal,
     retry: false,
   });

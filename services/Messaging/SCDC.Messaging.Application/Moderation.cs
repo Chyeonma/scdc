@@ -46,6 +46,9 @@ internal record Review(string? Action = null, string? Jpeg = null, Error? Error 
         return new(hasImage ? (warn ? "HIDE" : "IMAGE") : (warn ? "WARN" : null), d.Jpeg);
     }
 
+    internal static string FingerprintInput(string content, byte[]? image) => image is null ? content
+        : content + "\0" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image));
+
     public void Apply(TextMessage message)
     {
         var fields = JsonSerializer.Deserialize<JsonObject>(message.Metadata)!;
@@ -60,12 +63,15 @@ public record MessageMedia(string? Jpeg, bool ReviewRequested);
 
 public interface IMessageMedia
 {
+    Task<Result<MessageMedia>> AccessChannelAsync(AuthenticatedSession actor, Guid server, Guid channel,
+        Guid id, string? reportVersion, CancellationToken token);
+
     Task<Result<MessageMedia>> AccessAsync(AuthenticatedSession actor, Guid space, Guid id,
         ConversationKind kind, string? reportVersion, CancellationToken token);
 }
 
 internal sealed class MessageMediaService(IMessageData data, IConversationData reads, IMessagingAuthority authority,
-    PrivateConversationMembership membership) : IMessageMedia
+    PrivateConversationMembership membership, IChannelMessageData channels, IMessagingChannelAuthority channelAuthority) : IMessageMedia
 {
     public async Task<Result<MessageMedia>> AccessAsync(AuthenticatedSession actor, Guid space, Guid id,
         ConversationKind kind, string? reportVersion, CancellationToken token)
@@ -77,28 +83,56 @@ internal sealed class MessageMediaService(IMessageData data, IConversationData r
             await using var owner = await data.BeginAsync(permit, token);
             if (await membership.LockAsync(actor.UserId, space, kind, report, token) is null) return Missing();
             var message = await data.TrackMessageAsync(id, space, token);
-            if (message is null || message.DeletedAt is not null) return Missing();
-            string? jpeg = null;
-            if (report)
-            {
-                if (message.Action is not ("WARN" or "HIDE") || message.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) != reportVersion)
-                    return Missing();
-                var fields = JsonSerializer.Deserialize<JsonObject>(message.Metadata)!;
-                fields["aiReviewRequested"] = true;
-                message.Metadata = JsonSerializer.SerializeToElement(fields);
-                await data.SaveAsync(token);
-            }
-            else
-            {
-                if (message.Action is not ("IMAGE" or "HIDE") || !message.Metadata.TryGetProperty("aiImage", out var value)) return Missing();
-                jpeg = value.GetString();
-            }
+            var result = await ResolveAsync(message, reportVersion, data.SaveAsync, token);
+            if (result.IsFailure) return result;
             await reads.EnsureAccessAsync(permit, token);
             await owner.CommitAsync(token);
-            return Result.Success(new MessageMedia(jpeg, report));
+            return result;
         }
         catch (MessagingAccessFailure e) { return Result.Failure<MessageMedia>(e.Error); }
         catch (MessagingUnavailableException) { return Result.Failure<MessageMedia>(Error.ServiceUnavailable("AUTHORITY_UNAVAILABLE", "Cannot confirm access.")); }
+    }
+
+    public async Task<Result<MessageMedia>> AccessChannelAsync(AuthenticatedSession actor, Guid server, Guid channel,
+        Guid id, string? reportVersion, CancellationToken token)
+    {
+        try
+        {
+            var (identity, community) = await channelAuthority.AcquireAsync(actor, IdentityPurpose.ChannelRead, server, channel, token);
+            await using var owner = await channels.BeginChannelAsync(identity, community, token);
+            var space = await channels.LockChannelSpaceAsync(server, channel, reportVersion is not null, token);
+            if (space is null) return Missing();
+            var message = await channels.TrackMessageAsync(id, space.Id, token);
+            var result = await ResolveAsync(message, reportVersion, channels.SaveAsync, token);
+            if (result.IsFailure) return result;
+            await owner.CommitAsync(token);
+            return result;
+        }
+        catch (MessagingAccessFailure e) { return Result.Failure<MessageMedia>(e.Error); }
+        catch (MessagingUnavailableException) { return Result.Failure<MessageMedia>(Error.ServiceUnavailable("AUTHORITY_UNAVAILABLE", "Cannot confirm access.")); }
+    }
+
+    private static async Task<Result<MessageMedia>> ResolveAsync(TextMessage? message, string? reportVersion,
+        Func<CancellationToken, Task> save, CancellationToken token)
+    {
+        var report = reportVersion is not null;
+        if (message is null || message.DeletedAt is not null) return Missing();
+        string? jpeg = null;
+        if (report)
+        {
+            if (message.Action is not ("WARN" or "HIDE") || message.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) != reportVersion)
+                return Missing();
+            var fields = JsonSerializer.Deserialize<JsonObject>(message.Metadata)!;
+            fields["aiReviewRequested"] = true;
+            message.Metadata = JsonSerializer.SerializeToElement(fields);
+            await save(token);
+        }
+        else
+        {
+            if (message.Action is not ("IMAGE" or "HIDE") || !message.Metadata.TryGetProperty("aiImage", out var value)) return Missing();
+            jpeg = value.GetString();
+        }
+        return Result.Success(new MessageMedia(jpeg, report));
     }
 
     private static Result<MessageMedia> Missing() => Result.Failure<MessageMedia>(Error.NotFound("RESOURCE_NOT_FOUND", "Message unavailable."));

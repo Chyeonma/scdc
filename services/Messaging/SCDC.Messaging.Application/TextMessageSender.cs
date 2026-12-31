@@ -78,8 +78,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             if (validated.Error is not null) return Fail(validated.Error);
             var content = validated.Content!;
             // NUL is excluded by TextContent. Preserve fingerprints for all existing text-only sends.
-            var fingerprintInput = command.Image is null ? content
-                : content + "\0" + Convert.ToHexString(SHA256.HashData(command.Image));
+            var fingerprintInput = Review.FingerprintInput(content, command.Image);
             var operation = await data.ReadSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
             TextMessage message;
             MessageReply? reply = null;
