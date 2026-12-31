@@ -6,4 +6,4 @@ COPY requirements*.txt ./
 RUN pip install --no-cache-dir -r requirements-prepare.txt
 COPY *.py prepare.sh ./
 # Publish only complete weights. No training data or conversion tools in the serving image.
-CMD ["sh", "-ec", "sh prepare.sh; for f in image.onnx det.onnx vi.onnx vi.yml svm.joblib; do if [ ! -s /models/$f ]; then cp /tmp/scdc-ai/models/$f /models/$f.part && mv /models/$f.part /models/$f; fi; done"]
+CMD ["sh", "prepare.sh", "--runtime"]

@@ -98,6 +98,28 @@ public sealed class MessagingApplicationTests
     }
 
     [Fact]
+    public async Task Aborted_transaction_gets_one_fresh_permit_but_ambiguous_failure_is_not_replayed()
+    {
+        var h = new Harness { TimedOutBegins = 1 };
+        Assert.True((await h.Sender.SendAsync(h.Send(), default)).IsSuccess);
+        Assert.Equal(2, h.Purposes.Count);
+        Assert.Equal(1, h.Resets);
+        Assert.Single(h.Messages);
+        Assert.Single(h.Receipts);
+        Assert.Single(h.Events);
+
+        var blocked = new Harness { TimedOutBegins = 2 };
+        Assert.Equal("AUTHORITY_UNAVAILABLE", (await blocked.Sender.SendAsync(blocked.Send(), default)).Error.Code);
+        Assert.Equal(2, blocked.Purposes.Count);
+        Assert.Empty(blocked.Messages);
+
+        var unknown = new Harness { Disconnect = true };
+        Assert.Equal("AUTHORITY_UNAVAILABLE", (await unknown.Sender.SendAsync(unknown.Send(), default)).Error.Code);
+        Assert.Single(unknown.Purposes);
+        Assert.Equal(0, unknown.Resets);
+    }
+
+    [Fact]
     public async Task Warning_needs_confirmation_and_does_not_publish_the_first_attempt()
     {
         var h = new Harness();
@@ -186,7 +208,8 @@ public sealed class MessagingApplicationTests
         public SendOperation? Existing;
         public bool RejectNewSend, DiscoverReplayAfterRejection, HintReplayOnly, FailCommit;
         public byte[] Fingerprint = [1];
-        public int Saves, Commits, Disposals, Hints, ContendedBegins, Resets;
+        public int Saves, Commits, Disposals, Hints, ContendedBegins, TimedOutBegins, Resets;
+        public bool Disconnect;
         public List<TextMessage> Messages { get; } = [];
         public List<SendOperation> Receipts { get; } = [];
         public List<MessageOutbox> Events { get; } = [];
@@ -230,6 +253,8 @@ public sealed class MessagingApplicationTests
         public override Task LockSpaceAsync(Guid space, bool writer, CancellationToken ct) { Assert.True(writer); return Task.CompletedTask; }
         public override Task<IMessagingTransaction> BeginAsync(IdentityPermit permit, CancellationToken ct)
         {
+            if (Disconnect) throw new MessagingUnavailableException(new IOException("Disconnected."));
+            if (TimedOutBegins-- > 0) throw new MessagingTransactionTimeoutException(new IOException("Aborted."));
             if (ContendedBegins-- > 0) throw new MessagingLockContentionException(new IOException("Confirmed lock timeout."));
             return Task.FromResult<IMessagingTransaction>(new Transaction(this));
         }
