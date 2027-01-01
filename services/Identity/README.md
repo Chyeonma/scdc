@@ -144,7 +144,4 @@ exception message. Xem [hồ sơ ACC-W07](../../docs/records/verification/authen
 
 ## Cấu hình container
 
-Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
-được nạp theo chế độ Compose; giá trị riêng của ứng dụng tiếp tục ở
-`appsettings.json` của host. Tham số chung cho Compose và file secret xem
-[hướng dẫn cấu hình](../../ops/README.md#service-configuration).
+Cấu hình riêng của container ở [compose.env](compose.env). JWT và phiên Redis dùng file trong [Shared](../Shared), telemetry dùng [OTLP](../../ops/observability/compose.telemetry.env). Mặc định nghiệp vụ ở `appsettings.json` của host. Xem [thứ tự ghi đè và secret](../../ops/README.md#service-configuration).

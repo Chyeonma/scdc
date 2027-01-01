@@ -17,6 +17,7 @@ services:
     - SCDC.Identity.Api.dll
     - --initialize-jwt-keys
     env_file:
+    - ./services/Shared/compose.jwt.env
     - ./services/Identity/compose.keys.env
     volumes:
     - scdc-identity-private-keys:/app/auth-private
@@ -41,7 +42,7 @@ services:
     - /bin/sh
     - /opt/scdc/cutover-gate.sh
     env_file:
-    - ./database/postgres/identity/compose.cutover.env
+    - ./ops/postgres/compose.identity-cutover.env
     secrets:
     - identity_database_admin_password
     volumes:
@@ -54,7 +55,7 @@ services:
     - /bin/sh
     - /opt/scdc/identity/migrate-email.sh
     env_file:
-    - ./database/postgres/identity/compose.email-migration.env
+    - ./ops/postgres/compose.identity-migration.env
     secrets:
     - identity_database_admin_password
     volumes:
@@ -65,7 +66,7 @@ services:
     image: docker.io/library/postgres:18-alpine
     entrypoint: [/bin/sh, /opt/scdc/identity/migrate-account.sh]
     env_file:
-    - ./database/postgres/identity/compose.email-migration.env
+    - ./ops/postgres/compose.identity-migration.env
     secrets:
     - identity_database_admin_password
     volumes:
@@ -76,7 +77,7 @@ services:
     image: docker.io/library/postgres:18-alpine
     entrypoint: [/bin/sh, /opt/scdc/community/migrate-admission.sh]
     env_file:
-    - ./database/postgres/community/compose.admin.env
+    - ./ops/postgres/compose.community-admin.env
     volumes:
     - ./database/postgres/community:/opt/scdc/community:ro,z
     profiles:
@@ -87,7 +88,7 @@ services:
     - /bin/sh
     - /opt/scdc/community/bootstrap-target.sh
     env_file:
-    - ./database/postgres/community/compose.admin.env
+    - ./ops/postgres/compose.community-admin.env
     secrets:
     - community_database_password
     volumes:
@@ -100,7 +101,7 @@ services:
     - /bin/sh
     - /opt/scdc/community/cutover-gate.sh
     env_file:
-    - ./database/postgres/community/compose.admin.env
+    - ./ops/postgres/compose.community-admin.env
     volumes:
     - ./database/postgres/community:/opt/scdc/community:ro,z
     profiles:
@@ -111,7 +112,7 @@ services:
     - /bin/sh
     - /opt/scdc/messaging/bootstrap-target.sh
     env_file:
-    - ./database/postgres/messaging/compose.admin.env
+    - ./ops/postgres/compose.messaging-admin.env
     secrets:
     - messaging_database_password
     volumes:
@@ -124,7 +125,7 @@ services:
     - /bin/sh
     - /opt/scdc/messaging/cutover-gate.sh
     env_file:
-    - ./database/postgres/messaging/compose.admin.env
+    - ./ops/postgres/compose.messaging-admin.env
     volumes:
     - ./database/postgres/messaging:/opt/scdc/messaging:ro,z
     profiles:

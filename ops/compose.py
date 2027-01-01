@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,8 @@ WRITERS = ("web-client", "community-service", "chat-service", "identity-service"
 INFRASTRUCTURE = ("postgres", "identity-postgres", "auth-redis")
 FEATURES = ("SCDC_MODERATION", "SCDC_MEDIA_CLOUD", "SCDC_SAMPLE")
 CHECK_ORIGINS = ("SCDC_WEB_ORIGIN", "SCDC_OBSERVE_ORIGIN")
+STANDALONE = ("doctor", "test", "test-backend", "test-frontend", "preview-up", "preview-down")
+DEVELOPMENT = ("init", "setup", "up", "build", "config", "preflight", "migrate", "check", "status", "logs", "down")
 
 
 def development_options(command, environment):
@@ -46,6 +49,21 @@ def validate_origin(value, name, *, allow_http=True):
     if not allow_http and origin.scheme != "https":
         raise ValueError(f"{name} requires HTTPS outside Development.")
     return value.rstrip("/")
+
+
+def check_http(url):
+    # A published port can accept TCP before Nginx has finished loading its config.
+    print("Checking " + url, flush=True)
+    deadline = time.monotonic() + 45
+    while True:
+        response = subprocess.run(["curl", "--silent", "--output", os.devnull, "--write-out", "%{http_code}",
+                                   "--connect-timeout", "2", "--max-time", "5", url], stdout=subprocess.PIPE)
+        if response.returncode == 0 and response.stdout == b"200":
+            return
+        if time.monotonic() >= deadline:
+            reason = f"curl exit {response.returncode}" if response.returncode else f"HTTP {response.stdout.decode()}"
+            raise RuntimeError(f"Health check failed for {url} ({reason}). Inspect status and logs.")
+        time.sleep(1)
 
 
 def validate_identity(environment):
@@ -254,6 +272,15 @@ done""")
         self.run("build", "moderation-prepare")
         self.tool("moderation-prepare")
 
+    def selected_services(self, *, build=False):
+        requested = self.environment.get("SERVICE", "").split()
+        if requested:
+            available = self.resolved_config()["services"]
+            if any(name not in available or (build and "build" not in available[name]) for name in requested):
+                choices = sorted(key for key, value in available.items() if not build or "build" in value)
+                raise ValueError("Choose SERVICE from: " + ", ".join(choices))
+        return requested
+
     def execute(self, action, *, skip_build=False):
         if action in ("setup", "migrate") and (self.rollback or self.messaging_rollback):
             raise ValueError("Rollback uses verified owner images: run up with ROLLBACK=1; do not prepare or migrate it")
@@ -291,13 +318,14 @@ done""")
         elif action == "init":
             self.init()
         elif action == "build":
-            self.run("build")
+            self.run("build", *self.selected_services(build=True))
         elif action == "config":
             self.validate()
+            print("Development configuration OK.")
         elif action == "status":
             self.run("ps", "-a")
         elif action == "logs":
-            self.run("logs", "--tail=100", *shlex.split(self.environment.get("SERVICE", "")))
+            self.run("logs", "--tail=100", *self.selected_services())
         elif action == "down":
             self.run("down", "--remove-orphans")
         elif action == "check":
@@ -305,35 +333,112 @@ done""")
             for url in [web + path for path in ("/", "/healthz", "/health", "/api/v1/health",
                         "/api/v1/health/access", "/api/v1/health/community/access",
                         "/api/v1/health/identity/access")] + [observe + "/healthz"]:
-                print("Checking " + url, flush=True)
-                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--output", os.devnull,
-                                "--connect-timeout", "2", "--max-time", "5", "--retry", "15",
-                                "--retry-delay", "2", "--retry-connrefused", url], check=True)
+                check_http(url)
             self.run("exec", "-T", "postgres", "sh", "-ec", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"')
             self.run("exec", "-T", "identity-postgres", "sh", "-ec", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"')
             self.run("exec", "-T", "web-client", "nginx", "-t")
             if self.media:
-                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--output", os.devnull,
-                                "--max-time", "10", web + "/api/v1/media/health/ready"], check=True)
+                check_http(web + "/api/v1/media/health/ready")
         else:
             raise ValueError("Unknown action: " + action)
 
 
+def doctor(engine):
+    """Check prerequisites without provisioning secrets, volumes or models."""
+    missing = [tool for tool in (engine, "openssl", "curl") if not shutil.which(tool)]
+    if missing:
+        raise RuntimeError("Missing from PATH: " + ", ".join(missing))
+    if subprocess.run([engine, "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        raise RuntimeError(f"Cannot reach {engine}. Start the engine and check its connection.")
+    env = dict(os.environ)
+    if not (ROOT / Path(env.get("SCDC_ENV_FILE", ".env")).expanduser()).is_file():
+        env["SCDC_ENV_FILE"] = ".env.example"
+        print("Using .env.example for inspection. Run setup to initialize Development.")
+    Stack(environment=env).validate()
+    print(f"OK: Python, {engine}, Compose, OpenSSL, curl and Development configuration.")
+    if not shutil.which("node") or not (ROOT / "clients/WebClient/node_modules/vite").is_dir():
+        print("For WebClient tests install Node.js 24 and run npm --prefix clients/WebClient ci.")
+
+
+def isolated_environment():
+    # Neither an exported project name nor a dev overlay may redirect cleanup.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "SCDC_"))}
+    env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    return env
+
+
+def backend_tests(engine):
+    env = isolated_environment()
+    project = "scdc-backend-" + uuid.uuid4().hex[:12]
+    file = ROOT / "tests/compose/compose.backend-test.yaml"
+    command = [engine, "compose", "-p", project, "-f", str(file)]
+    try:
+        subprocess.run(command + ["run", "--rm", "-T", "--build", "backend"], cwd=ROOT, env=env, check=True)
+    finally:
+        subprocess.run(command + ["down", "--volumes", "--remove-orphans"], cwd=ROOT, env=env, check=True)
+
+
+def community_preview(engine, action):
+    env = isolated_environment()
+    directory = Path(os.environ.get("SCDC_COMMUNITY_PREVIEW_SECRET_DIR",
+                                    "~/.local/share/scdc/community-preview-secrets")).expanduser().resolve()
+    env["SCDC_COMMUNITY_PREVIEW_SECRET_DIR"] = str(directory)
+    command = [engine, "compose", "-p", "scdc-community-preview",
+               "-f", str(ROOT / "ops/compose/compose.community-preview.yaml"), "--profile", "community-preview"]
+    if action == "preview-up":
+        subprocess.run([sys.executable, str(ROOT / "scripts/init_community_preview_secrets.py"),
+                        str(directory), "--label-for-containers"], cwd=ROOT, env=env, check=True)
+        command += ["up", "--build", "-d"]
+    else:
+        command += ["down"]
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    if action == "preview-up":
+        # Readiness intentionally stays 503 in preparation mode without the other APIs.
+        check_http("http://127.0.0.1:5082/health/live")
+        check_http("http://127.0.0.1:5082/health/database")
+
+
 def main(arguments=None):
     arguments = sys.argv[1:] if arguments is None else arguments
-    if not arguments:
-        print("Usage: compose.py test | init|setup|up|preflight|migrate|build|config|check|status|logs|down [Compose options]", file=sys.stderr)
-        return 2
+    if not arguments or arguments[0] not in STANDALONE + DEVELOPMENT:
+        print("Usage: python ops/compose.py <action> [Compose options]\n"
+              "Development: " + ", ".join(DEVELOPMENT) + "\n"
+              "Other actions: " + ", ".join(STANDALONE) + "\n"
+              "Optional service: build chat-service | logs identity-service\n"
+              "Set ENGINE=docker to use Docker instead of Podman.")
+        return 0 if arguments and arguments[0] in ("--help", "-h", "help") else 2
+    action = arguments[0]
+    engine = os.environ.get("ENGINE", "podman")
     try:
-        if arguments[0] == "test":
-            # Testing owns its project, secrets, database and cleanup. Never initialize the dev stack here.
-            if len(arguments) != 1:
-                raise ValueError("Testing does not accept Development Compose overrides. Use scripts/test_gateway.py for other suites.")
+        if action in STANDALONE and len(arguments) != 1:
+            raise ValueError(f"{action} does not accept Development Compose overrides.")
+        if action == "doctor":
+            doctor(engine)
+        elif action == "test":
             subprocess.run([sys.executable, str(ROOT / "scripts/test_gateway.py"),
-                            "--engine", os.environ.get("ENGINE", "podman"), "--gateway-grep", "Identity cookie"],
+                            "--engine", engine, "--gateway-grep", "Identity cookie"],
                            cwd=ROOT, check=True)
+        elif action == "test-frontend":
+            web = ROOT / "clients/WebClient"
+            if not (web / "node_modules/vite").is_dir():
+                raise RuntimeError("Install WebClient dependencies: npm --prefix clients/WebClient ci")
+            subprocess.run(["node", "--experimental-vm-modules", "--test", "tests/*.test.js"], cwd=web, check=True)
+        elif action == "test-backend":
+            backend_tests(engine)
+        elif action in ("preview-up", "preview-down"):
+            community_preview(engine, action)
         else:
-            Stack(arguments[1:]).execute(arguments[0])
+            # Keep the CLI workflow identical for Make, PowerShell and the shell wrappers.
+            # Isolated runners can still call Stack.execute for individual steps.
+            named_service = action in ("build", "logs") and len(arguments) > 1 and not arguments[1].startswith("-")
+            stack = Stack(arguments[2:] if named_service else arguments[1:])
+            if named_service:
+                stack.environment["SERVICE"] = arguments[1]
+            if action in ("setup", "up", "migrate", "build") and not (stack.rollback or stack.messaging_rollback):
+                stack.execute("init")
+            stack.execute(action)
+            if action == "setup":
+                stack.execute("check")
     except subprocess.CalledProcessError as error:
         print("Compose operation stopped (exit " + str(error.returncode) + ").", file=sys.stderr)
         return error.returncode if error.returncode > 0 else 1

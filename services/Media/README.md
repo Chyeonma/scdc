@@ -10,6 +10,8 @@ Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có 
 
 ## Lấy cấu hình và chạy
 
+[appsettings.json](SCDC.Media.Api/appsettings.json) đặt địa chỉ Messaging mặc định `http://chat-service:8080/` và thời gian chờ HTTP cho Messaging (5 giây), LiveKit (3 giây). Có thể ghi đè bằng `Messaging__Endpoint`, `Messaging__TimeoutSeconds` và `LiveKit__TimeoutSeconds` trong [compose.env](compose.env). Thời gian chờ phải là số nguyên dương. JWT và Redis dùng [cấu hình chung](../Shared).
+
 1. Tạo project dành cho phát triển tại <https://cloud.livekit.io>.
 2. Sao chép `livekit-cloud.env.example` cạnh README này thành `.env.livekit-cloud` ở gốc repo nếu chưa có file đó. Điền project URL `wss://...livekit.cloud`, API key và secret từ dashboard. Không commit file đã điền.
 3. Tại gốc repo:

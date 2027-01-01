@@ -8,7 +8,8 @@ services:
       context: .
       dockerfile: services/Sample/SCDC.Sample.Api/Dockerfile
     env_file:
-    - ./services/Sample/compose.env
+    - ./services/Shared/compose.jwt.env
+    - ./ops/observability/compose.telemetry.env
     volumes:
     - scdc-identity-public-keys:/app/auth-public:ro
     restart: unless-stopped

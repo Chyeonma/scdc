@@ -21,7 +21,7 @@ Runtime mặc định dùng database `scdc_messaging` trên instance `postgres`,
 phân biệt volume mới với dữ liệu có sẵn. `make up` chỉ bật writer sau gate cutover;
 volume dev cũ cần transfer offline, không tự copy bằng startup.
 
-Cấu hình container ở [compose.env](compose.env) và các file chế độ cạnh đó;
+Cấu hình riêng ở [compose.env](compose.env), JWT và phiên ở [Shared](../Shared), telemetry ở [observability](../../ops/observability).
 [xem cách nạp cấu hình](../../ops/README.md#service-configuration).
 Khởi chạy bằng `make setup` trên volume mới hoặc quy trình transfer với volume cũ.
 API không tự đọc file env của Compose khi chạy trực tiếp bằng `dotnet run`.

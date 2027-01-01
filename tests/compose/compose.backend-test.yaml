@@ -1,0 +1,51 @@
+# Local, single-use test project. No published ports, dev volumes or host credentials.
+services:
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_DB: scdc_backend_test
+      POSTGRES_USER: scdc_ci
+      POSTGRES_PASSWORD: ci-postgres-only
+    volumes:
+      - ../../database/postgres/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro,z
+      - ../../database/postgres/init-module-roles.sh:/docker-entrypoint-initdb.d/002-roles.sh:ro,z
+      - ../../database/postgres/module-roles.sql:/opt/scdc/module-roles.sql:ro,z
+      - ../../database/media/001-direct-calls.sql:/docker-entrypoint-initdb.d/003-media.sql:ro,z
+      - ../../database/media/002-group-calls.sql:/docker-entrypoint-initdb.d/004-groups.sql:ro,z
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, scdc_ci, -d, scdc_backend_test]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  redis:
+    image: docker.io/library/redis:8.2.11-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  backend:
+    build:
+      context: ../..
+      dockerfile: tests/SCDC.Api.Tests/Dockerfile
+      target: local
+    image: scdc-backend-test:local
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__TestDatabase: &admin Host=postgres;Database=scdc_backend_test;Username=scdc_ci;Password=ci-postgres-only
+      ConnectionStrings__Identity: Host=postgres;Database=scdc_backend_test;Username=scdc_identity;Password=scdc_identity_dev;Pooling=false
+      ConnectionStrings__Community: Host=postgres;Database=scdc_backend_test;Username=scdc_community;Password=scdc_community_dev
+      ConnectionStrings__Messaging: Host=postgres;Database=scdc_backend_test;Username=scdc_messaging;Password=scdc_messaging_dev;Maximum Pool Size=50
+      SCDC_MEDIA_TEST_DB: *admin
+      Authentication__Sessions__Endpoint: redis:6379
+      Modules__Identity__ExposeDevelopmentTokens: "true"
+      Modules__Identity__UserSearch__ApplicationName: SCDC.CI
+      Modules__Identity__UserSearch__CursorKeyRingPath: /tmp/cursor
+      Modules__Messaging__ActiveFingerprintKeyId: dm-local-v1
+      Modules__Messaging__FingerprintKeyDirectory: /tmp/fingerprint
+      Modules__Messaging__Dispatcher__Enabled: "false"

@@ -12,6 +12,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from assets import MODELS
+from config import MAX_CONCURRENT_CHECKS, QUEUE_TIMEOUT_SECONDS
 from language import classify
 from vision import Vision, decode
 
@@ -24,7 +25,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
-slots = BoundedSemaphore(1)
+slots = BoundedSemaphore(MAX_CONCURRENT_CHECKS)
 
 
 class Request(BaseModel):
@@ -47,7 +48,7 @@ def health():
 def check(body: Request):
     if not body.text.strip() and body.image is None:
         raise HTTPException(422, "Empty message")
-    if not slots.acquire(timeout=2):
+    if not slots.acquire(timeout=QUEUE_TIMEOUT_SECONDS):
         raise HTTPException(503, "Busy")
     try:
         result = {"text": None, "image": None, "ocr": None, "jpeg": None}

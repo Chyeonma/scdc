@@ -4,6 +4,8 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
+import runpy
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -251,10 +253,117 @@ class ComposeOperationsTests(unittest.TestCase):
             stack.execute("up")
         self.assertFalse(any(args[0] in ("stop", "up") for args, _ in stack.calls))
 
-    def test_make_inspection_does_not_depend_on_init(self):
-        lines = (ROOT / "Makefile").read_text(encoding="utf-8").splitlines()
-        for target in ("config", "preflight"):
-            self.assertIn(target + ":", lines)
+    def test_make_delegates_every_stack_action_to_the_same_cli(self):
+        make = (ROOT / "Makefile").read_text(encoding="utf-8")
+        actions = next(line for line in make.splitlines() if line.startswith("ACTIONS :="))
+        self.assertCountEqual(actions.split()[2:], operations.DEVELOPMENT + operations.STANDALONE)
+        self.assertIn("$(ACTIONS):\n\t$(STACK) $@", make)
+
+    def test_cli_owns_setup_and_read_only_actions_do_not_bootstrap(self):
+        for action, steps in {"setup": ["init", "setup", "check"], "up": ["init", "up"],
+                              "build": ["init", "build"], "migrate": ["init", "migrate"],
+                              "config": ["config"], "preflight": ["preflight"], "down": ["down"]}.items():
+            with self.subTest(action=action), patch.object(operations, "Stack") as factory:
+                stack = factory.return_value
+                stack.rollback = stack.messaging_rollback = False
+                self.assertEqual(operations.main([action]), 0)
+                self.assertEqual([c.args[0] for c in stack.execute.call_args_list], steps)
+
+    def test_setup_failure_does_not_call_check(self):
+        stack = RecordingStack()
+        with patch.object(operations, "Stack", return_value=stack), patch.object(
+                stack, "execute", side_effect=[None, subprocess.CalledProcessError(23, "setup")]) as execute:
+            self.assertEqual(operations.main(["setup"]), 23)
+            self.assertEqual(execute.call_count, 2)
+
+    def test_health_retries_empty_reply_and_only_accepts_http_200(self):
+        responses = [SimpleNamespace(returncode=52, stdout=b"000"),
+                     SimpleNamespace(returncode=0, stdout=b"503"),
+                     SimpleNamespace(returncode=0, stdout=b"200")]
+        with patch.object(operations.subprocess, "run", side_effect=responses), patch.object(operations.time, "sleep") as sleep:
+            operations.check_http("http://localhost:3000/")
+            self.assertEqual(sleep.call_count, 2)
+        with patch.object(operations.time, "monotonic", side_effect=[0, 46]), \
+                patch.object(operations.subprocess, "run", return_value=responses[1]):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+                operations.check_http("http://localhost:3000/")
+
+    def test_doctor_checks_template_on_new_machine_without_creating_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "missing.env"
+            with patch.object(operations.os, "environ", {"SCDC_ENV_FILE": str(path), "ENGINE": "docker"}), \
+                    patch.object(operations.shutil, "which", return_value="/tool"), \
+                    patch.object(operations.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
+                    patch.object(operations, "Stack") as stack:
+                self.assertEqual(operations.main(["doctor"]), 0)
+                self.assertEqual(stack.call_args.kwargs["environment"]["SCDC_ENV_FILE"], ".env.example")
+                stack.return_value.validate.assert_called_once_with()
+                stack.return_value.execute.assert_not_called()
+                self.assertFalse(path.exists())
+
+    def test_build_filters_to_enabled_buildable_services(self):
+        stack = RecordingStack(SERVICE="chat-service")
+        config = {"services": {"chat-service": {"build": {}}, "postgres": {"image": "postgres"}}}
+        with patch.object(stack, "resolved_config", return_value=config):
+            stack.execute("build")
+            for bad in ("--push", "postgres", "media-service"):
+                stack.environment["SERVICE"] = bad
+                with self.assertRaisesRegex(ValueError, "SERVICE"):
+                    stack.execute("build")
+        self.assertEqual(stack.calls, [(("build", "chat-service"), False)])
+
+    def test_service_argument_is_not_passed_as_a_compose_option(self):
+        stack = RecordingStack(SERVICE="postgres")
+        with patch.object(operations, "Stack", return_value=stack) as factory, \
+                patch.object(stack, "resolved_config", return_value={"services": {"chat-service": {}}}):
+            self.assertEqual(operations.main(["logs", "chat-service", "-p", "demo"]), 0)
+            factory.assert_called_once_with(["-p", "demo"])
+            self.assertEqual(stack.calls, [(("logs", "--tail=100", "chat-service"), False)])
+
+    def test_backend_migration_list_tracks_ci_in_order(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        runner = (ROOT / "tests/containers/run-backend.sh").read_text(encoding="utf-8")
+        migrations = re.findall(r"SCDC\.DbMigrator\.dll database/postgres/(\S+\.sql)", ci)
+        self.assertTrue(migrations)
+        self.assertEqual(re.findall(r"^\s+((?:identity|community)/\S+\.sql)", runner, re.M), migrations)
+
+    def test_moderation_limits_without_loading_models(self):
+        path = ROOT / "services/Moderation/config.py"
+        with patch.object(operations.os, "environ", {}):
+            defaults = runpy.run_path(str(path))
+            self.assertEqual((defaults["MAX_CONCURRENT_CHECKS"], defaults["QUEUE_TIMEOUT_SECONDS"]), (1, 2))
+            operations.os.environ["SCDC_AI_QUEUE_TIMEOUT_SECONDS"] = "5"
+            self.assertEqual(runpy.run_path(str(path))["QUEUE_TIMEOUT_SECONDS"], 5)
+            operations.os.environ["SCDC_AI_MAX_CONCURRENT_CHECKS"] = "0"
+            with self.assertRaisesRegex(ValueError, "SCDC_AI_MAX_CONCURRENT_CHECKS"):
+                runpy.run_path(str(path))
+
+    def test_preview_never_uses_the_dev_project_or_deletes_volumes(self):
+        dev = {"ENGINE": "docker", "COMPOSE_PROJECT_NAME": "scdc", "COMPOSE_ARGS": "-p scdc",
+               "COMPOSE_ENV_FILES": "private", "SCDC_ENV_FILE": ".env",
+               "SCDC_COMMUNITY_PREVIEW_SECRET_DIR": str(ROOT / "preview-test")}
+        with patch.object(operations.os, "environ", dev), patch.object(operations.subprocess, "run") as run, \
+                patch.object(operations, "check_http") as check:
+            for action in ("preview-up", "preview-down"):
+                self.assertEqual(operations.main([action]), 0)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[:4], ["docker", "compose", "-p", "scdc-community-preview"])
+                self.assertNotIn("--volumes", cmd)
+                self.assertEqual(run.call_args.kwargs["env"]["COMPOSE_DISABLE_ENV_FILE"], "1")
+                self.assertNotIn("COMPOSE_PROJECT_NAME", run.call_args.kwargs["env"])
+            self.assertEqual([c.args[0] for c in check.call_args_list],
+                             ["http://127.0.0.1:5082/health/live", "http://127.0.0.1:5082/health/database"])
+
+    def test_failed_backend_suite_cleans_up_only_its_own_project(self):
+        with patch.object(operations.os, "environ", {"COMPOSE_PROJECT_NAME": "scdc"}), \
+                patch.object(operations.subprocess, "run",
+                             side_effect=[subprocess.CalledProcessError(7, "run"), None]) as run:
+            self.assertEqual(operations.main(["test-backend"]), 7)
+            start, stop = [call.args[0] for call in run.call_args_list]
+            self.assertRegex(start[3], "^scdc-backend-[a-f0-9]+$")
+            self.assertEqual(start[:6], stop[:6])
+            self.assertEqual(stop[6:], ["down", "--volumes", "--remove-orphans"])
+            self.assertNotIn("COMPOSE_PROJECT_NAME", run.call_args.kwargs["env"])
 
     def test_missing_runtime_secret_is_rejected_before_stopping_services(self):
         stack = RecordingStack(running=True)

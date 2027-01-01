@@ -12,3 +12,6 @@ ALTER ROLE scdc_community PASSWORD :'runtime_password';
 COMMIT;
 SQL
 unset COMMUNITY_PREVIEW_RUNTIME_PASSWORD
+
+# The migrator reads SQL files relative to its own path, outside initdb.d.
+sh /opt/scdc/community/migrate-admission.sh

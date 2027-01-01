@@ -32,15 +32,9 @@ Host mới dùng lại volume `scdc-community-keys`, HMAC `local1` và public JW
 
 Preview tạo một instance PostgreSQL và các volume thử nghiệm riêng. Nó không kết nối database dev, không dùng khóa Identity thật và không thay định tuyến gateway. Đích v1 vẫn là database Community riêng trên instance chung với Messaging.
 
-Từ gốc repo, cần Python 3, OpenSSL và Docker Compose:
+Từ gốc repo, dùng Python 3, OpenSSL và Compose. Chạy `make preview-up ENGINE=docker` hoặc đặt `ENGINE=docker` trong terminal rồi chạy `python ops/compose.py preview-up`. Lệnh cấp khóa thử nếu thiếu rồi dùng `-p scdc-community-preview` để tách project và network, kể cả khi terminal có `COMPOSE_PROJECT_NAME` của Development.
 
-```bash
-export SCDC_COMMUNITY_PREVIEW_SECRET_DIR="$HOME/.local/share/scdc/community-preview-secrets"
-python3 scripts/init_community_preview_secrets.py "$SCDC_COMMUNITY_PREVIEW_SECRET_DIR" --label-for-containers
-docker compose -f ops/compose/compose.community-preview.yaml --profile community-preview up --build -d
-```
-
-Với Podman, dùng `podman-compose` thay cho `docker compose` trong lệnh trên. Các service chỉ bật khi chọn profile `community-preview`. Script tạo mật khẩu admin/runtime độc lập, HMAC và public key JWT thử; chạy lại giữ các giá trị cũ. Mật khẩu admin chỉ mount vào PostgreSQL, API chỉ nhận mật khẩu runtime và không có private key JWT.
+Thư mục mặc định là `~/.local/share/scdc/community-preview-secrets`. Có thể đặt `SCDC_COMMUNITY_PREVIEW_SECRET_DIR` trước khi chạy. Script giữ lại mật khẩu admin và runtime độc lập, HMAC và public key JWT thử. Mật khẩu admin chỉ cấp cho PostgreSQL. API nhận mật khẩu runtime và public key.
 
 | URL | Kết quả ở bước 1 |
 |---|---|
@@ -55,7 +49,9 @@ Readiness 503 là trạng thái chuẩn bị; liveness và database khỏe chưa
 Dừng preview, giữ dữ liệu thử:
 
 ```bash
-docker compose -f ops/compose/compose.community-preview.yaml --profile community-preview down
+make preview-down ENGINE=docker
+# Hoặc khi đã đặt ENGINE=docker
+python ops/compose.py preview-down
 ```
 
 ## Chế độ tích hợp qua mạng
@@ -118,7 +114,4 @@ Sau cutover phải chạy `make migrate` với owner để nâng schema trước
 `Modules__Community__Invitations__PublicOrigin` trong `compose.env` trỏ tới
 WebClient; giữ nguyên key ring Community qua các lần triển khai để copy link cũ.
 
-Cấu hình mặc định ở [compose.env](compose.env). Các file `compose.<chế-độ>.env` cạnh đó
-được nạp theo chế độ Compose; giá trị riêng của ứng dụng tiếp tục ở
-`appsettings.json` của host. Tham số chung cho Compose và file secret xem
-[hướng dẫn cấu hình](../../ops/README.md#service-configuration).
+Cấu hình riêng của container ở [compose.env](compose.env). JWT và phiên Redis dùng file trong [Shared](../Shared), telemetry dùng [OTLP](../../ops/observability/compose.telemetry.env). Mặc định nghiệp vụ ở `appsettings.json` của host. Xem [thứ tự ghi đè và secret](../../ops/README.md#service-configuration).

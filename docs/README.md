@@ -60,7 +60,7 @@ docs/
 ## Thay đổi 2026-11-11
 
 - Đề xuất [lộ trình lên microservice](project/planning.md#roadmap) gồm 4 bước, thay các gói V1-ARCH; lộ trình đã được xác nhận ở S1-01 và đang thực hiện STEP-3.
-- Gộp tóm tắt kiến trúc vào [kiến trúc](system/architecture.md#summary), hướng dẫn Community vào [hướng dẫn phát triển](guides/development.md#community).
+- Gộp tóm tắt kiến trúc vào [kiến trúc](system/architecture.md#summary), hướng dẫn [debug Community](guides/community-local.md) và [nâng cấp từ dữ liệu cũ](guides/database-upgrades.md) tách khỏi [hướng dẫn phát triển](guides/development.md#setup).
 - Chuyển cơ chế Community từ `system/` sang [features/community](features/community/mechanics.md).
 - Chuyển kế hoạch và prompt DM cũ ([2026-10-planning](archive/2026-10-planning/messaging/direct-messaging.md)) cùng bản đồ chuyển đổi 2026-10-11 vào `archive/`.
 

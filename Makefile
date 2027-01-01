@@ -15,7 +15,7 @@ export SCDC_DEV = $(DEV)
 endif
 export SCDC_ROLLBACK = $(ROLLBACK)
 export SCDC_MESSAGING_ROLLBACK = $(MESSAGING_ROLLBACK)
-# Only export explicit Make overrides so .env also works with recursive make check.
+# Explicit Make overrides take precedence over .env.
 ifneq ($(origin SAMPLE),undefined)
 export SCDC_SAMPLE = $(SAMPLE)
 endif
@@ -30,19 +30,24 @@ export SCDC_DOCS_TO = $(TO)
 
 STACK = $(PYTHON) ops/compose.py
 
-.PHONY: help init setup up migrate preflight build config check test status logs down docs-check docs-sync docs-sync-preview
+ACTIONS := doctor init setup up migrate preflight build config check test test-backend test-frontend preview-up preview-down status logs down
+.PHONY: help $(ACTIONS) docs-check docs-sync docs-sync-preview
 
 help:
 	@printf '%s\n' \
 	  'SCDC — Development (lập trình và demo) và Testing (kiểm thử, CI)' \
 	  '' \
+	  '  make doctor      Kiểm tra công cụ, engine và cấu hình, không tạo dữ liệu' \
 	  '  make setup       Chuẩn bị .env, build và chạy Development với 9 dịch vụ' \
 	  '  make test        Kiểm tra gateway và Vite trên stack Testing riêng, tự dọn sau khi chạy' \
+	  '  make test-backend   Kiểm thử .NET với PostgreSQL và Redis tạm, tự dọn' \
+	  '  make test-frontend  Chạy test Node của WebClient' \
+	  '  make preview-up / preview-down   Chạy / dừng Community ở project riêng' \
 	  '  MEDIA_CLOUD=1    Bật Media + LiveKit Cloud; điền .env.livekit-cloud trước' \
 	  '  SCDC_DEV_TOKENS=true    Trả token thử trong Development khi tắt SMTP' \
 	  '  SCDC_MODERATION=1       Bật kiểm duyệt AI và gửi ảnh, tải mô hình nếu thiếu' \
 	  '  make up          Kiểm tra database rồi chạy runtime bằng image hiện có' \
-	  '  make build       Build lại image sau khi sửa code; sau đó chạy make up' \
+	  '  make build       Build image. Chọn SERVICE=chat-service để build riêng' \
 	  '  make migrate     Dừng ứng dụng và nâng cấp database; không tự bật writer' \
 	  '  make preflight   Kiểm tra cutover và phiên bản schema trước khi chạy' \
 	  '  make config      Kiểm tra cấu hình runtime và công cụ' \
@@ -60,42 +65,8 @@ help:
 	  '  Nhánh docs cũ: make docs-sync-preview FROM=main TO=<nhánh>, rồi make docs-sync.' \
 	  '  Hướng dẫn: docs/guides/development.md'
 
-init:
-	$(STACK) init
-
-setup: init
-	$(STACK) setup
-	$(MAKE) --no-print-directory check
-
-up: init
-	$(STACK) up
-
-migrate: init
-	$(STACK) migrate
-
-preflight:
-	$(STACK) preflight
-
-build: init
-	$(STACK) build
-
-config:
-	$(STACK) config
-
-check:
-	$(STACK) check
-
-test:
-	$(STACK) test
-
-status:
-	$(STACK) status
-
-logs:
-	$(STACK) logs
-
-down:
-	$(STACK) down
+$(ACTIONS):
+	$(STACK) $@
 
 docs-check:
 	$(PYTHON) scripts/check_docs.py

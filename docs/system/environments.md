@@ -1,14 +1,12 @@
 # SCDC — Môi trường
 
-Trang này mô tả các môi trường chạy SCDC: môi trường phát triển hiện tại, hạ tầng đang có, và các quyết định v1 về cách bố trí service, database, LiveKit, Redis, bí mật và backup trên máy.
+Đồ án duy trì hai môi trường. **Development** phục vụ lập trình và demo, giữ lại khóa và volume. **Testing** tạo dữ liệu riêng cho kiểm thử cục bộ và CI. Community preview là tùy chọn Development. Các mô tả Staging, Production và phương án hạ tầng cũ bên dưới giữ lại bối cảnh thiết kế.
 
-**Thay đổi 2026-11-29:** [DEC-174](../records/decisions/README.md#dec-174) chọn LiveKit Cloud thay SFU tự host. [Profile Media Cloud](../../services/Media/README.md) không chạy container SFU hay mở cổng RTC local. Các phần D24 và phần SFU trong D26 bên dưới giữ bối cảnh cũ; lựa chọn Cloud có hiệu lực cho triển khai mới. Profile direct-call hiện thêm database Media trong một container riêng, chưa gộp lên instance chung của topology v1.
-
-Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/development.md); thao tác phát hành xem [vận hành](../guides/operations.md).
-
-**Trạng thái 2026-11-29:** dev có host/database riêng cho [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md). Messaging dùng `scdc_messaging`, giữ nguồn cũ `scdc_chat/messaging` với tài khoản nguồn `NOLOGIN`; PR #64 đã merge vào main. Media chưa tích hợp vào `main`. Bố trí production và các task còn lại tiếp tục theo [lộ trình](../project/planning.md#roadmap).
+Bắt đầu từ [hướng dẫn chạy](../guides/development.md#setup), [bảng cấu hình](../../ops/README.md#service-configuration) và [lệnh kiểm thử](../guides/development.md#testing). Cùng một quy trình Python phục vụ Make, PowerShell và các script shell.
 
 ## Môi trường phát triển hiện tại
+
+Mặc định có chín dịch vụ. [Identity](../records/verification/architecture/s3-03-2026-11-25.md), [Community](../records/verification/architecture/s3-10-phase-3-2026-11-26.md) và [Messaging](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) có host và database riêng. Khi bật [Media](../../services/Media/README.md), Compose thêm API và PostgreSQL của Media. Cuộc gọi dùng LiveKit Cloud theo [DEC-174](../records/decisions/README.md#dec-174). Khi bật [Moderation](../../services/Moderation/README.md), máy phát triển cần có mô hình kiểm duyệt.
 
 | Thành phần | Vai trò | Cấu hình |
 |---|---|---|
@@ -17,6 +15,8 @@ Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/
 | Community | API cộng đồng, worker quyền/tạo phòng; Identity và Messaging qua gRPC/mTLS | [Service](../../services/Community/README.md), [Program](../../services/Community/SCDC.Community.Api/Program.cs) |
 | SCDC.Messaging.Api | Messaging: DM, ChatHub, outbox và reconciler; gọi Identity qua mạng | [Program](../../services/Messaging/SCDC.Messaging.Api/Program.cs), [appsettings](../../services/Messaging/SCDC.Messaging.Api/appsettings.json), [Dockerfile](../../services/Messaging/SCDC.Messaging.Api/Dockerfile) |
 | PostgreSQL | `scdc_identity` ở instance riêng; `scdc_community` và `scdc_messaging` trên instance còn lại; mỗi owner có credential riêng, nguồn lịch sử giữ tài khoản `NOLOGIN` | [Compose](../../compose.yaml), [Identity](../../database/postgres/identity/README.md), [Community](../../database/postgres/community/README.md), [Messaging](../../database/postgres/messaging/README.md) |
+| Redis | Lưu phiên của bốn API, chỉ Identity có quyền ghi | [Cấu hình Redis](../../ops/redis/redis.conf), [kết nối đọc](../../services/Shared/compose.sessions.env) |
+| Collector và OpenObserve | Thu thập và tra cứu dữ liệu giám sát | [Cấu hình giám sát](../../ops/observability), [hướng dẫn](observability.md) |
 | Volume `scdc-postgres-data` | Giữ dữ liệu DB qua khởi động lại | Compose |
 | Volume `scdc-community-keys` | Key ring cursor Community | Compose |
 | Volume `identity-user-search-keys` | Key ring cursor tìm người của Identity, giữ khóa cũ | Compose |
@@ -25,13 +25,18 @@ Cách cài đặt, chạy và test xem [hướng dẫn phát triển](../guides/
 | Volume `scdc-messaging-keys` | Khóa fingerprint DM, tự tạo bởi job `messaging-keygen` | Compose |
 
 - Nginx trong WebClient chuyển auth/users tới Identity, `/api/v1/servers` tới Community, DM và ChatHub tới `SCDC.Messaging.Api`; health/Swagger đi theo từng host.
-- Runtime được khai báo trong `compose.yaml`; `compose.dev.yaml` thêm build và debug local. `make setup` chuẩn bị khóa/migration; `make up` dừng writer, chờ PostgreSQL/Redis, kiểm cutover và checksum rồi mới mở ứng dụng. Các công cụ nằm ngoài file runtime; xem [luồng Compose](../../ops/README.md).
-- Địa chỉ, công cụ, giá trị trên máy: [hướng dẫn](../guides/development.md#setup); danh sách khóa cấu hình: [cấu hình](../guides/development.md#configuration).
-- Không ghi bí mật production vào tài liệu. Hồ sơ chỉ ghi tên khóa, ID khóa và nguồn cấp.
+- [Compose](../../compose.yaml) khai báo dịch vụ. [Development](../../compose.dev.yaml) bổ sung build và cổng debug. `setup` chuẩn bị khóa và migration. Khi ứng dụng đang chạy, `up` kiểm tra dữ liệu và khóa trước khi dừng các dịch vụ ghi. Xem [trình tự vận hành](../../ops/README.md#khởi-chạy-và-cập-nhật).
+- Chỉ ghi tên và nguồn cấp khóa trong tài liệu. Xem [cấu hình trên máy](../guides/development.md#configuration).
 
-**Test tích hợp:** dùng database riêng có hậu tố `_test`, dữ liệu giả, quyền tạo và xóa database fixture. Không dùng dữ liệu cần giữ. Xem [hướng dẫn Community](../guides/development.md#community).
+## Môi trường kiểm thử hiện tại
 
-**Staging và production:** chưa chọn máy, domain, tài nguyên, nhà cung cấp email, kho bí mật, công cụ backup, người trực hay manifest. Compose hiện tại chỉ cho phát triển. Còn mở tại [OQ-008, 010, 011](../project/open-questions.md#open-questions).
+- `test` tạo project riêng để kiểm tra gateway và Vite. `test-backend` tạo PostgreSQL và Redis riêng cho .NET. Hai lệnh tự dọn container và volume thử.
+- `test-frontend` chạy các bài kiểm thử Node trực tiếp. Khi [debug Community](../guides/community-local.md), dùng database dữ liệu giả có hậu tố `_test` và quyền tạo, xóa database thử.
+- Xem [các bước kiểm thử](../guides/development.md#testing) và [CI](../guides/continuous-integration.md).
+
+## Bối cảnh thiết kế trước đây
+
+Các phần dưới ghi lại những phương án từng cân nhắc, gồm cả Staging, Production và SFU tự host. Đồ án hiện chỉ duy trì hai môi trường ở trên. Xem [các câu hỏi về triển khai](../project/open-questions.md#open-questions) khi cần xem lại phạm vi.
 
 <a id="v1-available-infrastructure"></a>
 

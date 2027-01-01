@@ -64,22 +64,26 @@ Qua cổng 3000, Nginx trả 200 ở `/healthz` nhưng `/api/v1/health/identity/
 **Tiêu chí hoàn thành**
 
 - Development chạy được trên máy mới mà không cần tải mô hình, cấu hình LiveKit hay SMTP. Demo dùng lại stack này. Qua gateway, `/api/v1/health/identity/access`, `/api/v1/health/community/access` và `/api/v1/health/access` đều trả 200. Đăng nhập, refresh cookie HttpOnly và SignalR hoạt động qua cả gateway và Vite.
-- Từ 27 file env và mẫu ban đầu, bỏ sáu file nhỏ và thêm một mẫu chung, còn 22 file trong Git. Trên máy mới, `init` tạo `.env` theo mẫu và lưu khóa Community ngoài repo. Chạy lại không ghi đè file, đổi khóa hay làm mất khả năng dùng `COMMUNITY_OPERATION_KEY` cũ.
+- Gộp sáu file env nhỏ của Development, Sample và rollback vào YAML. Người chạy chín dịch vụ mặc định chỉ cần một file `.env` cá nhân. Trên máy mới, `init` tạo `.env` theo mẫu và lưu khóa Community ngoài repo. Chạy lại không ghi đè file, đổi khóa hay làm mất khả năng dùng `COMMUNITY_OPERATION_KEY` cũ.
 - Đặt cờ Moderation, Media, Sample, token thử và địa chỉ kiểm tra một lần trong `.env` dùng được cho cả Make và Python. Lệnh hoặc biến terminal được ưu tiên, kể cả khi tắt bằng `0` hoặc `false`. SMTP luôn tắt token thử. Hai cấu hình rollback vẫn chọn đúng image và database nguồn.
 - Testing chạy khi Development đang phục vụ, không thay đổi các container hay volume dev. Lệnh `test` tự dọn project và volume thử. Bộ kiểm thử thông thường không cần mô hình, SMTP hay LiveKit thật. Có ca bật riêng Moderation, bật riêng Media và tắt cả hai.
 - Token thử chỉ được bật rõ ràng trên host .NET Development khi SMTP tắt. Ngoài Development, Identity từ chối HTTP và chứng thư bị thiếu. Kiểm thử bảo mật vẫn chạy trong Testing.
 - `config` và `preflight` không tạo secret, tải mô hình, sửa dữ liệu, dừng dịch vụ hay in giá trị nhạy cảm. Test xác nhận quyền truy cập secret của từng API và phát hiện cấu hình hoặc checksum sai trước khi dừng.
 - Nâng cấp trên bản sao dữ liệu cũ giữ nguyên volume và khóa `content-v1.key` nếu đã có. Đọc được tin nhắn và lịch sử chỉnh sửa sau migration. Nếu migration thất bại, các dịch vụ ghi vẫn dừng.
 
-Xem [hướng dẫn Development và Testing](../../guides/development.md#setup) và [hồ sơ kiểm thử trên Docker Desktop](../../records/verification/environment/issue-003-2027-01-01.md).
+**Kết quả trên nhánh `fix/issue-003-dev-environment`**
+
+- Dùng `doctor` để kiểm tra máy, `setup` để tự tạo cấu hình còn thiếu, dựng stack và kiểm tra kết nối. Make và Python dùng chung luồng này. `check` chờ tối đa 45 giây cho mỗi URL và yêu cầu HTTP 200.
+- Có thể build hoặc xem log riêng một dịch vụ, chạy `test-backend` và `test-frontend` độc lập. `preview-up` và `preview-down` quản lý Community trên project riêng. Đã sửa lỗi khởi tạo database preview từ volume trống.
+- Xem [hướng dẫn Development và Testing](../../guides/development.md#setup), [kết quả ban đầu về dữ liệu và nâng cấp](../../records/verification/environment/issue-003-2027-01-01.md) và [lần kiểm tra lại cùng ISSUE-004](../../records/verification/environment/issue-004-2027-01-01.md).
 
 ## ISSUE-004 · Chuẩn hóa cấu hình dịch vụ và hạ tầng
 
 **Tiếp nối [ISSUE-003 tại 7d4121a](https://github.com/Chyeonma/scdc/commit/7d4121a672aff0f46d7b04015c38582b906f91ab)**
 
-ISSUE-003 đã thống nhất cách chạy Development và Testing. Khi lập trình hoặc demo, thành viên có thể lưu tùy chọn trong một file `.env` ở gốc. Việc còn lại là giúp người sửa code biết mỗi tham số được khai báo ở đâu, dịch vụ nào đọc nó và giá trị nào có hiệu lực khi chạy.
+ISSUE-003 đã thống nhất cách chạy Development và Testing. Khi lập trình hoặc demo, thành viên có thể lưu tùy chọn trong một file `.env` ở gốc. ISSUE-004 giúp người sửa code biết mỗi tham số được khai báo ở đâu, dịch vụ nào đọc nó và giá trị nào có hiệu lực khi chạy.
 
-**Hiện trạng**
+**Hiện trạng trước khi xử lý**
 
 - Identity, Community và Messaging dùng cả `appsettings.json` và `compose.env`. Một số giá trị JWT xuất hiện ở nhiều nơi. Riêng Messaging có `appsettings.Development.json` cho CORS và Redis khi debug trực tiếp.
 - Media đặt một số giá trị mặc định trong C#. Moderation đọc cấu hình từ Dockerfile và mã Python. WebClient nhận cờ Media khi build, còn Nginx đọc địa chỉ dịch vụ khi container khởi động.
@@ -99,3 +103,10 @@ ISSUE-003 đã thống nhất cách chạy Development và Testing. Khi lập tr
 - Có kiểm thử đối chiếu cấu hình trước và sau khi sắp xếp lại cho stack mặc định, Moderation, Media, Sample, SMTP, preview và rollback. Giá trị terminal vẫn ghi đè `.env`, kể cả `0` và `false`. SMTP vẫn tắt token thử.
 - Trên Docker, `init`, `config`, `setup`, `preflight`, `up` và `check` đạt với dữ liệu mới và khi dùng lại volume. Ba API kiểm tra quyền trả 200. Đăng nhập, refresh cookie và SignalR hoạt động qua gateway và Vite.
 - Testing chạy độc lập, tự dọn tài nguyên thử và giữ nguyên dữ liệu Development. Mỗi API chỉ nhận mật khẩu database của mình. Kiểm thử xác nhận cấu hình sai bị chặn trước khi dừng dịch vụ và đầu ra không lộ secret.
+
+**Kết quả triển khai trên cùng nhánh**
+
+- [Bảng tra cứu cấu hình](../../../ops/README.md#service-configuration) ghi rõ nơi sửa, cách ghi đè và khi nào cần build. Thành viên dùng lại `.env` hiện có. Các biến trong mẫu giữ nguyên tên.
+- Tách JWT, phiên Redis và telemetry theo nhóm dịch vụ sử dụng. Media đọc thời gian chờ từ [appsettings.json](../../../services/Media/SCDC.Media.Api/appsettings.json). Moderation đọc giới hạn xử lý từ [config.py](../../../services/Moderation/config.py).
+- Chuyển cấu hình container PostgreSQL sang [ops/postgres](../../../ops/postgres) và tham số Redis sang [redis.conf](../../../ops/redis/redis.conf). Giữ SQL, migration, seed và phân quyền trong `database/`. Xem [đường dẫn thay thế cho các file cũ](../../../ops/README.md#khởi-chạy-và-cập-nhật) nếu có override riêng.
+- Đã kiểm tra chín tổ hợp Compose, khởi tạo mới, dùng lại dữ liệu, chạy Testing song song và preview. Xem [kết quả và giới hạn kiểm thử](../../records/verification/environment/issue-004-2027-01-01.md).

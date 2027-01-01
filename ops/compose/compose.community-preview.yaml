@@ -5,7 +5,7 @@ services:
     profiles: [community-preview]
     image: docker.io/library/postgres:18-alpine
     env_file:
-    - ../../database/postgres/community/compose.preview.env
+    - ../../ops/postgres/compose.community-preview.env
     secrets:
       - community_preview_admin_password
       - community_preview_password
@@ -14,11 +14,9 @@ services:
       - ../../database/postgres/community/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro,z
       - ../../database/postgres/community/baseline.sql:/docker-entrypoint-initdb.d/002-baseline.sql:ro,z
       - ../../database/postgres/community/init.sh:/docker-entrypoint-initdb.d/003-runtime.sh:ro,z
-      - ../../database/postgres/community/runtime-grants.sql:/opt/scdc/community/runtime-grants.sql:ro,z
       - ../../database/postgres/community:/opt/scdc/community:ro,z
-      - ../../database/postgres/community/migrate-admission.sh:/docker-entrypoint-initdb.d/004-admission.sh:ro,z
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U scdc_community_preview_admin -d scdc_community']
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U scdc_community_preview_admin -d scdc_community']
       interval: 2s
       timeout: 2s
       retries: 30

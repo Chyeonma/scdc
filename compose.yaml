@@ -19,6 +19,10 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-web-client:${SCDC_IMAGE_TAG:-latest}
   identity-service:
     env_file:
+    - ./services/Shared/compose.jwt.env
+    - ./services/Shared/compose.sessions.env
+    - ./ops/observability/compose.telemetry.env
+    - ./services/Identity/compose.keys.env
     - ./services/Identity/compose.env
     # Wait for the Identity schema and Redis session store, not just a listening process.
     healthcheck:
@@ -56,6 +60,9 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-identity-service:${SCDC_IMAGE_TAG:-latest}
   community-service:
     env_file:
+    - ./services/Shared/compose.jwt.env
+    - ./services/Shared/compose.sessions.env
+    - ./ops/observability/compose.telemetry.env
     - ./services/Community/compose.env
     secrets:
     - community_database_password
@@ -80,6 +87,9 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-community-service:${SCDC_IMAGE_TAG:-latest}
   chat-service:
     env_file:
+    - ./services/Shared/compose.jwt.env
+    - ./services/Shared/compose.sessions.env
+    - ./ops/observability/compose.telemetry.env
     - ./services/Messaging/compose.env
     depends_on:
       postgres:
@@ -106,7 +116,7 @@ services:
     - /bin/sh
     - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
-    - ./database/postgres/compose.env
+    - ./ops/postgres/compose.env
     healthcheck:
       test:
       - CMD-SHELL
@@ -136,7 +146,7 @@ services:
     - /bin/sh
     - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
-    - ./database/postgres/identity/compose.env
+    - ./ops/postgres/compose.identity.env
     secrets:
     - identity_database_admin_password
     - identity_database_password
@@ -155,23 +165,13 @@ services:
     restart: unless-stopped
   auth-redis:
     image: docker.io/library/redis:8.2.11-alpine
-    command:
-    - redis-server
-    - --aclfile
-    - /run/secrets/redis_acl
-    - --appendonly
-    - 'yes'
-    - --appendfsync
-    - always
-    - --maxmemory
-    - 128mb
-    - --maxmemory-policy
-    - noeviction
+    command: [redis-server, /usr/local/etc/redis/redis.conf]
     secrets:
     - redis_acl
     - redis_reader_password
     volumes:
     - scdc-auth-redis:/data
+    - ./ops/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro,z
     healthcheck:
       test:
       - CMD-SHELL

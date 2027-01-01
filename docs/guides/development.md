@@ -4,7 +4,7 @@
 
 Cách cài đặt, chạy, cấu hình và kiểm thử SCDC trên máy phát triển.
 
-Đồ án duy trì **Development** để lập trình và demo, **Testing** để chạy kiểm thử và CI. Identity, Community và Messaging có host và database riêng. Các tùy chọn AI, Media, SMTP và Sample thuộc cùng môi trường Development. Xem [mục 8](#community) cho database thử, kiểm thử và migration Community.
+Đồ án duy trì **Development** để lập trình và demo, **Testing** để chạy kiểm thử và CI. Identity, Community và Messaging có host và database riêng. AI, Media, SMTP, Sample và Community preview là tùy chọn. Xem [bảng tra cứu cấu hình](../../ops/README.md#service-configuration) khi cần thay đổi tham số.
 
 Các lệnh chạy từ thư mục gốc repo, trừ khi ghi khác. Cấu hình và dữ liệu mẫu chỉ dùng cho môi trường phát triển.
 
@@ -22,7 +22,8 @@ Các lệnh chạy từ thư mục gốc repo, trừ khi ghi khác. Cấu hình 
 - [Kiểm thử](#testing)
 - [CI trên GitHub Actions](continuous-integration.md)
 - [Xử lý lỗi thường gặp](#troubleshooting)
-- [Community: database thử, kiểm thử và migration](#community)
+- [Debug Community với database thử](community-local.md)
+- [Nâng cấp dữ liệu cũ](database-upgrades.md)
 
 <a id="setup"></a>
 
@@ -47,7 +48,7 @@ Backend và frontend được build trong image. .NET SDK 10 và Node.js 24 ch�
 
 [`compose.yaml`](../../compose.yaml) khai báo chín dịch vụ mặc định. [`compose.dev.yaml`](../../compose.dev.yaml) bổ sung build từ mã nguồn, môi trường Development và cổng debug. Make và Python ghép hai file này rồi chọn thêm cấu hình từ [`ops/compose/`](../../ops/compose/) theo tùy chọn của bạn. Công cụ chuẩn bị dữ liệu dùng [`compose.prepare.yaml`](../../ops/compose/compose.prepare.yaml). Các stack kiểm thử nằm trong [`tests/compose/`](../../tests/compose/).
 
-**Lần đầu**, dựng môi trường bằng một lệnh:
+**Lần đầu**, chạy `make doctor ENGINE=docker` nếu cần kiểm tra công cụ và kết nối. Lệnh chỉ đọc, dùng mẫu khi chưa có file env. Dựng môi trường bằng một lệnh sau khi chọn engine.
 
 ```bash
 make setup
@@ -122,7 +123,7 @@ make check
 
 `down` giữ volume; `up` dùng lại image, dữ liệu và khóa, dừng ứng dụng trong lúc kiểm tra offline rồi mới bật lại. `up` không chạy migration; nếu schema chưa đúng phiên bản, chạy `make migrate` rồi `make up`. Khi sửa code, chạy `make build` rồi `make up` để dùng image mới. Có thể chạy lại `make setup` để build và kiểm tra toàn bộ; khóa và cấu hình hiện hữu vẫn được giữ.
 
-Database mới tự nạp schema và seed. Với database đã có dữ liệu, dùng [hướng dẫn nâng cấp](#migration); script khởi tạo không tự chạy lại. Phạm vi tính năng hiện có xem [MVP](../releases/mvp.md); tin phòng và realtime Community chưa có.
+Database mới tự nạp schema và seed. Với volume có dữ liệu, xem [quy trình nâng cấp](../../ops/README.md#khởi-chạy-và-cập-nhật). Script khởi tạo chỉ chạy trên volume mới.
 
 ### Identity riêng — S3-02/S3-03
 
@@ -144,7 +145,7 @@ Nếu Chromium chạy bằng Playwright `launchServer` trên cùng máy, có th�
 
 ### Community preview — bước 1 S3-10
 
-[Community preview](../../services/Community/README.md#chạy-preview-riêng) có host và database thử riêng, bật bằng `ops/compose/compose.community-preview.yaml` với profile `community-preview`. Nó không thay stack dev hoặc gateway mặc định. Liveness/database trả 200 khi khỏe; readiness và API nghiệp vụ tiếp tục trả 503 tới khi hoàn thiện tích hợp service. Các secret thử do [script riêng](../../scripts/init_community_preview_secrets.py) cấp ngoài repo, không dùng khóa Identity thật.
+Dùng `make preview-up` để chạy [Community preview](../../services/Community/README.md#chạy-preview-riêng) và `make preview-down` để dừng, giữ volume thử. Hai lệnh chọn cố định project `scdc-community-preview` kể cả khi terminal đặt tên project Development. Preview dùng khóa riêng. Liveness và database trả 200, readiness trả 503 do chưa nối Identity và Messaging.
 
 ### Community tích hợp — bước 2 S3-10
 
@@ -154,7 +155,7 @@ Host Community có chế độ `CommunityHost__Integrated=true` để chạy wor
 
 ### Community dev — bước 3 S3-10
 
-Compose mặc định chạy thêm `community-service`; PostgreSQL chứa hai database `scdc_chat` (Messaging và bản lưu nguồn cũ) và `scdc_community` (Community). Identity tiếp tục dùng instance riêng. `make init` thêm chứng chỉ Community bằng CA hiện có, giữ các chứng chỉ cũ; mật khẩu runtime và khóa HMAC nằm trong thư mục `SCDC_COMMUNITY_DB_SECRET_DIR` ngoài repo.
+PostgreSQL chính có `scdc_messaging` cho Messaging, `scdc_community` cho Community và `scdc_chat` giữ dữ liệu nguồn cũ. Identity dùng instance riêng. `init` thêm chứng chỉ Community bằng CA hiện có và giữ khóa HMAC trong `SCDC_COMMUNITY_DB_SECRET_DIR`.
 
 Với volume cũ, dừng writer và làm [runbook chuyển Community](../../database/postgres/community/README.md) trước khi `make up`. Job `community-database-init` chỉ tạo đích rỗng; `community-cutover-gate` trong preflight từ chối nguồn còn ghi hoặc transfer chưa khớp. Volume mới được entrypoint chép seed Community sang database riêng trước khi có request. Không chạy initializer này bằng tay trên dữ liệu cũ.
 
@@ -177,7 +178,7 @@ curl --fail http://localhost:3000/health
 curl --fail http://localhost:3000/api/v1/health
 ```
 
-Dùng `docker compose` nếu chọn Docker. `/healthz` chỉ kiểm tra Nginx; `/health` mặc định chuyển tới liveness Messaging, hoặc service mẫu khi bật `SAMPLE=1`; `/api/v1/health` hiện chưa kiểm tra database của monolith. Khi upstream chưa sẵn sàng, các đường dẫn tương ứng có thể trả lỗi gateway; file giao diện vẫn được phục vụ.
+Dùng `docker compose` nếu chọn Docker. `/healthz` chỉ kiểm tra Nginx; `/health` mặc định chuyển tới liveness Messaging, hoặc service mẫu khi bật `SAMPLE=1`; để xác nhận cả ba API và quyền truy cập dữ liệu, dùng `make check`. Khi upstream chưa sẵn sàng, các đường dẫn tương ứng có thể trả lỗi gateway; file giao diện vẫn được phục vụ.
 
 Kiểm thử S1-02 cần Node.js 24, npm và trình duyệt Playwright. Cài Chromium bằng `npx playwright install chromium` trong `clients/WebClient`, hoặc đặt `SCDC_E2E_BROWSER_CHANNEL=chrome` nếu đã có Google Chrome.
 
@@ -188,7 +189,7 @@ python3 scripts/test_gateway.py --engine docker
 
 Để kiểm tra nhanh ba API, cookie HttpOnly, refresh và SignalR qua gateway và Vite, chạy `make test ENGINE=docker`. Lệnh gọi `scripts/test_gateway.py --gateway-grep "Identity cookie"`. Hai ca này dùng HTTP và WebSocket trực tiếp nên chỉ cần các gói Node đã cài. Vite dùng cổng loopback trống để tránh trùng phiên dev tại 5173. Kiểm tra Media riêng bằng `python3 scripts/test_media_cloud.py --engine docker --control-only` với trình duyệt Playwright. Chế độ này kiểm tra điều khiển cuộc gọi, không cần tài khoản LiveKit.
 
-Bộ này cần thêm Python 3. Dùng `--engine podman` nếu chọn Podman. Script build [stack thử riêng](../../tests/compose/compose.gateway-test.yaml), khởi tạo khóa DM và chạy project E2E `gateway`. Mỗi lần chạy có project `scdc-gateway-<mã-lần-chạy>`, database `scdc_gateway_test` và volume riêng; chỉ Nginx được publish ở `127.0.0.1:15310`. Bộ kiểm thử thử lại API sau restart, chủ động đổi IP container API và service mẫu, giữ nguyên container Nginx; kiểm tra service mẫu vẫn trả health khi monolith dừng. Kết quả nằm trong `artifacts/gateway/`; stack và volume thử được dọn khi kết thúc.
+Bộ này cần thêm Python 3. Dùng `--engine podman` nếu chọn Podman. Script build [stack thử riêng](../../tests/compose/compose.gateway-test.yaml), khởi tạo khóa DM và chạy project E2E `gateway`. Mỗi lần chạy có project `scdc-gateway-<mã-lần-chạy>`, database `scdc_gateway_test` và volume riêng; chỉ Nginx được publish ở `127.0.0.1:15310`. Bộ kiểm thử thử lại API sau restart, chủ động đổi IP container API và service mẫu, giữ nguyên container Nginx; kiểm tra service mẫu vẫn trả health khi Messaging dừng. Kết quả nằm trong `artifacts/gateway/`; stack và volume thử được dọn khi kết thúc.
 
 Xem [kết quả kiểm thử ISSUE-003 trên Docker Desktop](../records/verification/environment/issue-003-2027-01-01.md) để đối chiếu các bước preflight, lỗi migration và đọc lại lịch sử tin nhắn.
 
@@ -255,25 +256,31 @@ Phần này cần Node.js 24 và npm. Mở `http://localhost:5173`. Vite chuyể
 
 ### Lệnh thường dùng
 
-Các lệnh trong [Makefile](../../Makefile) chạy từ gốc repo. Thêm `ENGINE=podman` nếu dùng Podman; `make` hoặc `make help` hiển thị danh sách.
+Chạy từ gốc repo. Make và Python dùng chung [bộ điều phối](../../ops/compose.py). Với Docker, thêm `ENGINE=docker` cho Make hoặc đặt `$env:ENGINE = "docker"` trong PowerShell. Thay `make <lệnh>` bằng `python ops/compose.py <lệnh>` trên Windows cho các lệnh stack. Bỏ qua bước `init` riêng khi dùng `setup`.
 
 | Lệnh | Tác dụng |
 |---|---|
+| `make doctor` | Kiểm tra engine, Compose, OpenSSL, curl và cấu hình. Không tạo file |
 | `make setup` | Tạo cấu hình khi chưa có, build, khởi chạy và kiểm tra toàn bộ stack |
 | `make up` | Kiểm tra trước khi dừng ứng dụng và trước khi bật lại bằng image hiện có |
 | `make migrate` | Dừng writer, kiểm cutover và áp migration owner; giữ ứng dụng dừng để đối chiếu |
 | `make preflight` | Kiểm tra chỉ đọc trên hạ tầng đang chạy, gồm cutover, checksum đã áp và khóa |
 | `make config` | Kiểm cấu hình đã ghép của runtime và công cụ, không gọi `init` |
-| `make build` | Build lại image; chạy `make up` sau đó để cập nhật container |
+| `make build` | Build toàn bộ image. Dùng `make build SERVICE=chat-service` để chỉ build Messaging, sau đó chạy `make up` |
+| `make preview-up`, `make preview-down` | Chạy và dừng Community preview ở cổng 5082 |
 | `make check` | Kiểm tra health, kết nối PostgreSQL và cấu hình Nginx |
 | `make test` | Chạy hai ca gateway và Vite trên project Testing riêng, không gọi `init` của Development |
-| `make status` | Xem container, gồm hai job tạo khóa đã thoát |
+| `make test-backend` | Chạy các bộ test .NET trong Docker hoặc Podman với PostgreSQL và Redis riêng |
+| `make test-frontend` | Chạy test Node của WebClient |
+| `make status` | Xem container của project Development |
 | `make logs` | Xem 100 dòng cuối của mọi service |
 | `make logs SERVICE=chat-service` | Xem log của một service; thay tên bằng `postgres`, `otel-collector`, `openobserve` khi cần |
 | `make down` | Dừng stack, giữ volume |
 | `make docs-check` | Kiểm tra link và anchor tài liệu; cần Python 3 |
 
-Kiểm tra một stack khác trên cùng máy bằng `COMPOSE_ARGS="-p scdc-demo"` và `ENV_FILE=.env.demo`; dùng cùng giá trị cho mọi lệnh. `make check` dùng các cổng local trong bảng địa chỉ; tùy chọn project không tự đổi cổng. `SCDC_WEB_ORIGIN` và `SCDC_OBSERVE_ORIGIN` đổi địa chỉ health khi dùng cổng riêng. Bật demo mẫu bằng `SAMPLE=1`. Dùng `make test` để kiểm tra trên dữ liệu thử độc lập.
+Trên PowerShell, dùng `python ops/compose.py build chat-service` rồi `python ops/compose.py up`. Xem log bằng `python ops/compose.py logs chat-service`. Khi chọn dịch vụ chưa bật, CLI liệt kê các tên hợp lệ. `setup` vẫn build toàn stack.
+
+Để chạy project Development khác, chọn `COMPOSE_ARGS="-p scdc-demo"` và `ENV_FILE=.env.demo` cho Make hoặc `SCDC_ENV_FILE` cho Python. Nếu chạy song song, cần đặt riêng cổng và thư mục secret. `SCDC_WEB_ORIGIN` và `SCDC_OBSERVE_ORIGIN` chỉ đổi địa chỉ dùng khi `check`.
 
 <a id="docs-sync"></a>
 
@@ -292,20 +299,20 @@ Cần working tree sạch; công cụ không tự stash, commit hay push. Chi ti
 
 ## 2. Cấu hình
 
-Backend đọc `appsettings.json`; launch profile `http` bật Development và nạp `appsettings.Development.json`. Compose truyền cấu hình qua biến môi trường.
+Backend .NET đọc `appsettings.json` nếu có, sau đó nạp cấu hình theo môi trường và biến tiến trình. Riêng Messaging có `appsettings.Development.json` để debug trực tiếp. Docker không chép file này vào image. Xem [bảng cấu hình và cách áp dụng](../../ops/README.md#service-configuration).
 
 | Khóa | Giá trị local / vai trò |
 |---|---|
 | `ConnectionStrings:Identity` | Host Identity: database `scdc_identity` trên instance riêng; password qua `IdentityPasswordFile` |
 | `ConnectionStrings:Community` | Host Community: database `scdc_community`, user `scdc_community_service`; password qua secret file |
-| `ConnectionStrings:Messaging` | Host Messaging: database nguồn `scdc_chat`, user `scdc_messaging`; password khớp role dev |
+| `ConnectionStrings:Messaging` | Database `scdc_messaging`, user `scdc_messaging_service`, mật khẩu qua `MessagingPasswordFile` |
 | `Authentication:Jwt:Issuer` / `Audience` | `SCDC` / `SCDC.WebClient`, dùng chung cho bên cấp và bên xác minh |
 | `Authentication:Jwt:PublicKeyDirectory` / `KeyIds` | Thư mục public key SPKI và danh sách ID tin cậy; file `<kid>.pub.pem`, nạp khi khởi động |
 | `Modules:Identity:PrivateKeyPath` / `SigningKeyId` | File private key PKCS#8 chỉ cấp cho Identity và key ID đang ký. Setup khởi tạo trong volume bền qua công cụ `identity-keygen` |
 | `Modules:Identity:ExposeDevelopmentTokens` | Mặc định `false`. Chỉ chọn `SCDC_DEV_TOKENS=true` trong Development khi tắt SMTP |
-| `Modules:Community:Operations:ActiveKeyId` / `Keys:<id>` | ID active và key base64 ít nhất 32 byte ngẫu nhiên; giữ key cũ cho operation còn lưu, xem [mục 8](#community-configuration) |
+| `Modules:Community:Operations:ActiveKeyId` / `Keys:<id>` | ID active và key base64 ít nhất 32 byte ngẫu nhiên; giữ key cũ cho operation còn lưu, xem [cấu hình Community](community-local.md#community-configuration) |
 | `Modules:Community:KeyRingPath` | Thư mục keyring bền, API đọc/ghi được; giữ qua restart để cursor vẫn đọc được |
-| `Modules:Identity:UserSearch:CursorKeyRingPath` / `ApplicationName` | Keyring bảo vệ cursor tìm người/inbox/lịch sử DM; provider riêng với Community, giữ qua restart. Compose lưu trong `identity-user-search-keys` |
+| `Modules:Identity:UserSearch:CursorKeyRingPath` / `ApplicationName` | Identity dùng `identity-user-search-keys` cho tìm người. Messaging dùng `scdc-messaging-cursor-keys` cho hộp thư và lịch sử DM |
 | `Modules:Messaging:FingerprintKeyDirectory` / `ActiveFingerprintKeyId` | Thư mục chứa `<keyId>.key` dạng byte, tối thiểu 32 byte ngẫu nhiên; thiếu khóa chặn gửi/retry. Setup tạo khóa qua công cụ `messaging-keygen`, giữ trong volume `scdc-messaging-keys` |
 | `Cors:AllowedOrigins` | Gateway ở `http://localhost:3000`, Vite ở `http://localhost:5173` |
 
@@ -350,7 +357,7 @@ Frontend quản lý phiên trong [api.js](../../clients/WebClient/src/api.js): c
 
 ## 4. Database và dữ liệu mẫu
 
-Database trên máy: `scdc_chat`, cổng 5432, tắt SSL. API dùng ba user riêng ở [cấu hình](#configuration); tài khoản quản trị local là `scdc` / `scdc_dev`. Các schema xem [database](../system/database.md).
+Hai database `scdc_messaging` và `scdc_community` dùng PostgreSQL cổng 5432. Identity dùng `scdc_identity` ở cổng 5433. Ứng dụng nhận quyền của từng dịch vụ qua [cấu hình](#configuration). Xem [thiết kế database](../system/database.md).
 
 - `schema.sql` tạo schema, ràng buộc, index, trigger, view.
 - `seed.sql` có dữ liệu mẫu; mật khẩu và token trong đó chỉ minh họa, không đăng nhập được. Tạo tài khoản mới qua API.
@@ -392,6 +399,15 @@ Khi review: đối chiếu yêu cầu và AC bị ảnh hưởng, quyền, API, 
 
 ## 6. Kiểm thử
 
+| Khi sửa | Lệnh từ gốc repo với Docker | Điều kiện |
+|---|---|---|
+| API, quyền, truy vấn, Media | `make test-backend ENGINE=docker` | Docker có Compose. Image SDK tự build .NET, không cần cài SDK trên máy |
+| Phiên đăng nhập, gateway, WebSocket | `make test ENGINE=docker` | Cài Node.js 24 và `npm --prefix clients/WebClient ci` |
+| Giao diện, xử lý dữ liệu trên client | `make test-frontend` | Cùng bộ dependency WebClient |
+| Cấu hình và tài liệu | `make config ENGINE=docker`, `make docs-check` | Với máy chưa có `.env`, dùng `doctor` để kiểm tra mẫu |
+
+`test-backend` tạo project riêng, không công bố cổng, tự nâng cấp schema thử và tạo khóa tạm. [Test Media và test API](../../tests/containers/run-backend.sh) chạy trong container rồi dọn project, kể cả khi test lỗi. Không cần chạy Development trước. Phần dưới dành cho việc chạy chọn lọc trên máy.
+
 Giám sát S1-05 dùng `python3 scripts/test_observability.py --engine docker` (hoặc `--engine podman`): kiểm tra log, metric, trace, dữ liệu nhạy cảm và Collector dừng trên stack riêng. Cần Python 3; cách đọc kết quả và giới hạn xem [giám sát](../system/observability.md#s1-05-implementation).
 
 Pull request được kiểm tra bằng workflow [CI build và kiểm thử](continuous-integration.md): build toàn solution, chạy test backend với PostgreSQL riêng, chạy test và build WebClient. Hướng dẫn cấu hình check `CI` bắt buộc trước khi merge nằm trong cùng trang.
@@ -421,7 +437,7 @@ npm test
 npm run build
 ```
 
-Test Node: hàm gọi API, quản lý phiên, Community, DM. Playwright chạy với API và DB thật; bộ Community và `mergeMvp.spec.js` cần biến `_test` ([hướng dẫn Community](#frontend-tests)). Mọi bộ E2E dùng chung `playwright.config.js`, chọn bằng `npm run test:e2e -- <project>`: `community` và các bộ DM `dm-mvp`, `dm-baseline`, `dm-search`, `dm-open`, `dm-inbox`, `dm-send`, `dm-history`, `dm-retry`, `dm-sequence`, `dm-realtime`. Bộ DM cần fixture do script nghiệm thu tạo trong `.dm-acceptance/`; hồ sơ trước 2026-11-11 còn ghi lệnh `--config playwright.dm-*.config.js` cũ. Kết quả lịch sử tại [Community](../records/verification/community/README.md) và [DM](../records/verification/messaging/README.md).
+Test Node: hàm gọi API, quản lý phiên, Community, DM. Playwright chạy với API và DB thật; bộ Community và `mergeMvp.spec.js` cần biến `_test` ([hướng dẫn Community](community-local.md#frontend-tests)). Mọi bộ E2E dùng chung `playwright.config.js`, chọn bằng `npm run test:e2e -- <project>`: `community` và các bộ DM `dm-mvp`, `dm-baseline`, `dm-search`, `dm-open`, `dm-inbox`, `dm-send`, `dm-history`, `dm-retry`, `dm-sequence`, `dm-realtime`. Bộ DM cần fixture do script nghiệm thu tạo trong `.dm-acceptance/`; hồ sơ trước 2026-11-11 còn ghi lệnh `--config playwright.dm-*.config.js` cũ. Kết quả lịch sử tại [Community](../records/verification/community/README.md) và [DM](../records/verification/messaging/README.md).
 
 <a id="tài-liệu"></a>
 
@@ -443,6 +459,8 @@ Script kiểm tra link và anchor trong tài liệu hiện hành và các README
 
 ## 7. Xử lý lỗi thường gặp
 
+Bắt đầu bằng `make doctor` trên máy mới. Khi đã có stack, kiểm tra `status`, `check` rồi xem log theo tên dịch vụ. Nếu cổng đã mở nhưng upstream chưa phản hồi, `check` chờ tối đa khoảng 45 giây cho từng địa chỉ trước khi báo lỗi.
+
 | Hiện tượng | Kiểm tra / xử lý |
 |---|---|
 | API không khởi động | Kiểm tra connection string, cặp khóa RSA, key ID, môi trường và log; khởi động PostgreSQL trước |
@@ -456,7 +474,7 @@ Script kiểm tra link và anchor trong tài liệu hiện hành và các README
 | Login trả 403 | Xem `errorCode`; chưa xác minh cần hoàn tất verify, không tự coi mọi 403 là phiên hết hạn |
 | Không thấy Swagger | Swagger chỉ bật khi môi trường Development |
 | Sửa SQL nhưng dữ liệu không đổi | Script init không chạy lại trên volume đã khởi tạo; xác định cách cập nhật dữ liệu trước khi thực hiện |
-| DM hay gửi tin không hoạt động | Kiểm tra đúng bản nền, phiên và email, proxy API và Hub, khóa fingerprint. Không dùng tài khoản seed. Tin phòng chưa có |
+| DM hoặc tin phòng không hoạt động | Kiểm tra phiên, quyền, proxy API, Hub và khóa fingerprint. Dùng tài khoản đã xác minh |
 
 Quan sát container local:
 
@@ -466,407 +484,34 @@ docker compose logs chat-service postgres
 ```
 
 <a id="community"></a>
-
 <a id="8-community-database-thử-và-migration"></a>
-
-## 8. Community: database thử, kiểm thử và migration
-
-Hướng dẫn chạy Community trên máy với database thử riêng: build, test backend, chạy API, chạy WebClient và test trình duyệt, nâng cấp database đã có dữ liệu.
-
-**Cập nhật 2026-11-28:** test component ghép owner trong TestServer; test mạng dựng ba host và ba database riêng. Database dưới đây chỉ là đầu vào thử, không phải database runtime dev. Chạy ứng dụng hoặc browser dùng Compose/gateway runner. Phạm vi xem [Community](../features/community/README.md), [ranh giới nguồn](../system/backend.md#source-isolation) và [hồ sơ lịch sử](../records/verification/community/README.md).
-
 <a id="chuẩn-bị"></a>
-
-### Chuẩn bị
-
-Cần .NET SDK 10, Node 24/npm, Python 3, OpenSSL và PostgreSQL 18 qua Docker hoặc Podman. Chạy từ root repo trong Bash/zsh hoặc WSL. Dùng checkout hiện tại và ghi revision của lần thử:
-
-```bash
-git status --short --branch
-git rev-parse HEAD
-```
-
-Không reset nhánh. Ghi kết quả `git rev-parse HEAD` vào hồ sơ của lần chạy.
-
 <a id="local-environment"></a>
-
 <a id="database-thử-nghiệm-riêng"></a>
-
-### Database thử nghiệm riêng
-
-Dùng một container riêng cho dữ liệu thử: tên `scdc-community-docs-db`, database `scdc_community_docs_test`, cổng `127.0.0.1:15432`. Nếu tên hoặc cổng đã bị dùng, đổi sang giá trị khác và sửa đồng bộ mọi biến bên dưới. Bộ test sẽ tạo, xóa database fixture và ghi dữ liệu thử, nên user PostgreSQL cần quyền làm việc đó.
-
-```bash
-export SCDC_CONTAINER_ENGINE=podman # Đổi thành docker nếu dùng Docker.
-"$SCDC_CONTAINER_ENGINE" run --rm -d --name scdc-community-docs-db \
-  -e POSTGRES_DB=scdc_community_docs_test -e POSTGRES_USER=scdc \
-  -e POSTGRES_PASSWORD=scdc_docs_test_only \
-  -p 127.0.0.1:15432:5432 docker.io/library/postgres:18-alpine
-"$SCDC_CONTAINER_ENGINE" exec scdc-community-docs-db \
-  pg_isready -U scdc -d scdc_community_docs_test
-```
-
-Chờ `pg_isready` báo "accepting connections" (gọi lại nếu chưa sẵn sàng). Rồi tạo schema cho **database mới của container này**:
-
-```bash
-"$SCDC_CONTAINER_ENGINE" exec -i scdc-community-docs-db \
-  psql -X -v ON_ERROR_STOP=1 -U scdc -d scdc_community_docs_test \
-  < database/postgres/schema.sql
-```
-
-Schema nguồn đã gồm các migration STEP-2; nâng email Identity sau khi build công cụ ở mục dưới. Cấp ba role cho database thử vừa tạo:
-
-```bash
-"$SCDC_CONTAINER_ENGINE" exec -i \
-  -e IDENTITY_DB_PASSWORD=scdc_identity_dev \
-  -e COMMUNITY_DB_PASSWORD=scdc_community_dev \
-  -e MESSAGING_DB_PASSWORD=scdc_messaging_dev scdc-community-docs-db \
-  psql -X -U scdc -d scdc_community_docs_test < database/postgres/module-roles.sql
-```
-
-Không cần seed; tài khoản thử tạo qua API. Role API không được tạo database; fixture dùng tài khoản quản trị riêng.
-
-**Cảnh báo:** `schema.sql` có DROP SCHEMA. Database có dữ liệu cần giữ phải dùng [phần nâng cấp](#migration), không dùng lệnh trên.
-
 <a id="community-configuration"></a>
-
 <a id="cấu-hình-api-và-test"></a>
-
-### Cấu hình test
-
-Đặt trong terminal dùng để build/test. Redis thử riêng không dùng ACL hoặc dữ liệu dev:
-
-```bash
-"$SCDC_CONTAINER_ENGINE" run --rm -d --name scdc-community-docs-redis \
-  -p 127.0.0.1:16379:6379 docker.io/library/redis:8.2.11-alpine
-"$SCDC_CONTAINER_ENGINE" exec scdc-community-docs-redis redis-cli ping
-export Authentication__Sessions__Endpoint=127.0.0.1:16379
-export ConnectionStrings__TestDatabase='Host=127.0.0.1;Port=15432;Database=scdc_community_docs_test;Username=scdc;Password=scdc_docs_test_only'
-export ConnectionStrings__Identity='Host=127.0.0.1;Port=15432;Database=scdc_community_docs_test;Username=scdc_identity;Password=scdc_identity_dev;Pooling=false'
-export ConnectionStrings__Community='Host=127.0.0.1;Port=15432;Database=scdc_community_docs_test;Username=scdc_community;Password=scdc_community_dev'
-export ConnectionStrings__Messaging='Host=127.0.0.1;Port=15432;Database=scdc_community_docs_test;Username=scdc_messaging;Password=scdc_messaging_dev;Maximum Pool Size=50'
-export Modules__Identity__ExposeDevelopmentTokens=true
-export Modules__Messaging__Dispatcher__Enabled=false
-export Modules__Messaging__FingerprintKeyDirectory="$(mktemp -d /tmp/scdc-test-messaging-keys.XXXXXX)"
-export Modules__Messaging__ActiveFingerprintKeyId=dm-local-v1
-export Modules__Identity__UserSearch__CursorKeyRingPath="$(mktemp -d /tmp/scdc-test-user-search-keys.XXXXXX)"
-(umask 077; openssl rand 32 > "$Modules__Messaging__FingerprintKeyDirectory/dm-local-v1.key")
-```
-
-Chờ Redis trả `PONG`. Fixture tự cấp JWT, HMAC và keyring thử; không cần chạy
-lệnh khởi tạo khóa trên host Messaging. Test mạng tạo database riêng từ baseline
-cho từng owner rồi xóa khi kết thúc. Không dùng các biến test này để chạy stack dev.
-
 <a id="backend-tests"></a>
-
 <a id="build-và-kiểm-thử-backend"></a>
-
-### Build và kiểm thử backend
-
-```bash
-dotnet restore SCDC.slnx
-dotnet build SCDC.slnx --configuration Release --no-restore -m:1
-ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" \
-  dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll \
-  database/postgres/identity/20261126_e4-01_email_upgrade.sql
-for migration in database/postgres/identity/20261129_acc-w05_validation.sql \
-  database/postgres/identity/20261129_acc-w06_operator.sql \
-  database/postgres/identity/20261130_acc-w07_retention.sql \
-  database/postgres/community/20261130_com-w09_admission.sql \
-  database/postgres/community/20261130_com-w10_invitations.sql; do
-  ConnectionStrings__Migration="$ConnectionStrings__TestDatabase" \
-    dotnet tools/SCDC.DbMigrator/bin/Release/net10.0/SCDC.DbMigrator.dll "$migration"
-done
-"$SCDC_CONTAINER_ENGINE" build --tag scdc-backend-test:ci - < tests/containers/backend-sdk.Dockerfile
-python3 scripts/test_backend_container.py --engine "$SCDC_CONTAINER_ENGINE" \
-  --output artifacts/community-local/backend
-```
-
-- Cấu hình thử ở trên tắt pooling của Identity và dành tối đa 50 kết nối Messaging để chạy ca giữ 40 transaction đồng thời; API local thông thường giữ mặc định 20 mỗi pool.
-- Tên database phải kết thúc bằng `_test`; không trỏ bộ test vào database ứng dụng.
-- Test migration tự tạo và xóa database fixture (có kiểm tra trước, rollback, checksum). Chạy test không nâng cấp database ứng dụng.
-- File TRX là kết quả của lần chạy này, không thay số liệu trong hồ sơ cũ.
-
-Các fixture trên không cung cấp HTTP server để dùng bằng trình duyệt sau khi
-test kết thúc. Dừng hai container thử khi không còn dùng:
-
-```bash
-"$SCDC_CONTAINER_ENGINE" stop scdc-community-docs-redis scdc-community-docs-db
-```
-
 <a id="frontend-tests"></a>
-
 <a id="webclient-và-browser-tests"></a>
-
-### WebClient và browser tests
-
-Kiểm tra frontend từ gốc repo:
-
-```bash
-npm --prefix clients/WebClient ci
-npm --prefix clients/WebClient test
-npm --prefix clients/WebClient run build
-```
-
-Browser dùng runner dựng stack thử riêng với ba host, Nginx, PostgreSQL và Redis:
-
-```bash
-python3 scripts/test_gateway.py --engine "$SCDC_CONTAINER_ENGINE" \
-  --projects gateway community dm-mvp
-```
-
-Runner cấp secret và dữ liệu thử rồi dọn stack. Thêm `--keep` để giữ phục vụ
-điều tra; địa chỉ và tên stack nằm trong log. Cần Chromium/Chrome theo
-[cấu hình browser](#community). Không trỏ browser suite vào database dev.
-Ghi revision, exit code, bộ test thực tế và artifact vào hồ sơ của lần chạy.
-
 <a id="kiểm-tra-nhanh-bằng-tay"></a>
-
-### Kiểm tra nhanh bằng tay
-
-1. Tạo owner, member và outsider bằng luồng [Identity local](development.md#identity), xác minh email rồi đăng nhập. Token Development phục vụ local; không dùng dữ liệu đăng nhập từ seed.
-2. Owner tạo cộng đồng public/immediate; member tìm/preview rồi join. Outsider không được thấy dữ liệu riêng của cộng đồng private.
-3. Owner mở phần phòng từ detail, tạo phòng text, sửa tên/topic và reload. Member thấy metadata phòng có view.
-4. Owner cấu hình role/ACL deny rồi personal allow; member kiểm tra lại list/detail và gọi trực tiếp API. Kiểm tra version conflict và GET đối soát trước khi lưu lại.
-5. Chạy browser suite cho lost response, pending operation qua reload, stale selection/actor, pagination và roster epoch; ghi riêng lỗi API tiêm với thao tác dùng API thật.
-
-Các bước trên chỉ kiểm tra Community, phòng và quyền. Tin phòng, nhận realtime theo quyền phòng và thu hồi quyền phòng trên kết nối thật chưa có, sẽ làm trong v1. Kết quả ở đây không chứng minh các [tiêu chí Community chuyển sang v1](../releases/mvp.md#community-acceptance); xem [phần chưa chứng minh](../records/verification/community/README.md#unverified).
-
-<a id="migration"></a>
-
-<a id="nâng-cấp-db-đã-có-dữ-liệu"></a>
-
-### Nâng cấp DB đã có dữ liệu
-
-Trước khi chạy migration:
-
-1. Dùng connection string riêng cho database cần nâng cấp.
-2. Chạy kiểm tra trước, dừng các writer cũ, chuẩn bị kế hoạch rollback ứng dụng (về bản còn tương thích schema).
-3. Đọc ledger `community.schema_migrations` (trước S2-03 là `common.schema_migrations`) và [thiết kế migration](../features/community/mechanics.md#schema-migration). Không sửa SQL hay checksum đã áp.
-
-Ví dụ cho database cũ chưa áp 001 đến 004 (dùng `tools/SCDC.DbMigrator`):
-
-```bash
-# Tài khoản quản trị của đúng DB cần nâng cấp; không dùng role API.
-export ConnectionStrings__Migration='Host=127.0.0.1;Port=5432;Database=scdc_chat;Username=scdc;Password=scdc_dev'
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/001-community-create-view.sql \
-  /absolute/path/reviewed-server-map.json
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/002-community-search.sql
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/003-community-roles.sql
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/004-community-channels-access.sql \
-  /absolute/path/reviewed-channel-map.json
-```
-
-- Các file mapping phải do bạn tạo và review; repo không có sẵn.
-- **Server map:** khai báo `visibility` và `joinMode` cho từng ID server.
-- **Channel map:** khai báo mọi ID phòng cũ, với `kind` (`text` hoặc `voice`) và `defaultView` (`allow` hoặc `deny`). Không tự suy từ visibility cũ.
-- Database không có dữ liệu cũ tương ứng thì bỏ tham số map.
-- Bước kiểm tra trước sẽ từ chối nếu mapping thiếu, thừa, trùng hoặc có trạng thái không hỗ trợ. Sửa dữ liệu bằng thay đổi đã review rồi chạy lại; không dùng `schema.sql` để sửa.
-- Chỉ triển khai writer mới khi ledger và migration đã hợp lệ.
-- Đây không phải quy trình phát hành production đã được duyệt.
-
-<a id="s2-03-upgrade"></a>
-
-**Nâng cấp S2-03 sau khi đã áp 001–004:**
-
-1. Dừng API và worker, giữ PostgreSQL chạy; lưu backup bằng `pg_dump` để có đường khôi phục. Không dùng `schema.sql` trên volume này.
-2. Đặt `ConnectionStrings__Migration` bằng tài khoản quản trị của DB cần nâng cấp rồi chạy:
-
-```bash
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/20261120_s2-03_module_databases.sql
-```
-
-Migration chuyển outbox theo tiền tố Identity/Community/Messaging, giữ legacy `MessageCreated` tại Messaging, chuyển nguyên bảng audit và ledger, bố trí helper theo owner. Toàn bộ chạy trong một transaction; so sánh đầy đủ các dòng outbox/inbox trước khi bỏ bảng cũ. Event chưa rõ owner sẽ làm rollback. Nếu inbox có dữ liệu, truyền thêm file JSON đã review, ví dụ `{"consumer-name":"messaging"}`; consumer thiếu mapping làm rollback. Chạy lại cùng SQL là no-op; SQL khác checksum bị từ chối.
-
-Volume cũ có thể còn `identity.schema_migrations` với hai cột `id text` và `applied_at timestamptz`. CLI nhận diện cấu trúc này và đổi tên nguyên bảng thành `identity.legacy_schema_migrations` trong cùng transaction, giữ lịch sử và timestamp; ledger mới dùng module/version/checksum. Cấu trúc khác bị từ chối để kiểm tra trước. Script cấp quyền không cho runtime đọc/ghi ledger lưu trữ này. Không sửa SQL/checksum S2-03 đã áp.
-
-Nếu constraint profile cũ dùng `common.utf16_length_identity_legacy(text)`, CLI chuyển nguyên hàm sang Identity, giữ OID và constraint. Các đối tượng khác ngoài phạm vi vẫn làm transaction rollback khi bỏ schema cũ.
-
-3. Cấp role và cập nhật cấu hình. Script hiện hành là bản S2-11: nếu nâng từ nền cũ, tiếp tục áp S2-06, S2-07 và S2-09 bằng CLI trước khi chạy script này; xem [baseline S2-11](#s2-11-upgrade). Với Compose local, nạp lại cấu hình PostgreSQL rồi chạy script cấp quyền:
-
-```bash
-docker compose up -d postgres
-docker compose exec -T postgres sh /docker-entrypoint-initdb.d/003-module-roles.sh
-make build
-make up
-make check
-```
-
-Dùng `podman compose` và `ENGINE=podman` nếu chọn Podman. Script cấp quyền đọc ba biến mật khẩu từ container, chạy lại được và cũng đặt lại mật khẩu theo các biến đó. Nếu kết nối bằng PostgreSQL ngoài Compose, đặt ba biến mật khẩu rồi chạy `psql -X -f database/postgres/module-roles.sql` bằng tài khoản quản trị. API bắt buộc đủ ba connection string; `ConnectionStrings:Database` không còn được dùng. Test thêm `ConnectionStrings:TestDatabase` cho fixture; CLI chỉ đọc `ConnectionStrings:Migration`.
-
-4. Đối chiếu ledger của cả ba schema, số dòng/event ID/trạng thái lease, audit và chạy API nghiệp vụ. [Hồ sơ S2-03](../records/verification/architecture/s2-03-2026-11-20.md) ghi bằng chứng và quyền chéo tạm. Schema mới không tương thích writer cũ; muốn quay về writer cũ phải dừng writer mới và khôi phục backup đã kiểm tra. Không có down migration tự động.
-
-<a id="s2-04-s2-05-upgrade"></a>
-
-**Nâng cấp S2-04 và S2-05:**
-
-Sau S2-03, dừng writer và dùng `ConnectionStrings__Migration` của đúng database cần nâng cấp. Giữ backup đã kiểm tra trước khi đổi schema. Chạy từng migration, không dùng `schema.sql` trên volume có dữ liệu:
-
-```bash
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/20261122_s2-04_drop-community-fk.sql
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/20261122_s2-05_drop-messaging-fk-views.sql
-```
-
-S2-04 bỏ 8 FK Community → Identity và 1 FK channel → Messaging space. S2-05 bỏ 16 FK Messaging → Identity, hai view đọc chéo và 7 FK/tables rỗng của Moderation. Hai lệnh chạy độc lập sau S2-03, đổi thứ tự được. Ledger ghi `community/2026112204` và `messaging/2026112205`; chạy lại cùng checksum là no-op.
-
-Nếu `moderation.actions` hoặc `moderation.message_reports` có dữ liệu, S2-05 rollback toàn bộ: giữ bảng, FK, view và ledger để chuẩn bị kế hoạch bảo toàn dữ liệu riêng. Không xóa dữ liệu để ép migration qua. FK khác danh sách đã chốt, đối tượng Moderation lạ hoặc view có phụ thuộc chưa xử lý cũng làm rollback. Các khóa được giữ tới commit để không bỏ sót bản ghi ghi đồng thời.
-
-Schema mới giữ ID, NULL, version, thời điểm, nội dung và trạng thái operation/outbox. Các FK nội bộ, bất biến owner/member và cặp DM vẫn được bảo vệ. Khi Identity không còn account/profile, lịch sử DM dùng placeholder có ID cũ và `availability=unavailable`; actor hoặc peer không được cấp quyền ghi từ placeholder. Community giữ membership/owner ID và trả `user=null` khi không tìm được người dùng.
-
-Với script hiện hành S2-11, tiếp tục nâng S2-06/S2-07/S2-09 trước khi cấp quyền và chạy API theo bước S2-03. Writer cũ còn dùng quyền chéo phải dừng trước khi chuyển sang bộ quyền mới. [Hồ sơ S2-04/S2-05](../records/verification/architecture/s2-04-s2-05-2026-11-22.md) ghi kiểm thử dữ liệu và các ca lỗi. Không có down migration tự động.
-
-Ví dụ server map (`reviewed-server-map.json`):
-
-```json
-{
-  "01990000-0000-7200-8000-000000000001": {
-    "visibility": "private",
-    "joinMode": "immediate"
-  }
-}
-```
-
-Ví dụ channel map (`reviewed-channel-map.json`):
-
-```json
-{
-  "01990000-0000-7200-8000-000000000002": {
-    "kind": "text",
-    "defaultView": "allow"
-  }
-}
-```
-
-Thay ID và giá trị bằng mapping của DB được nâng cấp; các mẫu không phải dữ liệu dùng chung cho mọi môi trường.
-
 <a id="kết-thúc-lần-thử"></a>
 
-### Kết thúc lần thử
+### Debug Community trên máy
 
-Dừng API và Vite bằng Ctrl+C. Container chạy với `--rm` và không có volume, nên dừng là xóa luôn database thử:
+- [Tạo database thử riêng](community-local.md#local-environment) và [cấu hình API](community-local.md#community-configuration).
+- [Kiểm thử backend](community-local.md#backend-tests) và [kiểm thử giao diện](community-local.md#frontend-tests).
 
-```bash
-"$SCDC_CONTAINER_ENGINE" stop scdc-community-docs-db
-```
-
-Xóa thư mục keyring tạm (tạo bằng `mktemp`) nếu không cần nữa. Giữ TRX, trace và ảnh cần review trong `artifacts/community-local/`; không commit database, khóa hay token. Kiểm tra tài liệu từ thư mục gốc repo:
-
-```bash
-python3 scripts/check_docs.py
-```
-
+<a id="migration"></a>
+<a id="nâng-cấp-db-đã-có-dữ-liệu"></a>
+<a id="s2-03-upgrade"></a>
+<a id="s2-04-s2-05-upgrade"></a>
 <a id="s2-06-upgrade"></a>
-
-## Nâng cấp S2-06 — Redis xác thực
-
-Cần Python 3 cho `make init`. Lệnh tạo credential Redis tại `$HOME/.local/share/scdc/redis-secrets` (thư mục 0700); đặt `SCDC_REDIS_SECRET_DIR` để chọn nơi khác ngoài repo. File được mount riêng bằng Compose secrets, không đưa mật khẩu vào `.env`, URL hoặc lệnh chạy. Chạy lại giữ nguyên credential. Không xóa hoặc thay credential khi đang chạy; xoay khóa cần đồng bộ ACL, file của ứng dụng và khởi động lại theo kế hoạch.
-
-Trên máy bật SELinux, `make init` dùng `chcon` gán nhãn `container_file_t` cho ba file secret để các container đọc được bind mount. Thư mục host vẫn giữ quyền 0700; không cần tắt SELinux hoặc tắt label của container.
-
-Volume PostgreSQL hiện hữu phải được nâng cấp offline; bootstrap `schema.sql` chỉ dành cho volume mới:
-
-1. Dừng ứng dụng và mọi writer. Nếu chưa có S2-03/04/05, làm theo các hướng dẫn nâng cấp tương ứng trước.
-2. Dùng connection migrator/quản trị qua `ConnectionStrings__Migration` và chạy:
-
-   ```bash
-   dotnet run --project tools/SCDC.DbMigrator -- database/postgres/migrations/20261123_s2-06_identity_access.sql
-   ```
-
-3. Chạy lại `database/postgres/module-roles.sql` theo hướng dẫn cấp ba role để cấp quyền cho bảng/sequence mới. Runtime tiếp tục không có DDL hoặc quyền ledger.
-4. `make init`, `make build`, `make up`; dùng cùng `ENGINE=podman` và các tham số env/project nếu môi trường dùng Podman.
-5. Chờ `make check`: `/api/v1/health/access` phải 200. Thử đăng nhập, refresh, gửi/nhận DM, thu hồi phiên và khởi động lại.
-
-Migration có ledger/checksum Identity, chạy lại là no-op nếu checksum khớp. Giữ dữ liệu nghiệp vụ; chỉ thêm scope/journal và bootstrap floor cho hai owner. Không có down migration tự động. Giữ schema bổ sung khi quay lại ứng dụng cũ chỉ là khả năng tương thích cấu trúc, chưa thay bằng chứng rollback đã kiểm tra.
-
-Chạy backend local cần Redis thật, ví dụ `Authentication__Sessions__Endpoint=127.0.0.1:6379`, credential username/file tương ứng khi bật ACL. CI dùng Redis riêng không publish ra ngoài runner. Không trỏ fixture vào database phát triển: tên database thử chính phải kết thúc `_test`, user setup cần quyền tạo/xóa database fixture. Các ca Redis access tự dùng database và prefix riêng.
-
-Khi Redis lỗi, HTTP cần đăng nhập trả 503 và Hub ngừng phát; giữ phiên, không tự gửi lại mutation. Lệnh thu hồi đã nhận có thể trả 202 và được worker tiếp tục. Dùng operation ID/GET để đối chiếu, không kết luận rollback chỉ vì request hết thời gian. Sau Redis restart, readiness chỉ mở sau khi rebuild từ PostgreSQL hiện tại, không từ snapshot quyền cũ.
-
 <a id="s2-07-upgrade"></a>
-
-## Nâng cấp S2-07 — Transaction và policy Community
-
-S2-07 cần baseline S2-06. Dừng API/worker và mọi writer, giữ backup đã kiểm tra khôi phục; dùng connection quản trị của đúng database qua `ConnectionStrings__Migration`. Không chạy bootstrap `schema.sql` trên volume có dữ liệu.
-
-```bash
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/20261123_s2-07_community_access.sql
-```
-
-Migration ghi ledger `community/2026112307`, tạo ba bảng authority `access_scopes`, `access_changes`, `access_change_acks`, nạp scope membership/lifecycle hiện hữu và floor tương ứng ở Community/Messaging. Receipt authority Community cho phép batch rỗng tại Messaging khi thay đổi chỉ mất quyền quản lý; vẫn phải ghi receipt thật trước ACK. Chạy lại cùng checksum là no-op; checksum khác bị từ chối. Dữ liệu nghiệp vụ giữ nguyên, không có down migration tự động.
-
-Với script hiện hành S2-11, tiếp tục nâng S2-09 rồi chạy `database/postgres/module-roles.sql`; sau đó build/chạy API và WebClient cùng phiên bản. Dùng cùng engine, env và project của stack hiện hữu theo [S2-03](#s2-03-upgrade). Với Podman, thêm `ENGINE=podman` cho Make. Runtime không có quyền xóa scope/journal hoặc sửa/xóa ACK. Quyền chéo tạm được thu hồi theo [S2-11](#s2-11-upgrade).
-
-Mutation role, gán role, tạo/sửa channel và ACL phải gửi `X-SCDC-Membership-Id` lấy từ `myMembership.membershipId` của actor trên server đang hiển thị; khác `membershipId` của thành viên đích trong body. Tạo/join server và GET không cần header này. Thiếu/sai dạng trả 400; membership đã đổi trả 409 và cần tải lại trước lần lưu mới.
-
-Thay đổi role/ACL làm mất quyền có thể trả 202 cùng `operationId`, `phase=fencing` và `statusUrl`. Policy hiện hành chưa đổi; không gửi lại mutation tự động. Dùng GET `/api/v1/servers/{serverId}/access-operations/{operationId}` để đọc tiến trình; actor của operation hoặc chủ server hiện tại phải có phiên và membership đang hoạt động. GET không kích hoạt worker. WebClient giữ tham chiếu trong sessionStorage theo actor/server, kể cả sau reload, và có nút kiểm tra tiến trình.
-
-Worker tiếp tục sau restart, nhận ACK thật từ Community/Messaging rồi xin lại permit của đúng session gốc trước final commit. Nếu actor mất phiên/quyền hoặc expectedVersion không còn đúng, policy dự kiến bị hủy; các floor đã cài vẫn giữ, scope mở lại ở epoch mới. Thử ACK thất lạc, owner lỗi, đăng xuất actor khi pending và recovery trước khi mở traffic mới. Bằng chứng tại [hồ sơ S2-07](../records/verification/architecture/s2-07-2026-11-23.md).
-
 <a id="s2-09-upgrade"></a>
-
-## Nâng cấp S2-09 — Tạo phòng bằng transaction riêng
-
-Baseline là S2-07; không cần chờ S2-08. Volume còn ở S2-06 phải áp dụng S2-07 trước. Dừng API, worker và mọi writer; giữ bản sao dữ liệu đã kiểm tra theo quy trình nâng cấp offline. Không chạy `schema.sql` vào volume có dữ liệu.
-
-```bash
-dotnet run --project tools/SCDC.DbMigrator -- \
-  database/postgres/migrations/20261124_s2-09_channel_provisioning.sql
-```
-
-CLI dùng `ConnectionStrings__Migration` của đúng database, ghi checksum `2026112409` vào ledger Community và Messaging trong cùng transaction. Chạy lại là no-op nếu checksum khớp; hai ledger lệch nhau hoặc checksum khác thì dừng. Migration giữ ID, fingerprint/key/version cũ, timestamp và dữ liệu nghiệp vụ; tiếp nhận phòng chữ cũ thành COMPLETED/READY mà không phát lại sự kiện tạo phòng. DM không nằm trong bảng provision phòng.
-
-Chạy lại `database/postgres/module-roles.sql` để cấp quyền bảng/hàm mới và thu hồi toàn bộ quyền chéo tạm theo [S2-11](#s2-11-upgrade). Runtime không được DELETE hai bảng `channel_provisions`: dấu hủy phải còn sau cleanup. Build và chạy API/WebClient cùng phiên bản; giao diện cũ không có luồng đối chiếu và đổi khóa sau hủy. Không tự rollback về writer tạo phòng cũ hoặc chạy down migration; phải dừng writer và xác minh tương thích dữ liệu trước khi chọn phương án rollback.
-
-Community giữ tên phòng trong PREPARING, không đưa phòng vào list/detail. Adapter provision hiện gọi gRPC/mTLS với deadline 2 giây và chỉ chạy ngoài transaction Community; Messaging tự mở connection/transaction của mình. Sau 5 giây chưa hoàn tất, request/worker tranh chốt CANCELLED; chỉ báo `409 CHANNEL_CREATION_CANCELLED` khi quyết định hủy đã commit. Owner chưa dọn được thì `cleanupPending` vẫn còn và worker tiếp tục. Lease worker 6 giây, hết lease có thể nhận lại sau restart. Worker lấy theo `next_attempt_at`; Confirm/Cancel lỗi có backoff tối đa 30 giây để công việc cũ không chiếm hết lượt của thao tác mới.
-
-Khi POST mất phản hồi hoặc trả `503 OPERATION_OUTCOME_UNKNOWN`, giữ nguyên khóa/nội dung và GET `/api/v1/servers/{serverId}/channel-operations/{clientOperationId}`. GET chỉ đọc trạng thái, không tiếp tục công việc. COMPLETED thì đọc phòng hiện tại; CANCELLED thì thao tác thử lại dùng khóa mới; PREPARING thì tiếp tục đối chiếu. Không suy rằng 404 nghĩa POST chưa tới.
-
-Theo dõi `community.channel_provisions`: `phase` 0/1/2 là PREPARING/COMPLETED/CANCELLED; `delivery_pending` biểu thị Confirm/Cancel chưa được owner xác nhận. Đối chiếu log theo operation ID khi work bị hoãn. Không sửa phase hay xóa dấu hủy thủ công. Confirm chậm có thể được thay bằng `ChannelReadyPermit` hiện tại do Community cấp; Messaging vẫn kiểm floor Identity, membership, ACL, lifecycle và hạn trước commit. Permit kích hoạt space không thay quyền cho từng lần đọc/gửi/đăng ký sau này.
-
 <a id="s2-08-upgrade"></a>
-
-## Chạy S2-08 — Transaction DM riêng
-
-S2-08 dùng các bảng Identity/fence hiện có của S2-06 và không thêm migration. Triển khai cùng baseline Community S2-07/S2-09 theo mục trên khi nâng cấp toàn ứng dụng. API tiếp tục cần ba connection string riêng, Redis và các key ring hiện hành. Script S2-11 thu hồi toàn bộ grant tạm sau khi các writer đã chuyển xong.
-
-Để chạy `dm-mvp` trên Linux/macOS, dùng stack `tests/compose/compose.gateway-test.yaml` riêng, web localhost 15300 và database `scdc_gateway_test`; cấp psql qua PATH và PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD trỏ đúng database thử. Chọn run mới tối đa 12 ký tự, xuất `DM_WEB_URL` và `DM_MVP_RUN`. Tạo tài khoản/hội thoại bằng `scripts/dm-acceptance/mvp-local.py -Action Setup -Run <run>` rồi `-Action Fixtures`. Setup trên host có thể dùng `DM_MVP_ENGINE=podman` cùng `DM_MVP_PG_CONTAINER=scdc-gateway-<project>-postgres-1` khi không cài psql. Không tái sử dụng/reset run đã có.
-
-Trong `clients/WebClient`, chạy `npm ci` rồi `npx playwright test --project dm-mvp`; Python 3 và psql phải có trong môi trường chạy browser test. Driver chỉ ghi trạng thái vào tài khoản thuộc manifest của run; tin thử được gửi bằng API thật. Windows vẫn dùng PowerShell driver cũ. [Hồ sơ S2-08](../records/verification/architecture/s2-08-2026-11-24.md) ghi cấu hình và kết quả thực tế.
-
 <a id="s2-11-upgrade"></a>
 
-## S2-11 — Thu hẹp quyền database
+### Nâng cấp từ phiên bản cũ
 
-S2-11 không thêm DDL hoặc phiên bản ledger. Dùng API đã có S2-07 đến S2-10 và database đã áp S2-06/S2-07/S2-09; dừng API và worker trước khi thay quyền trên volume hiện hữu. Volume ở S2-06 phải nâng S2-07/S2-09 trước. Script mới từ chối baseline thiếu bảng hoặc ledger thay vì thu hồi quyền của writer cũ.
-
-Chạy bằng quản trị sau khi đối chiếu bản sao dữ liệu và baseline:
-
-```bash
-docker compose exec -T postgres sh /docker-entrypoint-initdb.d/003-module-roles.sh
-```
-
-Podman dùng `podman compose`. PostgreSQL ngoài Compose dùng `psql -X -f database/postgres/module-roles.sql` cùng ba biến mật khẩu ở bước S2-03. Script chạy trong một transaction, chạy lại được, thu hồi cả quyền SELECT/UPDATE cột ID và EXECUTE đã cấp chéo. Nó cũng đặt lại mật khẩu theo cấu hình; giữ cùng secret và connection string khi khởi chạy lại.
-
-Chạy bộ backend với ba login runtime thật và kiểm tra SELECT/UPDATE ngoài schema bị từ chối `42501`; kiểm tra cả quyền bảng, cột, sequence và hàm trong catalog. Giữ quyền ledger, journal, fence và receipt theo chính sách owner. Sau đó build/chạy API/WebClient cùng phiên bản và kiểm tra đăng nhập, Community, DM, realtime và thu hồi. [Hồ sơ S2-11](../records/verification/architecture/s2-11-2026-11-25.md) ghi kết quả, phép đo và giới hạn; phần tổng kết/demo STEP-2 thuộc S2-12. [Dev đã nâng cấp ngày 2026-11-25](../records/verification/environment/dev-sync-2026-11-25.md), gồm khôi phục thử backup, áp migration và quyền, kiểm tra dữ liệu cũ và smoke qua gateway.
-
-## Kiểm tra Application độc lập database
-
-Sau `dotnet build SCDC.slnx -c Release`, chạy các unit test quyết định nghiệp vụ:
-
-```bash
-dotnet test tests/SCDC.Api.Tests/SCDC.Api.Tests.csproj -c Release --no-build \
-  --filter 'FullyQualifiedName~ApplicationTests|FullyQualifiedName~CreateServerUseCaseTests'
-```
-
-Nhóm này không dựng PostgreSQL, Redis hay host. Bộ backend đầy đủ và kiểm tra
-HTTP/gRPC/realtime vẫn phải chạy khi thay adapter, transaction hoặc transport.
-Ranh giới framework của cả ba owner được kiểm bởi
-`python3 -m unittest discover -s scripts/tests -p test_service_boundaries.py`.
+Xem [các bước trước khi nâng cấp](database-upgrades.md#migration), [ranh giới schema](database-upgrades.md#s2-04-s2-05-upgrade), [Redis](database-upgrades.md#s2-06-upgrade), [Community](database-upgrades.md#s2-07-upgrade), [DM](database-upgrades.md#s2-08-upgrade), [khởi tạo phòng](database-upgrades.md#s2-09-upgrade) và [phân quyền](database-upgrades.md#s2-11-upgrade).

@@ -121,6 +121,65 @@ class ServiceEnvironmentTests(unittest.TestCase):
                 mounts = {s["source"] for s in services[service]["secrets"] if "_database_" in s["source"]}
                 self.assertEqual(mounts, {password}, service)
 
+    def test_shared_files_only_grant_settings_required_by_each_consumer(self):
+        services = self.resolve("compose.dev.yaml", "ops/compose/compose.sample.yaml",
+                                "ops/compose/compose.media-cloud.yaml", "ops/compose/compose.prepare.yaml", tools=True)
+        names = ("identity-service", "community-service", "chat-service", "media-service", "sample-service", "identity-keygen")
+        for name in names:
+            env = services[name]["environment"]
+            self.assertEqual(env["Authentication__Jwt__Issuer"], "SCDC", name)
+            self.assertEqual(env["Authentication__Jwt__Audience"], "SCDC.WebClient", name)
+            self.assertEqual("Authentication__Sessions__WriterPasswordFile" in env, name == "identity-service", name)
+            self.assertEqual("Modules__Identity__PrivateKeyPath" in env, name in ("identity-service", "identity-keygen"), name)
+            self.assertEqual("Telemetry__Enabled" in env, name not in ("media-service", "identity-keygen"), name)
+            if name in ("sample-service", "identity-keygen"):
+                self.assertNotIn("Authentication__Sessions__Endpoint", env)
+            else:
+                self.assertEqual(env["Authentication__Sessions__Endpoint"], "auth-redis:6379")
+
+    def test_redis_mount_and_postgres_tools_retain_development_settings(self):
+        services = self.resolve("compose.dev.yaml", "ops/compose/compose.prepare.yaml", tools=True)
+        redis = services["auth-redis"]
+        mount = next(v for v in redis["volumes"] if v["target"].endswith("/redis.conf"))
+        self.assertTrue(mount["read_only"])
+        self.assertEqual(redis["command"], ["redis-server", mount["target"]])
+        settings = dict(line.split() for line in (ROOT / "ops/redis/redis.conf").read_text().splitlines()
+                        if line and not line.startswith("#"))
+        self.assertEqual(settings, {"appendonly": "yes", "appendfsync": "always", "maxmemory": "128mb",
+                                    "maxmemory-policy": "noeviction", "aclfile": "/run/secrets/redis_acl"})
+        for owner in ("community", "messaging"):
+            self.assertEqual(services[owner + "-database-init"]["environment"],
+                             services[owner + "-cutover-gate"]["environment"])
+        for tool in ("identity-email-migration", "identity-account-migration"):
+            self.assertEqual(services[tool]["environment"]["PGDATABASE"], "scdc_identity")
+
+    def test_preview_and_backend_do_not_share_development_resources(self):
+        env = dict(self.environment, COMPOSE_PROJECT_NAME="scdc", SCDC_COMMUNITY_PREVIEW_SECRET_DIR=str(self.directory))
+        for project, file, options, count in [
+            ("scdc-community-preview", "ops/compose/compose.community-preview.yaml", ["--profile", "community-preview"], 2),
+            ("scdc-backend-test", "tests/compose/compose.backend-test.yaml", [], 3)
+        ]:
+            command = [*COMPOSE, "--env-file", str(self.env_file), "-p", project, "-f", str(ROOT / file),
+                       *options, "config", "--format", "json"]
+            config = json.loads(subprocess.run(command, env=env, capture_output=True, check=True).stdout)
+            self.assertEqual(config["name"], project)
+            self.assertEqual(config["networks"]["default"]["name"], project + "_default")
+            self.assertEqual(len(config["services"]), count)
+            if project == "scdc-community-preview":
+                db = config["services"]["community-preview-postgres"]
+                self.assertEqual(db["environment"]["POSTGRES_USER"], "scdc_community_preview_admin")
+                self.assertIn("-h 127.0.0.1", db["healthcheck"]["test"][-1])
+                mounts = {m["target"] for m in db["volumes"]}
+                self.assertIn("/opt/scdc/community", mounts)
+                self.assertNotIn("/docker-entrypoint-initdb.d/004-admission.sh", mounts)
+                self.assertIn("sh /opt/scdc/community/migrate-admission.sh",
+                              (ROOT / "database/postgres/community/init.sh").read_text())
+            else:
+                self.assertFalse(any(s.get("ports") for s in config["services"].values()))
+                for key, value in config["services"]["backend"]["environment"].items():
+                    if key.startswith("ConnectionStrings__") or key == "SCDC_MEDIA_TEST_DB":
+                        self.assertIn("Database=scdc_backend_test;", value)
+
     def test_dev_tokens_are_explicit_and_smtp_disables_them(self):
         def tokens(*layers):
             return self.resolve(*layers)["identity-service"]["environment"]["Modules__Identity__ExposeDevelopmentTokens"]

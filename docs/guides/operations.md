@@ -2,7 +2,14 @@
 
 # SCDC — Hướng dẫn vận hành (runbook)
 
-Trang này gồm các quy trình vận hành: triển khai, rollback, xử lý sự cố (API, email, media), backup và khôi phục, dọn dữ liệu, khóa tài khoản, lịch công việc và bàn giao.
+## Vận hành hằng ngày
+
+Đồ án chỉ duy trì Development và Testing. Các phần về phát hành và xử lý sự cố sản phẩm bên dưới giữ lại phương án thiết kế. Với Docker, đặt `ENGINE=docker` trong terminal. Có thể thay `make` bằng `python ops/compose.py` trong các bước sau.
+
+1. Máy mới dùng `doctor` rồi `setup`. Khi dùng lại image, chạy `up` và `check`. Đối chiếu [cấu hình](../../ops/README.md#service-configuration) khi đổi tính năng hoặc cổng.
+2. Khi lỗi, dùng `make status` và `make logs SERVICE=identity-service`. Kiểm tra cả ba đường `/api/v1/health/identity/access`, `/api/v1/health/community/access` và `/api/v1/health/access` tại gateway. `/healthz` chỉ kiểm tra Nginx.
+3. Dùng `config` kiểm tra cấu hình, `preflight` kiểm tra khóa và schema khi hạ tầng đang chạy. Không tự tạo khóa mới thay khóa bị mất trên volume có dữ liệu. Dùng [quy trình nâng cấp](../../ops/README.md#khởi-chạy-và-cập-nhật) trên bản sao trước khi chạy `migrate`.
+4. Dừng bằng `down` để giữ lại volume. Chạy [Testing](development.md#testing) độc lập với dữ liệu demo.
 
 **Trạng thái cập nhật 2026-11-29:** Identity đã có API/worker và PostgreSQL riêng theo [S3-02/S3-03](../records/verification/architecture/s3-03-2026-11-25.md). Community cũng đã chuyển dev theo [S3-10](../records/verification/architecture/s3-10-phase-3-2026-11-26.md), code cutover đã vào main. [S3-07/S3-08](../records/verification/architecture/s3-07-s3-08-2026-11-29.md) đã chạy Messaging.Api/database riêng trên dev và vào main qua PR #64. Đích Messaging đã nhận ghi mới; giữ nguồn khóa và sửa tiếp ở đích. [Runbook Messaging](../../database/postgres/messaging/README.md) và [runbook Community](../../database/postgres/community/README.md) ghi đường rollback trước ghi cho lần chuyển chưa có ghi mới. [Checklist S3-01](#service-extraction) tiếp tục áp dụng cho các lần tách tiếp theo. Quy trình production vẫn là hướng dẫn chuẩn bị, chưa có manifest và lệnh production đã diễn tập. Backup/khôi phục sản phẩm để [sau v1](../project/overview.md#backup-scope); thử khôi phục dev không thay điều kiện này.
 
@@ -35,13 +42,10 @@ Mỗi lần thao tác cần: người thực hiện đã được cấp quyền,
 
 | Hiện có | Giới hạn |
 |---|---|
-| [compose.yaml](../../compose.yaml): Web/Nginx, API monolith, service mẫu, PostgreSQL, Redis, OTel và OpenObserve | Stack phát triển; Identity, Community và Messaging chưa có host hoặc database vật lý riêng |
-| [Dockerfile API](../../services/Messaging/SCDC.Messaging.Api/Dockerfile), [Dockerfile Web](../../clients/WebClient/Dockerfile), [service mẫu](../../services/Sample/SCDC.Sample.Api/Dockerfile) | Service mẫu build riêng được; Dockerfile monolith chưa là Dockerfile cho từng service nghiệp vụ |
-| [HealthController](../../services/Messaging/SCDC.Messaging.Api/Controllers/HealthController.cs) và `make check` | Có probe access readiness cho Redis; liveness hay readiness 200 không thay kiểm tra dữ liệu, worker và hành trình |
-| [Nginx](../../clients/WebClient/nginx.conf) phục vụ SPA, API, hub và service mẫu | Chưa tách route tới bốn service; phải giữ đường dẫn, query, mã lỗi, transport và lọc token trong log |
-| [IdentityModule](../../services/Identity/SCDC.Identity.Infrastructure/IdentityModule.cs) và [Shared.Core](../../services/Shared/SCDC.Shared.Core) | RS256, key ring và phiên Redis đã có; phải tách bootstrap xác thực khỏi module nghiệp vụ khi chuyển host |
-| Ba login database và [module-roles.sql](../../database/postgres/module-roles.sql) | Quyền chéo đã thu hồi ở S2-11; runner hiện hữu chưa phải công cụ chuyển dữ liệu giữa các database STEP-3 |
-| [Demo STEP-2](../records/verification/environment/s2-12-2026-11-25.md), [nâng dev](../records/verification/environment/dev-sync-2026-11-25.md) | Có bằng chứng dev và dữ liệu cũ; tin phòng, Media và tích hợp worker email thuộc các task tiếp theo |
+| [Compose mặc định](../../compose.yaml) | Chín dịch vụ. Identity, Community và Messaging có host và database riêng. Community và Messaging chia sẻ một instance PostgreSQL |
+| [Gateway Nginx](../../clients/WebClient/nginx.conf) | Chuyển tiếp API, Swagger và WebSocket. Sample và Media được bật theo nhu cầu |
+| [PostgreSQL](../../ops/postgres), [Redis](../../ops/redis/redis.conf), [Collector](../../ops/observability/collector.yaml) | Cấu hình vận hành đặt ở `ops/`. SQL và script xử lý dữ liệu ở [database](../../database) |
+| [Kiểm thử môi trường](../records/verification/environment/issue-003-2027-01-01.md) | Kết quả kiểm tra trên Docker Desktop. Kiểm thử Media ở chế độ điều khiển không xác nhận đường truyền âm thanh và hình ảnh |
 
 Trên production phải kiểm tra cấu hình thật sự được nạp: đúng môi trường, signing key riêng, token Development tắt, origin hợp lệ, domain link email đúng, DB không mở cho trình duyệt. Kiểm tra qua response và log đã lọc; không dump toàn bộ biến môi trường hay connection string. Cấu hình chi tiết: [hướng dẫn phát triển](development.md#configuration).
 

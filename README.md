@@ -39,12 +39,12 @@ Phân công hiện hành nằm tại [kế hoạch](docs/project/planning.md#tea
 | Thành phần | Vai trò |
 |---|---|
 | [clients/WebClient](clients/WebClient) | Giao diện web, dùng React và Vite. |
-| [services](services) | Backend xử lý nghiệp vụ, cung cấp API và cập nhật thời gian thực. Dùng .NET. |
+| [services](services) | API và xử lý nghiệp vụ dùng .NET. Kiểm duyệt AI dùng Python. |
 | [services/Sample](services/Sample) | Service mẫu S1-03 theo cấu trúc bốn project v1; bật bằng `SAMPLE=1` để demo qua Nginx. |
 | [database/postgres](database/postgres) | Script SQL khởi tạo, cập nhật cấu trúc và tạo dữ liệu mẫu cho PostgreSQL. |
 | [compose.yaml](compose.yaml) | Các thành phần chạy thường trực; [compose.dev.yaml](compose.dev.yaml) bổ sung build/debug local. |
-| [tests/compose](tests/compose) | Các stack kiểm thử DM, gateway và giám sát, dùng dữ liệu thử riêng. |
-| [ops/compose](ops/compose) | Cấu hình bổ sung để bật email, chạy Community preview hoặc rollback Community. |
+| [tests/compose](tests/compose) | Stack kiểm thử backend, gateway, DM và giám sát với dữ liệu thử riêng. |
+| [ops](ops/README.md#service-configuration) | Tra cứu cấu hình API, gateway, PostgreSQL, Redis, telemetry và cách áp dụng thay đổi. |
 | [Makefile](Makefile) | Dựng, chạy, kiểm tra và dừng môi trường phát triển. |
 | [CI](.github/workflows/ci.yml) | Build và chạy test backend, frontend trên mỗi pull request; [hướng dẫn](docs/guides/continuous-integration.md). |
 | [docs](docs/README.md) | Tài liệu sản phẩm, thiết kế hệ thống và hướng dẫn làm việc. |
@@ -53,13 +53,18 @@ Phân công hiện hành nằm tại [kế hoạch](docs/project/planning.md#tea
 
 ## Khởi chạy
 
-Cần Git, Make, Python 3, Docker hoặc Podman với Compose, OpenSSL và curl. Chạy từ gốc repo trong Bash, zsh hoặc WSL:
+Dùng Git, Python 3, OpenSSL, curl và Docker với Compose hoặc Podman với Compose provider. Chạy từ gốc repo. Không cần cài .NET SDK khi chạy qua container.
 
-```bash
-make setup
-```
+| Thao tác | Linux, macOS, WSL với Make | Windows PowerShell |
+|---|---|---|
+| Chọn Docker cho terminal hiện tại | `export ENGINE=docker` | `$env:ENGINE = "docker"` |
+| Kiểm tra máy | `make doctor` | `python ops/compose.py doctor` |
+| Lần đầu | `make setup` | `python ops/compose.py setup` |
+| Chạy lại | `make up` | `python ops/compose.py up` |
+| Kiểm tra dịch vụ | `make check` | `python ops/compose.py check` |
+| Dừng và giữ dữ liệu | `make down` | `python ops/compose.py down` |
 
-Make mặc định dùng Podman. Với Docker, chạy `make setup ENGINE=docker`. Lệnh tạo cấu hình và khóa còn thiếu, build, chuẩn bị database rồi kiểm tra các dịch vụ. Các lần sau dùng `make up ENGINE=docker`. Lệnh `make down ENGINE=docker` giữ lại dữ liệu demo. Xem [hướng dẫn dựng môi trường](docs/guides/development.md#setup).
+Podman là mặc định. Cả hai cách gọi `setup` đều tự khởi tạo file và khóa còn thiếu, build, chuẩn bị database, khởi động rồi kiểm tra dịch vụ. `doctor` chỉ kiểm tra công cụ và cấu hình. Xem [lệnh hằng ngày và cách build riêng một dịch vụ](docs/guides/development.md#short-commands).
 
 Mở gateway tại [localhost:3000](http://localhost:3000). Khi sửa giao diện, chạy thêm `npm --prefix clients/WebClient run dev` sau khi cài các gói. Vite dùng cổng 5173 và chuyển API, SignalR qua gateway. Dùng Make hoặc Python để nạp cấu hình Development và chạy các bước kiểm tra trước khi bật ứng dụng.
 
@@ -73,12 +78,8 @@ Chọn Linux containers trong Docker Desktop. Cài Python 3 và kiểm tra bằn
 
 ```powershell
 $env:ENGINE = "docker"
-docker info
-docker compose version
-python ops/compose.py init
-python ops/compose.py config
+python ops/compose.py doctor
 python ops/compose.py setup
-python ops/compose.py check
 ```
 
 Mở [http://localhost:3000](http://localhost:3000). Bản dựng mặc định dùng các cổng host 3000, 3443, 5027, 5028, 5080, 5432 và 5433. Máy khác cần tự tạo `.env`, khóa và volume riêng bằng các lệnh trên.
@@ -89,7 +90,13 @@ Các file `compose*.env` của từng dịch vụ chứa cấu hình mặc đị
 
 ### Testing
 
-Cài Node.js 24 và các gói bằng `npm --prefix clients/WebClient ci`. Chạy `make test ENGINE=docker` hoặc `python ops/compose.py test` khi đã đặt `ENGINE=docker`. Lệnh kiểm tra ba API, đăng nhập bằng cookie HttpOnly, refresh và SignalR qua gateway và Vite. Không cần khởi tạo Development hay cài trình duyệt cho hai ca này. Project thử tự dọn sau khi chạy. Xem [kiểm thử trên máy](docs/guides/development.md#testing) và [CI](docs/guides/continuous-integration.md).
+Chọn `make <lệnh>` hoặc `python ops/compose.py <lệnh>`. Các lệnh này chạy độc lập với Development.
+
+- `test-backend` chạy test .NET với PostgreSQL và Redis riêng. Cần engine và Compose.
+- `test-frontend` chạy test Node của WebClient. Cần Node.js 24 và `npm --prefix clients/WebClient ci`.
+- `test` kiểm tra ba API, cookie đăng nhập, refresh và SignalR qua gateway và Vite. Cần cả Compose và các gói WebClient.
+
+Xem [kiểm thử trên máy](docs/guides/development.md#testing) và [CI](docs/guides/continuous-integration.md).
 
 ### Chạy AI và gọi nhóm cùng lúc
 

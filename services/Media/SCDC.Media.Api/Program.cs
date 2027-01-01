@@ -27,9 +27,21 @@ builder.Services.AddSingleton(_ => {
 });
 builder.Services.AddScoped<ICallStore, CallStore>();
 builder.Services.AddScoped<CallService>();
+TimeSpan ClientTimeout(string section)
+{
+    var seconds = builder.Configuration.GetValue<int>($"{section}:TimeoutSeconds");
+    if (seconds <= 0 || seconds > int.MaxValue / 1000)
+        throw new InvalidOperationException($"{section}:TimeoutSeconds must be a positive HTTP timeout.");
+    return TimeSpan.FromSeconds(seconds);
+}
+if (!Uri.TryCreate(builder.Configuration["Messaging:Endpoint"], UriKind.Absolute, out var messagingEndpoint)
+    || messagingEndpoint.Scheme is not ("http" or "https") || messagingEndpoint.UserInfo.Length > 0)
+    throw new InvalidOperationException("Messaging:Endpoint must be an HTTP or HTTPS endpoint.");
+var messagingTimeout = ClientTimeout("Messaging");
+var liveKitTimeout = ClientTimeout("LiveKit");
 builder.Services.AddHttpClient<GroupDirectory>(client => {
-    client.BaseAddress = new Uri(builder.Configuration["Messaging:Endpoint"] ?? "http://chat-service:8080/");
-    client.Timeout = TimeSpan.FromSeconds(5);
+    client.BaseAddress = messagingEndpoint;
+    client.Timeout = messagingTimeout;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton(_ => new RedisSessionConnection(builder.Configuration, "Reader"));
 builder.Services.AddSingleton<RedisSessionReader>();
@@ -39,7 +51,7 @@ builder.Services.AddSingleton<IdentityDirectoryClient>();
 builder.Services.AddScoped<IIdentityAuthority, IdentityAuthority>();
 builder.Services.AddSingleton(new LiveKitCloudOptions(builder.Configuration));
 builder.Services.AddHttpClient<IMediaProvider, LiveKitProvider>(client => {
-    client.Timeout = TimeSpan.FromSeconds(3);
+    client.Timeout = liveKitTimeout;
 });
 var trust = builder.Configuration.GetSection(JwtTrustOptions.SectionName).Get<JwtTrustOptions>() ?? new();
 var keys = trust.LoadPublicKeys().Select(k => new RsaSecurityKey(k.Parameters) { KeyId = k.KeyId }).ToArray();

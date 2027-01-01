@@ -2,6 +2,10 @@
 
 Dịch vụ dùng CPU, chạy trên máy hoặc trong mạng nội bộ Docker. WebClient gửi tin qua Messaging như cũ. Messaging gọi API nội bộ trước khi mở giao dịch ghi. API chỉ trả tín hiệu nhận diện. Quyết định hiển thị nằm ở `SCDC.Messaging.Application/Moderation.cs`.
 
+## Giới hạn xử lý
+
+[config.py](config.py) giữ mặc định cho một tiến trình. `SCDC_AI_MAX_CONCURRENT_CHECKS` cho phép 1 lượt kiểm tra cùng lúc. `SCDC_AI_QUEUE_TIMEOUT_SECONDS` giới hạn thời gian chờ nhận việc ở 2 giây. Khi cần đổi, truyền số nguyên dương qua môi trường của tiến trình Python hoặc `environment` của container `moderation` trong file Compose bổ sung. Khởi động lại tiến trình hoặc tạo lại container. Các giới hạn kích thước và nhãn phân loại vẫn theo hợp đồng với Messaging.
+
 ## Kết quả đo ngày 28/12/2026
 
 Giữ nguyên ba nhãn văn bản và ba nhãn ảnh. SVM được huấn luyện lại. SwiftFormer-S và PP-OCRv5 dùng lại trọng số cũ. Xem [kết quả đầy đủ](evaluation.json).
