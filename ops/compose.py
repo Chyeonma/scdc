@@ -1,20 +1,66 @@
 #!/usr/bin/env python3
-"""Run the SCDC runtime after explicit preparation and database preflight checks."""
+"""Run Development (including demos) or start the isolated Testing gateway checks."""
 
-import base64
 import json
 import os
 from pathlib import Path
-import secrets
 import shlex
 import shutil
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 WRITERS = ("web-client", "community-service", "chat-service", "identity-service")
 INFRASTRUCTURE = ("postgres", "identity-postgres", "auth-redis")
+FEATURES = ("SCDC_MODERATION", "SCDC_MEDIA_CLOUD", "SCDC_SAMPLE")
+CHECK_ORIGINS = ("SCDC_WEB_ORIGIN", "SCDC_OBSERVE_ORIGIN")
+
+
+def development_options(command, environment):
+    # Let Compose handle quotes, comments, interpolation and shell precedence before
+    # choosing overlays. Do not source .env or dump the entire host environment.
+    names = FEATURES + CHECK_ORIGINS
+    model = {"services": {"options": {"image": "scratch", "environment": names}}}
+    try:
+        result = subprocess.run([*command, "-f", "-", "config", "--format", "json"],
+                                input=json.dumps(model).encode(), cwd=ROOT, env=environment,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+        values = json.loads(result.stdout)["services"]["options"]["environment"]
+    except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError) as error:
+        raise RuntimeError("Cannot read Development options. Check the Compose provider and env file.") from error
+    return {key: values[key] for key in names if values.get(key)}
+
+
+def validate_origin(value, name, *, allow_http=True):
+    try:
+        origin = urlsplit(value)
+        # urlsplit defers port syntax and range checks until the property is read.
+        _ = origin.port
+    except ValueError:
+        raise ValueError(f"Invalid {name}.") from None
+    if (origin.scheme not in ("http", "https") or not origin.hostname or origin.username is not None
+            or origin.path not in ("", "/") or origin.query or origin.fragment or any(c.isspace() for c in value)):
+        raise ValueError(f"Invalid {name}.")
+    if not allow_http and origin.scheme != "https":
+        raise ValueError(f"{name} requires HTTPS outside Development.")
+    return value.rstrip("/")
+
+
+def validate_identity(environment):
+    # Check effective values after all overlays. Identity still validates certificates at startup.
+    mode = environment.get("DOTNET_ENVIRONMENT") or environment.get("ASPNETCORE_ENVIRONMENT") or "Production"
+    development = mode.lower() == "development"
+    email = "Modules__Identity__Email__"
+    validate_origin(environment.get(email + "PublicOrigin", ""), "Identity email PublicOrigin", allow_http=development)
+    if not development and not environment.get(email + "KeyCertificatePath", "").startswith("/"):
+        raise ValueError("Identity requires an email key certificate outside Development, even with SMTP off.")
+    tokens = environment.get("Modules__Identity__ExposeDevelopmentTokens", "false").lower()
+    if tokens not in ("true", "false"):
+        raise ValueError("SCDC_DEV_TOKENS must be true or false.")
+    if tokens == "true" and (not development or environment.get(email + "Enabled", "").lower() == "true"):
+        raise ValueError("Development tokens require Development with SMTP disabled.")
 
 
 class Stack:
@@ -22,29 +68,32 @@ class Stack:
         self.environment = dict(os.environ if environment is None else environment)
         self.rollback = self.environment.get("SCDC_ROLLBACK", "0") == "1"
         self.messaging_rollback = self.environment.get("SCDC_MESSAGING_ROLLBACK", "0") == "1"
-        self.development = self.environment.get("SCDC_DEV", "1") == "1"
-        self.sample = self.environment.get("SCDC_SAMPLE", "0") == "1"
-        self.media = self.environment.get("SCDC_MEDIA_CLOUD", "0") == "1"
-        self.writers = WRITERS + (("media-service",) if self.media else ())
+        if self.environment.get("SCDC_DEV", "1") != "1":
+            raise ValueError("SCDC_DEV=0 is retired. Unset it and use up for existing Development images "
+                             "or test for isolated Testing.")
         env_file = Path(self.environment.get("SCDC_ENV_FILE", ".env")).expanduser()
         self.env_file = ROOT / env_file
         self.command = shlex.split(self.environment.get("COMPOSE", self.environment.get("ENGINE", "podman") + " compose"))
         if not self.command:
             raise ValueError("COMPOSE must name a Compose command")
-        self.command += ["--project-directory", str(ROOT), "--env-file", str(self.env_file),
-                         "-f", str(ROOT / "compose.yaml")]
-        if self.development:
-            self.command += ["-f", str(ROOT / "compose.dev.yaml")]
-        self.moderation = (self.development and not self.messaging_rollback
-                           and self.environment.get("SCDC_MODERATION", "1") == "1")
+        self.command += ["--project-directory", str(ROOT), "--env-file", str(self.env_file)]
+        self.options = (development_options(self.command, self.environment) if self.env_file.is_file()
+                        else {k: self.environment[k] for k in FEATURES + CHECK_ORIGINS if self.environment.get(k)})
+        for key in FEATURES:
+            if self.options.get(key, "0") not in ("0", "1"):
+                raise ValueError(f"{key} must be 0 or 1.")
+        self.sample = self.options.get("SCDC_SAMPLE") == "1"
+        self.media = self.options.get("SCDC_MEDIA_CLOUD") == "1"
+        self.moderation = not self.messaging_rollback and self.options.get("SCDC_MODERATION") == "1"
+        self.writers = WRITERS + (("media-service",) if self.media else ())
+        self.command += ["-f", str(ROOT / "compose.yaml"), "-f", str(ROOT / "compose.dev.yaml")]
         if self.moderation:
             self.command += ["-f", str(ROOT / "ops/compose/compose.moderation.yaml")]
         if self.sample:
             self.command += ["-f", str(ROOT / "ops/compose/compose.sample.yaml")]
         if self.media:
             self.command += ["-f", str(ROOT / "ops/compose/compose.media-cloud.yaml")]
-            if self.development:
-                self.command += ["-f", str(ROOT / "ops/compose/compose.media-cloud.dev.yaml")]
+            self.command += ["-f", str(ROOT / "ops/compose/compose.media-cloud.dev.yaml")]
         self.overrides = shlex.split(self.environment.get("COMPOSE_ARGS", "")) + list(arguments)
         if self.rollback:
             self.overrides += ["-f", str(ROOT / "ops/compose/compose.community-rollback.yaml")]
@@ -52,23 +101,49 @@ class Stack:
         if self.messaging_rollback:
             self.overrides += ["-f", str(ROOT / "ops/compose/compose.messaging-rollback.yaml")]
 
-    def run(self, *arguments, tools=False, quiet=False):
+    def run(self, *arguments, tools=False, quiet=False, capture=False):
         command = list(self.command)
         if tools:
             command += ["-f", str(ROOT / "ops/compose/compose.prepare.yaml")]
         command += self.overrides + list(arguments)
-        if not quiet:
-            print("+ " + shlex.join(command), flush=True)
+        if not quiet and not capture:
+            print("+ compose " + shlex.join(arguments), flush=True)
         return subprocess.run(command, cwd=ROOT, env=self.environment, check=True,
-                              stdout=subprocess.DEVNULL if quiet else None,
-                              stderr=subprocess.DEVNULL if quiet else None)
+                              stdout=subprocess.PIPE if capture else subprocess.DEVNULL if quiet else None,
+                              stderr=subprocess.DEVNULL if quiet or capture else None)
 
     def tool(self, name, *arguments):
         self.run("run", "--rm", "--no-deps", "-T", name, *arguments, tools=True)
 
-    def validate(self):
-        self.run("config", "--quiet")
-        self.run("config", "--quiet", tools=True)
+    def resolved_config(self):
+        # The resolved document can contain credentials. Never log it or raw interpolation errors.
+        try:
+            return json.loads(self.run("config", "--format", "json", capture=True).stdout)
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as error:
+            raise RuntimeError("Cannot resolve Compose configuration. Check the env file, overlays and "
+                               "required variables. Run init separately on a new machine.") from error
+
+    def health_origins(self):
+        return (validate_origin(self.options.get("SCDC_WEB_ORIGIN", "http://localhost:3000"), "SCDC_WEB_ORIGIN"),
+                validate_origin(self.options.get("SCDC_OBSERVE_ORIGIN", "http://localhost:5080"), "SCDC_OBSERVE_ORIGIN"))
+
+    def validate(self, *, require_files=False):
+        self.health_origins()
+        config = self.resolved_config()
+        validate_identity(config["services"]["identity-service"]["environment"])
+        self.run("config", "--quiet", tools=True, quiet=True)
+        if require_files:
+            for name, secret in config.get("secrets", {}).items():
+                if "file" in secret:
+                    path = Path(secret["file"])
+                    if not path.is_file() or not path.stat().st_size:
+                        raise RuntimeError(f"Missing or empty secret {name}. Check the project and secret "
+                                           "directories before starting services.")
+
+    def serving(self):
+        result = self.run("ps", "--services", "--filter", "status=running", capture=True)
+        running = set(result.stdout.decode().splitlines())
+        return bool(running.intersection(self.writers))
 
     def start_infrastructure(self):
         self.run("up", "-d", "--no-build", *INFRASTRUCTURE, *(("media-postgres",) if self.media else ()))
@@ -106,31 +181,55 @@ class Stack:
         self.tool("messaging-cutover-gate", *(["--rollback"] if self.messaging_rollback else []))
         self.tool("community-cutover-gate", *(["--rollback"] if self.rollback else []))
 
-    def preflight(self):
+    def preflight(self, *, upgrade=False):
         self.gates()
-        self.tool("identity-email-migration", "--check")
-        self.tool("identity-account-migration", "--check")
+        # Upgrades may apply pending versions, but must never accept an altered checksum.
+        mode = "--check-upgrade" if upgrade else "--check"
+        self.tool("identity-email-migration", mode)
+        self.tool("identity-account-migration", mode)
         if not self.rollback:
-            self.tool("community-admission-migration", "--check")
+            self.tool("community-admission-migration", mode)
+        self.run("run", "--rm", "--no-deps", "-T", "--entrypoint", "/bin/sh", "identity-service",
+                 "-ec", """
+check_file() {
+    if ! test -f "$1" || ! test -r "$1" || ! test -s "$1"; then
+        echo 'Missing, empty or unreadable Identity key or email credential.' >&2
+        exit 1
+    fi
+}
+check_file "$Modules__Identity__PrivateKeyPath"
+check_file "$Authentication__Jwt__PublicKeyDirectory/$Modules__Identity__SigningKeyId.pub.pem"
+for file in "$Modules__Identity__Email__KeyCertificatePath" "$Modules__Identity__Email__KeyCertificatePasswordFile" "$Modules__Identity__Email__AppPasswordFile"; do
+    if test -n "$file"; then check_file "$file"; fi
+done""")
+        if not self.messaging_rollback:
+            self.check_messaging_keys(mode)
+
+    def check_messaging_keys(self, mode):
+        try:
+            self.tool("messaging-keygen", mode)
+        except subprocess.CalledProcessError as error:
+            if mode == "--check" or error.returncode != 42:
+                raise
+            # Only a new or plaintext database may get a new content key.
+            self.tool("messaging-cutover-gate", "--require-plaintext")
 
     def prepare(self):
         self.tool("identity-keygen")
-        self.tool("messaging-keygen")
         self.tool("messaging-cursor-keygen")
         self.tool("community-database-init")
         self.tool("messaging-database-init")
+        self.check_messaging_keys("--check-bootstrap")
+        self.tool("messaging-keygen")
 
     def init(self):
         if not shutil.which("openssl", path=self.environment.get("PATH")):
             raise RuntimeError("OpenSSL is required. Add it to PATH before running init.")
         if not self.env_file.exists():
             descriptor = os.open(self.env_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as config:
-                config.write("COMMUNITY_OPERATION_KEY=" + base64.b64encode(secrets.token_bytes(32)).decode("ascii") + "\n")
-        resolved = subprocess.check_output(
-            [*self.command, *self.overrides, "config", "--format", "json"],
-            cwd=ROOT, env=self.environment)
-        mounts = json.loads(resolved)["secrets"]
+            with os.fdopen(descriptor, "wb") as config:
+                config.write((ROOT / ".env.example").read_bytes())
+        mounts = self.resolved_config()["secrets"]
         scripts = (
             ("messaging_database_secrets", "messaging_database_password", ()),
             ("identity_database_secrets", "identity_database_password", ()),
@@ -155,43 +254,43 @@ class Stack:
         self.run("build", "moderation-prepare")
         self.tool("moderation-prepare")
 
-    def execute(self, action):
+    def execute(self, action, *, skip_build=False):
         if action in ("setup", "migrate") and (self.rollback or self.messaging_rollback):
             raise ValueError("Rollback uses verified owner images: run up with ROLLBACK=1; do not prepare or migrate it")
         if action in ("setup", "up", "migrate", "preflight"):
-            self.validate()
-            if action == "setup":
-                if not self.development:
-                    raise ValueError("setup builds local images; use migrate and up with DEV=0 for prebuilt images")
-                self.run("build")
-            if self.moderation and action in ("setup", "up"):
-                self.prepare_models()
-            if action != "preflight":
-                # Offline updates: leave every writer stopped if any gate or migration fails.
-                self.run("stop", *self.writers)
+            self.validate(require_files=True)
             if action == "preflight":
                 self.wait_infrastructure()
-            else:
-                self.start_infrastructure()
+                self.preflight()
+                return
+            if action == "setup" and not skip_build:
+                self.run("build")
+            # Never recreate infrastructure or stop a working stack just to discover drift.
+            # An initial setup has no running writers, keys or schema to inspect yet.
+            if self.serving():
+                self.preflight(upgrade=action in ("setup", "migrate"))
+            if self.moderation and action in ("setup", "up"):
+                self.prepare_models()
+            self.run("stop", *self.writers)
+            self.start_infrastructure()
             if action == "setup":
                 self.prepare()
             if action in ("setup", "migrate"):
                 self.gates()
+                if action == "migrate":
+                    self.check_messaging_keys("--check-upgrade")
+                    self.tool("messaging-keygen")
                 self.tool("identity-email-migration")
                 self.tool("identity-account-migration")
                 self.tool("community-admission-migration")
             self.preflight()
             if action in ("setup", "migrate"):
-                if action == "migrate":
-                    self.tool("messaging-keygen")
                 self.tool("chat-service", "--encrypt-message-storage")
             if action in ("setup", "up"):
                 self.run("up", "-d", "--no-build", "--remove-orphans")
         elif action == "init":
             self.init()
         elif action == "build":
-            if not self.development:
-                raise ValueError("build requires DEV=1")
             self.run("build")
         elif action == "config":
             self.validate()
@@ -202,8 +301,7 @@ class Stack:
         elif action == "down":
             self.run("down", "--remove-orphans")
         elif action == "check":
-            web = self.environment.get("SCDC_WEB_ORIGIN", "http://localhost:3000").rstrip("/")
-            observe = self.environment.get("SCDC_OBSERVE_ORIGIN", "http://localhost:5080").rstrip("/")
+            web, observe = self.health_origins()
             for url in [web + path for path in ("/", "/healthz", "/health", "/api/v1/health",
                         "/api/v1/health/access", "/api/v1/health/community/access",
                         "/api/v1/health/identity/access")] + [observe + "/healthz"]:
@@ -215,7 +313,7 @@ class Stack:
             self.run("exec", "-T", "identity-postgres", "sh", "-ec", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"')
             self.run("exec", "-T", "web-client", "nginx", "-t")
             if self.media:
-                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--output", "/dev/null",
+                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--output", os.devnull,
                                 "--max-time", "10", web + "/api/v1/media/health/ready"], check=True)
         else:
             raise ValueError("Unknown action: " + action)
@@ -224,10 +322,18 @@ class Stack:
 def main(arguments=None):
     arguments = sys.argv[1:] if arguments is None else arguments
     if not arguments:
-        print("Usage: compose.py init|setup|up|preflight|migrate|build|config|check|status|logs|down [Compose options]", file=sys.stderr)
+        print("Usage: compose.py test | init|setup|up|preflight|migrate|build|config|check|status|logs|down [Compose options]", file=sys.stderr)
         return 2
     try:
-        Stack(arguments[1:]).execute(arguments[0])
+        if arguments[0] == "test":
+            # Testing owns its project, secrets, database and cleanup. Never initialize the dev stack here.
+            if len(arguments) != 1:
+                raise ValueError("Testing does not accept Development Compose overrides. Use scripts/test_gateway.py for other suites.")
+            subprocess.run([sys.executable, str(ROOT / "scripts/test_gateway.py"),
+                            "--engine", os.environ.get("ENGINE", "podman"), "--gateway-grep", "Identity cookie"],
+                           cwd=ROOT, check=True)
+        else:
+            Stack(arguments[1:]).execute(arguments[0])
     except subprocess.CalledProcessError as error:
         print("Compose operation stopped (exit " + str(error.returncode) + ").", file=sys.stderr)
         return error.returncode if error.returncode > 0 else 1

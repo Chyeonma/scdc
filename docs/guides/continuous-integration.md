@@ -2,6 +2,8 @@
 
 Workflow [CI](../../.github/workflows/ci.yml) chọn các bộ kiểm tra theo file thay đổi trên mỗi pull request và main push. Trang này giải thích khi nào cần chờ test backend, khi nào chỉ cần kiểm tra nhẹ và cách giữ check bắt buộc trước khi merge.
 
+CI thuộc môi trường **Testing** của đồ án. Dữ liệu thử tách khỏi Development dùng để lập trình và demo. Để kiểm tra nhanh gateway trên máy, chạy `npm --prefix clients/WebClient ci` rồi `make test ENGINE=docker`. Lệnh này chạy hai ca kiểm tra đăng nhập, refresh và SignalR trên stack riêng. Danh sách job GitHub Actions được chọn độc lập theo bảng bên dưới.
+
 **Trạng thái cập nhật 2026-11-29:** tối ưu chọn job để xử lý [ISSUE-001](../project/tasks/issues.md#issue-001--ci-chạy-test-quá-lâu-cho-thay-đổi-nhỏ). Backend chạy trong SDK container cố định digest, tuần tự bằng testhost riêng cho Identity, Community, Messaging và phần dùng chung; giữ toàn bộ test, không chạy song song trên database chung.
 
 ## Các job

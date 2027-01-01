@@ -44,12 +44,18 @@ def main():
         run(psql, data=(root / 'runtime-grants.sql').read_text())
         job = ['exec', '-e', 'PGHOST=127.0.0.1', '-e', 'PGUSER=' + user,
                '-e', 'PGDATABASE=' + database, args.container, '/bin/sh', '/opt/scdc/identity/migrate-email.sh']
+        run(job + ['--check-upgrade'])
+        run(job + ['--check'], expected=1)
         run(job)
+        run(job + ['--check'])
+        run(job + ['--check-upgrade'])
         run(job)
         run(['exec', '-i', args.container, 'sh', '-c',
              'cat >> /opt/scdc/identity/20261126_e4-01_email_upgrade.sql'], data='\n-- checksum rejection test\n')
+        run(job + ['--check-upgrade'], expected=1)
+        run(job + ['--check'], expected=1)
         run(job, expected=3)
-        print('Identity email Compose upgrade: 3/3 passed (fresh, repeat, checksum rejection).')
+        print('Identity email Compose upgrade: pending, applied and altered checksums verified.')
     finally:
         run(admin + ['-c', 'DROP DATABASE ' + database + ' WITH (FORCE)'])
 

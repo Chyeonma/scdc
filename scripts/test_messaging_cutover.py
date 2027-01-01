@@ -35,6 +35,7 @@ def main():
     private.mkdir(mode=0o700)
     http_port, database_port = available_port(), available_port()
     env = dict(os.environ, GATEWAY_WEB_PORT=str(http_port), MESSAGING_TRANSFER_TEST_PORT=str(database_port),
+               GATEWAY_IDENTITY_DEVELOPMENT_TOKENS='true',
                IDENTITY_DB_PASSWORD='scdc_identity_dev', COMMUNITY_DB_PASSWORD='scdc_community_dev',
                MESSAGING_DB_PASSWORD='scdc_messaging_dev')
     # Never borrow runtime credentials from the caller's actual environment.

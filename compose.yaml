@@ -10,7 +10,7 @@ services:
       chat-service:
         condition: service_started
       identity-service:
-        condition: service_started
+        condition: service_healthy
       community-service:
         condition: service_started
     restart: unless-stopped
@@ -20,13 +20,27 @@ services:
   identity-service:
     env_file:
     - ./services/Identity/compose.env
+    # Wait for the Identity schema and Redis session store, not just a listening process.
+    healthcheck:
+      test:
+      - CMD
+      - /bin/bash
+      - -ec
+      - |
+        exec 3<>/dev/tcp/127.0.0.1/8080
+        printf 'GET /api/v1/health/identity/access HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+        read -r protocol status reason <&3
+        test "$$status" = 200
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 12
     depends_on:
       auth-redis:
         condition: service_healthy
       identity-postgres:
         condition: service_healthy
     secrets:
-    - messaging_database_password
     - redis_reader_password
     - redis_writer_password
     - rpc_ca
@@ -44,7 +58,6 @@ services:
     env_file:
     - ./services/Community/compose.env
     secrets:
-    - messaging_database_password
     - community_database_password
     - rpc_ca
     - rpc_community_certificate

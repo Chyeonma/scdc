@@ -1,23 +1,21 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const apiTarget = process.env.SCDC_DEV_API_TARGET || 'http://localhost:5026'
-const mediaTarget = process.env.SCDC_DEV_MEDIA_TARGET || 'http://localhost:5029'
+// Nginx owns routing to Identity, Community, Messaging and optional Media.
+export function gatewayProxy(gateway = 'http://127.0.0.1:3000') {
+  return {
+    '/api': gateway,
+    '/hubs': { target: gateway, ws: true },
+    '/swagger': gateway,
+  }
+}
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: '0.0.0.0',
-    port: 3000,
-    proxy: {
-      '/api/v1/media': mediaTarget,
-      '/hubs/media': { target: mediaTarget, ws: true },
-      '/api': apiTarget,
-      '/hubs': {
-        target: apiTarget,
-        ws: true,
-      },
-      '/swagger': apiTarget,
-    },
+    host: 'localhost',
+    port: 5173,
+    strictPort: true,
+    proxy: gatewayProxy(process.env.SCDC_DEV_API_TARGET),
   },
 })

@@ -5,20 +5,22 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HubConnectionBuilder, HttpTransportType, LogLevel } from '@microsoft/signalr';
+import { cookieTransport, enterBrowserSession } from './browserSession.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const exec = promisify(execFile);
 const engineName = process.env.SCDC_GATEWAY_ENGINE;
 const project = process.env.SCDC_GATEWAY_PROJECT;
 const password = 'GatewayOnly!Test2026';
-const sessions = [];
+const sessions = new Set();
+const browserSessions = new Set();
 const headers = auth => ({ Authorization: `Bearer ${auth.accessToken}` });
 async function engine(...args) {
   return (await exec(engineName, args, { cwd: root, env: process.env, timeout: 90_000 })).stdout.trim();
 }
 const compose = (...args) => engine('compose', '-p', project, '-f', path.join(root, 'tests/compose/compose.gateway-test.yaml'), ...args);
 
-async function actor(request) {
+async function registerVerified(request) {
   const username = `g${randomUUID().replaceAll('-', '').slice(0, 18)}`;
   const registration = await request.post('/api/v1/auth/register', {
     data: { username, displayName: username, email: `${username}@example.test`, password },
@@ -27,10 +29,15 @@ async function actor(request) {
   const { developmentVerificationToken } = await registration.json();
   expect(typeof developmentVerificationToken).toBe('string');
   expect((await request.post('/api/v1/auth/verify-email', { data: { token: developmentVerificationToken } })).status()).toBe(204);
+  return username;
+}
+
+async function actor(request) {
+  const username = await registerVerified(request);
   const login = await request.post('/api/v1/auth/login', { data: { login: username, password, deviceName: 'Gateway acceptance' } });
   expect(login.status()).toBe(200);
   const session = await login.json();
-  sessions.push(session);
+  sessions.add(session);
   return session;
 }
 
@@ -40,11 +47,61 @@ async function conversation(request, a, b) {
   return response.json();
 }
 
+async function enterChat(page, session) {
+  await enterBrowserSession(page, session, '/#home');
+  // The browser now owns the rotated refresh cookie. Never reuse the original token.
+  sessions.delete(session);
+  browserSessions.add(page.context());
+}
+
+async function logoutBrowser(context) {
+  if (!browserSessions.delete(context)) return;
+  const response = await context.request.post('/api/v1/auth/logout', { headers: cookieTransport, data: {} });
+  expect(response.status()).toBe(204);
+}
+
 test.afterEach(async ({ request }) => {
-  for (const session of sessions.splice(0)) {
+  for (const context of browserSessions) await logoutBrowser(context);
+  for (const session of sessions) {
+    sessions.delete(session);
     expect((await request.post('/api/v1/auth/logout', { data: { refreshToken: session.refreshToken } })).status()).toBe(204);
   }
 });
+
+for (const route of ['gateway', 'Vite']) {
+  test(`Identity cookie login, refresh and chat SignalR through ${route}`, async ({ baseURL, playwright }) => {
+    const proxy = route === 'Vite' ? await (await import('../tests/gatewayProxy.js')).startProxy(baseURL) : null;
+    const origin = new URL(proxy?.url ?? baseURL).origin;
+    const client = await playwright.request.newContext({ baseURL: origin });
+    let hub;
+    try {
+      for (const path of ['identity/access', 'community/access', 'access']) {
+        expect((await client.get(`/api/v1/health/${path}`)).status()).toBe(200);
+      }
+      const username = await registerVerified(client);
+      const login = await client.post('/api/v1/auth/login', {
+        headers: cookieTransport, data: { login: username, password, deviceName: route },
+      });
+      expect(login.status()).toBe(200);
+      expect(Boolean((await login.json()).refreshToken)).toBe(false);
+      const cookie = (await client.storageState()).cookies.find(c => c.name === 'scdc_refresh_token');
+      expect(cookie?.httpOnly).toBe(true);
+      const refresh = await client.post('/api/v1/auth/refresh', { headers: cookieTransport, data: {} });
+      expect(refresh.status()).toBe(200);
+      const session = await refresh.json();
+      expect(Boolean(session.refreshToken)).toBe(false);
+      hub = new HubConnectionBuilder().withUrl(`${origin}/hubs/chat`, {
+        transport: HttpTransportType.WebSockets, accessTokenFactory: () => session.accessToken,
+      }).configureLogging(LogLevel.None).build();
+      await hub.start();
+      expect((await client.post('/api/v1/auth/logout', { headers: cookieTransport, data: {} })).status()).toBe(204);
+    } finally {
+      await hub?.stop();
+      await client.dispose();
+      await proxy?.close();
+    }
+  });
+}
 
 test('SPA, assets, API path/query and status codes stay on their own routes', async ({ request }) => {
   const html = await request.get('/');
@@ -105,7 +162,8 @@ test('sample health remains available while the monolith is stopped', async ({ r
     const response = await request.get('/health');
     expect(response.status()).toBe(200);
     expect((await response.json()).service).toBe('sample-service');
-    expect((await request.get('/api/v1/health')).status()).toBe(502);
+    // Nginx may still have the stopped container's IP cached until the DNS TTL expires.
+    expect([502, 504]).toContain((await request.get('/api/v1/health')).status());
     expect((await request.get('/')).status()).toBe(200);
   } finally {
     await compose('start', 'chat-service');
@@ -212,7 +270,7 @@ test('logout cuts off the real gateway WebSocket within five seconds and deliver
     await expect.poll(() => events.length).toBe(1);
     const start = Date.now();
     expect((await request.post('/api/v1/auth/logout', { data: { refreshToken: b.refreshToken } })).status()).toBe(204);
-    sessions.splice(sessions.indexOf(b), 1);
+    sessions.delete(b);
     await expect.poll(() => disconnected, { timeout: 5000 }).toBe(true);
     const cutoffMilliseconds = Date.now() - start;
     expect(cutoffMilliseconds).toBeLessThan(5000);
@@ -233,7 +291,7 @@ test('sample outage and replacement IP do not require restarting Nginx', async (
   let held = false;
   try {
     await compose('stop', 'sample-service');
-    expect((await request.get('/health')).status()).toBe(502);
+    expect([502, 504]).toContain((await request.get('/health')).status());
     expect((await request.get('/api/v1/health')).status()).toBe(200);
     expect((await request.get('/')).status()).toBe(200);
     await compose('rm', '-f', 'sample-service');
@@ -329,9 +387,8 @@ test('browser DM reconnects after API restart and a forced IP change without res
     for (const session of [a, b]) {
       const context = await browser.newContext();
       contexts.push(context);
-      await context.addInitScript(value => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(value)), session);
       const page = await context.newPage();
-      await page.goto('/#home');
+      await enterChat(page, session);
       await expect(page.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible({ timeout: 30_000 });
       pages.push(page);
     }
@@ -373,7 +430,7 @@ test('browser DM reconnects after API restart and a forced IP change without res
     expect(logs.includes('access_token=')).toBe(false);
     for (const session of [a, b]) expect(logs.includes(session.accessToken)).toBe(false);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) await logoutBrowser(context).finally(() => context.close());
     if (held) await engine('rm', '--force', '--volumes', holder);
   }
 });
@@ -385,7 +442,8 @@ test('group UI creates a private conversation and keeps replies, likes and realt
   await page.locator('input[name="password"]').fill(password);
   const login = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/login') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).last().click();
-  sessions.push(await (await login).json());
+  expect((await login).status()).toBe(200);
+  browserSessions.add(page.context());
   await page.getByRole('button', { name: 'Chat nhóm', exact: true }).click();
   await page.getByTitle('Tạo nhóm chat', { exact: true }).click();
   await page.getByLabel('Tên nhóm', { exact: true }).fill('Gateway group');
@@ -443,8 +501,7 @@ test('group settings rename and delete only for the owner', async ({ page, reque
   expect((await request.patch(route, { headers: headers(member), data: { name: 'No edit', expectedName: name } })).status()).toBe(403);
   expect((await request.delete(route, { headers: headers(member) })).status()).toBe(403);
 
-  await page.addInitScript(session => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session)), owner);
-  await page.goto('/#home');
+  await enterChat(page, owner);
   await page.getByRole('button', { name: 'Chat nhóm', exact: true }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   const status = page.getByRole('status', { name: 'Đã kết nối cập nhật' });
@@ -477,9 +534,8 @@ test('typing waves stay on the receiving side of direct and group chats', async 
   const contexts = await Promise.all([browser.newContext(), browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })]);
   try {
     const pages = await Promise.all(contexts.map(async (context, index) => {
-      await context.addInitScript(session => localStorage.setItem('scdc.chat.session.v1', JSON.stringify(session)), [a, b][index]);
       const page = await context.newPage();
-      await page.goto('/#home');
+      await enterChat(page, [a, b][index]);
       return page;
     }));
     for (const mode of ['Trực tiếp', 'Chat nhóm']) {
@@ -517,7 +573,7 @@ test('typing waves stay on the receiving side of direct and group chats', async 
       }
     }
   } finally {
-    await Promise.all(contexts.map(context => context.close()));
+    await Promise.all(contexts.map(context => logoutBrowser(context).finally(() => context.close())));
   }
 });
 

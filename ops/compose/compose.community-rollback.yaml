@@ -5,5 +5,6 @@ services:
     image: ${SCDC_COMMUNITY_ROLLBACK_IMAGE:?Set a verified standalone Community API image tag or digest}
     build: !reset null
     entrypoint: [dotnet, SCDC.Community.Api.dll]
-    env_file:
-    - ./services/Community/compose.rollback.env
+    environment:
+      ConnectionStrings__Community: "Host=postgres;Port=5432;Database=${SCDC_COMMUNITY_SOURCE_DATABASE:-scdc_chat};Username=scdc_community;Password=${COMMUNITY_DB_PASSWORD:-scdc_community_dev}"
+      ConnectionStrings__CommunityPasswordFile: ""

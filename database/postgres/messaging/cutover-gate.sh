@@ -2,6 +2,16 @@
 set -eu
 # Read-only administrator job, required before starting any Messaging writer.
 : "${MESSAGING_DATABASE_NAME:=scdc_messaging}"
+if [ "${1:-}" = --require-plaintext ]; then
+  # Must match MessageContentEncryption.Prefix. Never output any message contents.
+  encrypted=$(PGDATABASE="$MESSAGING_DATABASE_NAME" psql -XAt -v ON_ERROR_STOP=1 <<'SQL'
+SELECT EXISTS (SELECT 1 FROM messaging.messages WHERE starts_with(content, chr(1) || 'scdc-content-v1:'))
+    OR EXISTS (SELECT 1 FROM messaging.message_edits WHERE starts_with(previous_content, chr(1) || 'scdc-content-v1:'));
+SQL
+)
+  test "$encrypted" = f || { echo 'Encrypted messages exist. Restore the original content-v1.key before upgrading.' >&2; exit 1; }
+  exit 0
+fi
 source_id=$(psql -XAt -v ON_ERROR_STOP=1 -c "SELECT system_identifier::text||':'||(SELECT oid::text FROM pg_database WHERE datname=current_database())||':'||current_database() FROM pg_control_system()")
 if [ "${1:-}" = --rollback ]; then
   export PGDATABASE="$MESSAGING_DATABASE_NAME"

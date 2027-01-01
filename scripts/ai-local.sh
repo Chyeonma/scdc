@@ -12,7 +12,7 @@ case "$action" in
   setup|up|build|config|status|check|logs|down) ;;
   *) echo 'Usage: scripts/ai-local.sh [setup|up|build|config|status|check|logs|down]' >&2; exit 2 ;;
 esac
-export SCDC_IMAGE_PREFIX=scdc-ai
+export SCDC_IMAGE_PREFIX=scdc-ai SCDC_MODERATION=1
 export SCDC_WEB_ORIGIN=http://localhost:3001 SCDC_OBSERVE_ORIGIN=http://localhost:5081
 export COMPOSE_PARALLEL_LIMIT=${COMPOSE_PARALLEL_LIMIT:-1}
 secrets="$HOME/.local/share/scdc-ai"

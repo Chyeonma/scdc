@@ -1,17 +1,18 @@
 #!/bin/sh
 set -eu
 case "$#:${1:-}" in
-  '0:'|'1:--check') ;;
-  *) echo 'Usage: migrate-account.sh [--check]' >&2; exit 2 ;;
+  '0:'|'1:--check'|'1:--check-upgrade') ;;
+  *) echo 'Usage: migrate-account.sh [--check|--check-upgrade]' >&2; exit 2 ;;
 esac
 export PGPASSWORD="$(cat /run/secrets/identity_database_admin_password)"
 for migration in 2026112901:20261129_acc-w05_validation.sql 2026112902:20261129_acc-w06_operator.sql 2026113001:20261130_acc-w07_retention.sql; do
   version=${migration%%:*}
   migration_path=/opt/scdc/identity/${migration#*:}
   checksum=$(sha256sum "$migration_path" | cut -d ' ' -f 1)
-  if [ "${1:-}" = --check ]; then
-    ready=$(psql -XAt -v ON_ERROR_STOP=1 -v version="$version" -v checksum="$checksum" <<'SQL'
-SELECT EXISTS(SELECT 1 FROM identity.schema_migrations WHERE module='identity' AND version=:'version'::integer AND checksum=:'checksum');
+  if [ "$#" -eq 1 ]; then
+    ready=$(psql -XAt -v ON_ERROR_STOP=1 -v mode="$1" -v version="$version" -v checksum="$checksum" <<'SQL'
+SELECT COALESCE((SELECT checksum IS NOT DISTINCT FROM :'checksum' FROM identity.schema_migrations
+  WHERE module='identity' AND version=:'version'::integer), :'mode' = '--check-upgrade');
 SQL
 )
     test "$ready" = t || { echo 'Identity account schema is not current; run make migrate before starting writers.' >&2; exit 1; }

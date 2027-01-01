@@ -74,9 +74,9 @@ cd services/Moderation
 
 ## Chạy cùng SCDC ở cổng 3000
 
-Chạy `make setup ENGINE=docker` từ gốc repo. Các lần tiếp theo dùng `make up ENGINE=docker`. Khi cập nhật máy đã có dữ liệu, giữ nguyên project và các tệp môi trường, làm theo [hướng dẫn cập nhật](../../README.md#khởi-chạy).
+Đặt `SCDC_MODERATION=1` trong `.env` ở gốc theo [mẫu](../../.env.example) rồi chạy `make setup ENGINE=docker`. Các lần tiếp theo dùng `make up ENGINE=docker`. Có thể truyền `SCDC_MODERATION=1` cho từng lệnh nếu chỉ bật tạm thời. Khi cập nhật máy đã có dữ liệu, giữ nguyên project và các tệp môi trường, làm theo [hướng dẫn cập nhật](../../README.md#khởi-chạy).
 
-Ở chế độ phát triển, Compose tự bật AI cho chat riêng, nhóm và phòng cộng đồng. Nếu thiếu tệp mô hình, công cụ chuẩn bị tải dữ liệu công khai, kiểm tra mã băm và chạy `prepare.sh` trong container riêng. Cần Internet và dung lượng đĩa cho bước này. Khi đủ năm tệp trong `.local/ai/models`, bước chuẩn bị được bỏ qua. Messaging đợi dịch vụ AI sẵn sàng mới khởi động.
+Development mặc định tắt AI. Khi chọn `SCDC_MODERATION=1`, Compose bật dịch vụ này cho chat riêng, nhóm và phòng cộng đồng. Nếu thiếu tệp mô hình, công cụ chuẩn bị tải dữ liệu công khai, kiểm tra mã băm và chạy `prepare.sh` trong container riêng. Cần Internet và dung lượng đĩa cho bước này. Khi đủ năm tệp trong `.local/ai/models`, bước chuẩn bị được bỏ qua. Messaging đợi dịch vụ AI sẵn sàng mới khởi động.
 
 Dùng nút **Đính kèm ảnh** để gửi ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB, có thể kèm chú thích. Tin nhạy cảm cần người gửi xác nhận. Người nhận có thể mở nội dung bị che hoặc gửi phản hồi. Hệ thống từ chối tin ở mức chặn. Khi kiểm thử riêng các dịch vụ khác, có thể đặt `SCDC_MODERATION=0`. Chế độ đó từ chối gửi ảnh và bỏ qua kiểm duyệt văn bản.
 
@@ -88,7 +88,7 @@ Dùng Docker Compose hỗ trợ `!override` và `!reset`. Từ gốc repo, chạ
 ./scripts/ai-local.sh setup
 ```
 
-Mở http://localhost:3001 và tạo tài khoản thử. Bản này dùng project Docker `scdc-ai` riêng, có database, volume, khóa và image riêng. Tài khoản ở cổng 3000 không tự chuyển sang. LiveKit Cloud tắt ở cấu hình này. Website gọi dịch vụ AI trong mạng nội bộ Docker nên không cần khởi động demo độc lập ở cổng 8091.
+Mở http://localhost:3001. Để tạo tài khoản thử khi không gửi email thật, chạy `SCDC_DEV_TOKENS=true ./scripts/ai-local.sh up` trước khi đăng ký. Bản này dùng project Docker `scdc-ai` riêng, có database, volume, khóa và image riêng. Tài khoản ở cổng 3000 không tự chuyển sang. LiveKit Cloud tắt ở cấu hình này. Website gọi dịch vụ AI trong mạng nội bộ Docker nên không cần khởi động demo độc lập ở cổng 8091.
 
 | Thao tác | Lệnh |
 |---|---|
@@ -116,10 +116,10 @@ Giữ `MEDIA_CLOUD=1` cho lệnh `up`, `check` và `down` của bản kết hợ
 
 ## Bật trong SCDC
 
-Sau khi đã chuẩn bị mô hình và cấu hình môi trường phát triển SCDC theo hướng dẫn ở thư mục gốc, thêm `-f ops/compose/compose.moderation.yaml` sau các tệp Compose đang dùng. Ví dụ với cấu hình phát triển cơ bản, giữ nguyên tên project và các tệp môi trường của nhóm khi áp dụng.
+Dùng lệnh Development để nạp cấu hình AI, kiểm tra database và khóa trước khi bật dịch vụ. Giữ nguyên tên project và các tệp môi trường của nhóm.
 
 ```sh
-docker compose -f compose.yaml -f compose.dev.yaml -f ops/compose/compose.moderation.yaml up -d --build moderation chat-service web-client
+make setup ENGINE=docker SCDC_MODERATION=1
 ```
 
 Khi chạy trực tiếp backend trên máy, đặt `Moderation__Url=http://127.0.0.1:8091/` cho tiến trình Messaging. Nếu thiếu cấu hình, hệ thống giữ luồng văn bản cũ và từ chối ảnh. Nếu đã bật mà dịch vụ lỗi hoặc quá hạn, tin mới không được lưu. Dịch vụ suy luận không có đăng nhập, chỉ dùng ở loopback hoặc mạng nội bộ. Không công bố cổng ra Internet.

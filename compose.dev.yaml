@@ -4,24 +4,25 @@ services:
     build:
       context: .
       dockerfile: services/Identity/SCDC.Identity.Api/Dockerfile
-    env_file:
-    - ./services/Identity/compose.dev.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Modules__Identity__ExposeDevelopmentTokens: "${SCDC_DEV_TOKENS:-false}"
     ports:
     - 127.0.0.1:5027:8080
   community-service:
     build:
       context: .
       dockerfile: services/Community/SCDC.Community.Api/Dockerfile
-    env_file:
-    - ./services/Community/compose.dev.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
     ports:
     - 127.0.0.1:5028:8080
   chat-service:
     build:
       context: .
       dockerfile: services/Messaging/SCDC.Messaging.Api/Dockerfile
-    env_file:
-    - ./services/Messaging/compose.dev.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
   web-client:
     build:
       context: ./clients/WebClient

@@ -37,6 +37,10 @@ Các service chia thư mục theo những quy ước khác nhau. Khi sửa một
 
 ## ISSUE-003 · Đơn giản hóa môi trường chạy và ngăn lỗi 502 của Identity trên máy phát triển
 
+**Mục tiêu của đồ án**
+
+Nhóm chỉ duy trì hai môi trường. **Development** dùng chung cho lập trình và demo trên máy cá nhân, giữ dữ liệu qua các lần chạy. **Testing** dùng cho kiểm thử cục bộ và CI, tách dữ liệu khỏi Development. Không xây dựng hạ tầng Staging hay Production. Giữ các bài kiểm thử mô phỏng hai cấu hình này để phát hiện lỗi bảo mật.
+
 **Hiện tượng ghi nhận ngày 30/12/2026**
 
 Qua cổng 3000, Nginx trả 200 ở `/healthz` nhưng `/api/v1/health/identity/access` trả 502. Identity khởi động lại liên tục. Kiểm tra quyền của Community và Messaging trả 503. Khi chẩn đoán cần kiểm tra cả ba API vì `/healthz` chỉ xác nhận Nginx đang phục vụ.
@@ -45,18 +49,26 @@ Qua cổng 3000, Nginx trả 200 ở `/healthz` nhưng `/api/v1/health/identity/
 
 - Khi chỉ nạp `compose.yaml`, .NET mặc định chạy Production. Identity dùng `http://localhost:3000` cho liên kết email và thiếu chứng thư bảo vệ khóa email. Cấu hình này [khiến Identity từ chối khởi động](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/services/Identity/SCDC.Identity.Infrastructure/Email/IdentityEmailModule.cs#L20-L34) kể cả khi tắt SMTP. Cổng HTTPS `3443` mới của gateway không thay đổi cấu hình email. Luồng dev nạp thêm `compose.dev.yaml` để chọn Development.
 - [Vite](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/clients/WebClient/vite.config.js#L4-L20) mặc định dùng cùng cổng 3000 với gateway và chuyển API chung tới `5026`. Compose dev đã bỏ cổng này. Lỗi định tuyến Vite có thể xảy ra ngay cả khi Identity chạy bình thường.
-- `DEV` vẫn chi phối build, cổng debug và token thử. Dev mặc định bật Moderation và có thể tải mô hình khi chạy lần đầu. Media dùng LiveKit Cloud khi được bật riêng. Identity và Community vẫn nhận thêm `messaging_database_password` trong [Compose](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/compose.yaml#L20-L48).
+- Tại thời điểm phát hiện, `DEV` chi phối build, cổng debug và token thử. Development tự bật Moderation và có thể tải mô hình khi chạy lần đầu. Media dùng LiveKit Cloud khi bật riêng. Identity và Community còn nhận thêm `messaging_database_password` trong [Compose](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/compose.yaml#L20-L48).
 - Đã có `python ops/compose.py init` cho Windows. Tuy vậy, `make config` và `make preflight` vẫn gọi `init`. Trong [luồng khởi động](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/ops/compose.py#L158-L189), `up` dừng ứng dụng trước khi kiểm tra schema. `setup` và `migrate` còn mã hóa nội dung tin nhắn và lịch sử chỉnh sửa cũ.
 
 **Phạm vi xử lý**
 
-1. Thống nhất hướng dẫn Development và Testing/CI cho Make và Python. Ghi rõ nguồn và thứ tự ghi đè cấu hình, loại bỏ biến đã xác nhận không còn dùng. Tài liệu hóa yêu cầu Production và giữ kiểm thử Staging. Nêu cách tắt AI (`SCDC_MODERATION=0`), bật Media (`MEDIA_CLOUD=1` với Make, `SCDC_MEDIA_CLOUD=1` với Python) và chọn SMTP, token thử, Sample, preview. Tách chuẩn bị mô hình, khởi tạo secret, migration và rollback khỏi các lệnh kiểm tra.
-2. Dùng gateway làm đầu vào chung. Đặt Vite ở `5173`, chuyển tiếp API và WebSocket qua gateway `3000`, kể cả Media khi bật. Cập nhật hướng dẫn còn dùng `5026`. Kiểm tra đăng nhập và làm mới phiên với cookie HttpOnly qua cả hai đường truy cập.
-3. Với hệ thống đang chạy, kiểm tra cấu hình, khóa cần thiết và phiên bản schema trước khi dừng dịch vụ. Phân biệt máy mới với máy đã có dữ liệu. Giữ bước kiểm tra sau migration trước khi cho phép ghi lại. Cập nhật [test thứ tự thao tác](https://github.com/Chyeonma/scdc/blob/4db677f046e7a49d2af7069c52a950717b3af01a/scripts/tests/test_compose_operations.py#L93-L140) cho cả trường hợp kiểm tra sớm thất bại và migration thất bại.
+1. Dùng chung [bộ điều phối Python](../../../ops/compose.py) cho Make và PowerShell. Các lệnh khởi chạy nạp Development, kể cả khi dùng lại image. Tách lệnh `test` sang trình chạy gateway riêng. Ghi rõ thứ tự ghi đè cấu hình và cách thay thế cờ `DEV=0` cũ.
+2. Development mặc định chạy chín dịch vụ. Chỉ bật kiểm duyệt và gửi ảnh khi chọn `SCDC_MODERATION=1`. Media, SMTP thật, token thử, Sample và Community preview là các tùy chọn cho demo. Tài liệu hướng dẫn bật từng tính năng và giữ dữ liệu demo.
+3. Testing dùng project Compose, database, secret và volume riêng cho từng lần chạy tích hợp. Kiểm tra gateway và Vite qua `make test` hoặc `python ops/compose.py test`. Giữ các bộ test chuyên biệt và quy trình chọn job CI. Không dùng cờ tính năng, secret hay file nội suy của phiên dev để dựng stack gateway thử.
+4. Đặt Vite ở `5173`, chuyển tiếp API, Swagger và WebSocket qua gateway `3000`, kể cả Media khi bật. Gateway chờ Identity sẵn sàng. Mỗi API chỉ nhận mật khẩu database của mình.
+5. Phân biệt khởi tạo mới và nâng cấp. Với hệ thống đang chạy, kiểm tra cấu hình, khóa và phiên bản schema trước khi dừng dịch vụ. Kiểm tra lại sau migration trước khi cho phép ghi. Tách khởi tạo secret, tải mô hình, migration và rollback khỏi các lệnh kiểm tra.
+6. Tinh gọn cấu hình Development. Dùng [`.env.example`](../../../.env.example) làm mẫu cho `.env` ở gốc. Chuyển các biến của ba API khi chạy Development, WebClient khi bật Sample và hai trường hợp rollback vào đúng file Compose. Giữ cấu hình riêng cho từng dịch vụ, công cụ quản trị, preview và thông tin xác thực.
 
 **Tiêu chí hoàn thành**
 
-- Máy mới chạy được theo hướng dẫn dev. Qua gateway, `/api/v1/health/identity/access`, `/api/v1/health/community/access` và `/api/v1/health/access` đều trả 200. Đăng nhập, làm mới phiên và kết nối SignalR qua gateway và Vite thành công.
-- `config` và `preflight` không tạo secret, tải mô hình, sửa dữ liệu, dừng dịch vụ hay in giá trị nhạy cảm. Test xác nhận mỗi API chỉ nhận secret database của mình. Cấu hình hoặc schema không phù hợp được báo trước khi dừng hệ thống đang phục vụ.
-- Nâng cấp trên bản sao dữ liệu cũ giữ nguyên volume và khóa `content-v1.key` nếu đã có. Sau migration, đọc được tin nhắn và lịch sử chỉnh sửa cũ. Nếu migration thất bại, các dịch vụ ghi dữ liệu vẫn dừng.
-- CI dùng database và volume riêng, chạy được các test thông thường mà không cần tải mô hình hay dùng LiveKit Cloud thật. Có ca kiểm tra bật/tắt Moderation và bật Media riêng. SMTP thật và token thử chỉ bật khi được chọn rõ ràng. Ngoài Development, Identity vẫn từ chối địa chỉ HTTP hoặc thiếu chứng thư.
+- Development chạy được trên máy mới mà không cần tải mô hình, cấu hình LiveKit hay SMTP. Demo dùng lại stack này. Qua gateway, `/api/v1/health/identity/access`, `/api/v1/health/community/access` và `/api/v1/health/access` đều trả 200. Đăng nhập, refresh cookie HttpOnly và SignalR hoạt động qua cả gateway và Vite.
+- Từ 27 file env và mẫu ban đầu, bỏ sáu file nhỏ và thêm một mẫu chung, còn 22 file trong Git. Trên máy mới, `init` tạo `.env` theo mẫu và lưu khóa Community ngoài repo. Chạy lại không ghi đè file, đổi khóa hay làm mất khả năng dùng `COMMUNITY_OPERATION_KEY` cũ.
+- Đặt cờ Moderation, Media, Sample, token thử và địa chỉ kiểm tra một lần trong `.env` dùng được cho cả Make và Python. Lệnh hoặc biến terminal được ưu tiên, kể cả khi tắt bằng `0` hoặc `false`. SMTP luôn tắt token thử. Hai cấu hình rollback vẫn chọn đúng image và database nguồn.
+- Testing chạy khi Development đang phục vụ, không thay đổi các container hay volume dev. Lệnh `test` tự dọn project và volume thử. Bộ kiểm thử thông thường không cần mô hình, SMTP hay LiveKit thật. Có ca bật riêng Moderation, bật riêng Media và tắt cả hai.
+- Token thử chỉ được bật rõ ràng trên host .NET Development khi SMTP tắt. Ngoài Development, Identity từ chối HTTP và chứng thư bị thiếu. Kiểm thử bảo mật vẫn chạy trong Testing.
+- `config` và `preflight` không tạo secret, tải mô hình, sửa dữ liệu, dừng dịch vụ hay in giá trị nhạy cảm. Test xác nhận quyền truy cập secret của từng API và phát hiện cấu hình hoặc checksum sai trước khi dừng.
+- Nâng cấp trên bản sao dữ liệu cũ giữ nguyên volume và khóa `content-v1.key` nếu đã có. Đọc được tin nhắn và lịch sử chỉnh sửa sau migration. Nếu migration thất bại, các dịch vụ ghi vẫn dừng.
+
+Xem [hướng dẫn Development và Testing](../../guides/development.md#setup) và [hồ sơ kiểm thử trên Docker Desktop](../../records/verification/environment/issue-003-2027-01-01.md).

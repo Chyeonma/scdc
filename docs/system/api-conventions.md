@@ -116,7 +116,7 @@ flowchart LR
 
 Nginx chuyển Host, địa chỉ client và giao thức tới API. Gateway không tự gửi lại request upstream; client và API đối chiếu thao tác gửi lại bằng khóa nghiệp vụ. Access log của `/hubs` được tắt; error log của route này chỉ giữ mức critical vì lỗi kết nối thông thường có thể chứa URL và token.
 
-[Compose phát triển](../../compose.yaml) tiếp tục dùng cổng 3000 cho gateway, 5026 cho debug API và 5432 cho database. [Hướng dẫn gateway](../guides/development.md#gateway) ghi địa chỉ và lệnh kiểm tra. [S1-03 bổ sung service mẫu](backend.md#s1-03-sample-service); S1-04 làm CI; S1-05 làm giám sát. Tách service, chat phòng, Media, gRPC và mTLS nằm ở các gói khác.
+[Compose phát triển](../../compose.dev.yaml) dùng gateway ở cổng 3000 (HTTP) và 3443 (HTTPS). Vite ở cổng 5173 chuyển tiếp API và SignalR qua gateway. Messaging chỉ lắng nghe trong mạng Compose. Xem [hướng dẫn gateway](../guides/development.md#gateway) và [service mẫu](backend.md#s1-03-sample-service).
 
 #### Kiểm chứng
 

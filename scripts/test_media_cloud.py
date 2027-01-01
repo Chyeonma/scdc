@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -81,6 +80,8 @@ def main():
       Logging__LogLevel__Default: Warning
   media-service:
     ports: !reset []
+    environment:
+      ASPNETCORE_ENVIRONMENT: Testing
   postgres:
     ports: !reset []
 {postgres_storage}  identity-postgres:
@@ -90,8 +91,10 @@ def main():
   openobserve:
     profiles: [manual-observability]
 ''')
-    env = dict(os.environ, ENGINE=args.engine, COMPOSE=args.engine + ' compose', SCDC_MEDIA_CLOUD='1', SCDC_MODERATION='0', MEDIA_CLOUD='1',
-               ENV_FILE=str(runtime_env), SCDC_ENV_FILE=str(runtime_env), SCDC_DEV='1',
+    env = dict(os.environ, ENGINE=args.engine, COMPOSE=args.engine + ' compose', COMPOSE_ARGS='',
+               SCDC_MEDIA_CLOUD='1', SCDC_MODERATION='0', SCDC_SAMPLE='0',
+               SCDC_ROLLBACK='0', SCDC_MESSAGING_ROLLBACK='0',
+               SCDC_ENV_FILE=str(runtime_env), SCDC_DEV='1', SCDC_DEV_TOKENS='true',
                SCDC_LIVEKIT_ENV_FILE=str(args.cloud_env.resolve()), SCDC_IMAGE_PREFIX='scdc-media-cloud-test',
                SCDC_MEDIA_URL=f'http://127.0.0.1:{args.port}', SCDC_MEDIA_TEST_PROJECT=project,
                COMPOSE_PARALLEL_LIMIT='1', SCDC_STARTUP_TIMEOUT='240')
@@ -100,17 +103,17 @@ def main():
                         ('SCDC_MESSAGING_DB_SECRET_DIR', 'messaging'), ('SCDC_MEDIA_SECRET_DIR', 'media')]:
         env[key] = str(private / suffix)
 
-    def run(command, label, timeout=1200):
+    def run(command, label, timeout=1200, cwd=ROOT):
         print(label, flush=True)
         with (artifact / (label.replace(' ', '-') + '.log')).open('w') as log:
-            result = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+            result = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
         if result.returncode:
             raise RuntimeError(f'{label} failed (exit {result.returncode}). See its local artifact log; credentials were not printed.')
 
-    run(['make', 'init'], 'initialize isolated secrets')
     spec = importlib.util.spec_from_file_location('media_stack', ROOT / 'ops/compose.py')
     operations = importlib.util.module_from_spec(spec); spec.loader.exec_module(operations)
     stack = operations.Stack(['-p', project, '-f', str(override)], environment=env)
+    stack.execute('init')
     passed = False
     try:
         stack.validate()
@@ -118,14 +121,8 @@ def main():
             # Bound memory use on developer machines: build each host independently.
             for service in ('identity-service', 'community-service', 'chat-service', 'media-service', 'web-client'):
                 run(stack.command + stack.overrides + ['build', service], 'build ' + service)
-        stack.run('stop', *stack.writers)
-        stack.start_infrastructure()
-        stack.prepare()
-        stack.gates()
-        stack.tool('identity-email-migration')
-        stack.tool('identity-account-migration')
-        stack.preflight()
-        stack.run('up', '-d', '--no-build', '--remove-orphans')
+        # Use the same migrations and post-upgrade checks as the development stack.
+        stack.execute('setup', skip_build=True)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         paths = ('/api/v1/health/identity/access', '/api/v1/health/access', '/api/v1/health/community/access',
                  '/api/v1/media/health' if args.control_only else '/api/v1/media/health/ready')
@@ -139,11 +136,12 @@ def main():
                 if time.monotonic() >= deadline: raise RuntimeError('Runtime readiness timed out at ' + path)
                 time.sleep(1)
         env['PLAYWRIGHT_JSON_OUTPUT_NAME'] = str(artifact / 'browser-results.json')
-        command = ['npm', '--prefix', 'clients/WebClient', 'run', 'test:e2e', '--', 'media', '--reporter=list,json']
+        command = ['node', 'node_modules/@playwright/test/cli.js', 'test', '--project', 'media', '--reporter=list,json']
         if args.control_only:
             command += ['--grep', 'cancel, reject|ring times|main DM and group']
         elif args.grep: command += ['--grep', args.grep]
-        run(command, 'control plane browser checks' if args.control_only else 'real Cloud browser checks')
+        run(command, 'control plane browser checks' if args.control_only else 'real Cloud browser checks',
+            cwd=ROOT / 'clients/WebClient')
         passed = True
     finally:
         try: run(stack.command + stack.overrides + ['logs', '--no-color', '--tail', '100'], 'container logs', timeout=60)

@@ -53,7 +53,6 @@ Dùng gateway backend đang phục vụ ở cổng 3000:
 ```sh
 VITE_MEDIA_ENABLED=true \
 SCDC_DEV_API_TARGET=http://127.0.0.1:3000 \
-SCDC_DEV_MEDIA_TARGET=http://127.0.0.1:3000 \
 npm --prefix clients/WebClient run dev -- --host 127.0.0.1 --port 3001 --strictPort
 ```
 

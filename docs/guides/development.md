@@ -4,7 +4,7 @@
 
 Cách cài đặt, chạy, cấu hình và kiểm thử SCDC trên máy phát triển.
 
-**Cập nhật:** 2026-11-28, Identity/Community có host/database riêng; Messaging, Compose runtime và công cụ chuẩn bị đã tách. Riêng Community (database thử, kiểm thử, migration) xem [mục 8](#community).
+Đồ án duy trì **Development** để lập trình và demo, **Testing** để chạy kiểm thử và CI. Identity, Community và Messaging có host và database riêng. Các tùy chọn AI, Media, SMTP và Sample thuộc cùng môi trường Development. Xem [mục 8](#community) cho database thử, kiểm thử và migration Community.
 
 Các lệnh chạy từ thư mục gốc repo, trừ khi ghi khác. Cấu hình và dữ liệu mẫu chỉ dùng cho môi trường phát triển.
 
@@ -30,7 +30,14 @@ Các lệnh chạy từ thư mục gốc repo, trừ khi ghi khác. Cấu hình 
 
 ## 1. Chuẩn bị và khởi chạy
 
-**Cần có:** Git, Make, Docker với Compose hoặc Podman với Compose provider, Python 3, OpenSSL và curl. Clone repo rồi mở terminal tại thư mục chứa `Makefile` và `compose.yaml`. Các lệnh dưới dùng Bash, zsh hoặc WSL; Windows dùng Linux containers và bật WSL integration nếu chọn Docker Desktop.
+| Môi trường | Lệnh với Docker | Dữ liệu |
+|---|---|---|
+| Development | `make setup ENGINE=docker`, các lần sau dùng `make up ENGINE=docker` | Project mặc định `scdc`, giữ volume và khóa cho lần demo sau |
+| Testing | `make test ENGINE=docker` hoặc `python ops/compose.py test` sau khi đặt `ENGINE=docker` | Kiểm thử gateway tạo project, database, volume và secret riêng. Tự dọn container và volume sau khi chạy |
+
+Không cần dựng Development trước khi chạy Testing. Cài các gói WebClient trước khi chạy kiểm thử gateway. Nếu từng dùng `DEV=0` hoặc `SCDC_DEV=0`, bỏ cờ cũ và dùng `up` để chạy lại image Development đã có.
+
+Chuẩn bị Git, Docker với Compose hoặc Podman với Compose provider, Python 3, OpenSSL và curl. Các lệnh Make dưới đây dùng Bash, zsh hoặc WSL từ thư mục gốc repo. Trên Windows có thể dùng [PowerShell với Docker Desktop](../../README.md#windows-với-docker-desktop) và Python trực tiếp, không cần Make. Chọn Linux containers và bật WSL integration nếu chạy từ WSL.
 
 Backend và frontend được build trong image. .NET SDK 10 và Node.js 24 chỉ cần khi debug hoặc kiểm thử trực tiếp trên máy; Python 3 cần cho các công cụ kiểm thử và tài liệu.
 
@@ -38,7 +45,7 @@ Backend và frontend được build trong image. .NET SDK 10 và Node.js 24 ch�
 
 ### Chạy bằng Compose
 
-File [`compose.yaml`](../../compose.yaml) chỉ chứa chín service chạy thường trực. Giá trị biến container được nạp từ `compose*.env` trong thư mục owner; [bảng cấu hình và thứ tự ghi đè](../../ops/README.md#service-configuration) phân biệt chúng với `.env` dùng để nội suy Compose. [`compose.dev.yaml`](../../compose.dev.yaml) bổ sung build nguồn, môi trường Development và cổng debug; Make tự ghép hai file. Công cụ chạy một lần nằm ở [`compose.prepare.yaml`](../../ops/compose/compose.prepare.yaml), được script gọi riêng. Xem [cấu trúc và luồng vận hành](../../ops/README.md). Các stack kiểm thử nằm trong [`tests/compose/`](../../tests/compose/); cấu hình email, Community preview và rollback nằm trong [`ops/compose/`](../../ops/compose/). Các lệnh trong hướng dẫn vẫn chạy từ gốc repo. Đường dẫn build và mount của các stack chạy riêng đã được tính theo vị trí file mới.
+[`compose.yaml`](../../compose.yaml) khai báo chín dịch vụ mặc định. [`compose.dev.yaml`](../../compose.dev.yaml) bổ sung build từ mã nguồn, môi trường Development và cổng debug. Make và Python ghép hai file này rồi chọn thêm cấu hình từ [`ops/compose/`](../../ops/compose/) theo tùy chọn của bạn. Công cụ chuẩn bị dữ liệu dùng [`compose.prepare.yaml`](../../ops/compose/compose.prepare.yaml). Các stack kiểm thử nằm trong [`tests/compose/`](../../tests/compose/).
 
 **Lần đầu**, dựng môi trường bằng một lệnh:
 
@@ -50,12 +57,23 @@ Make mặc định dùng Podman. Nếu chọn Docker, dùng `make setup ENGINE=d
 
 `setup` thực hiện lần lượt:
 
-1. Tạo `.env` với khóa Community ngẫu nhiên nếu file chưa có; khởi tạo Redis ACL và chứng chỉ RPC ngoài repo. File và khóa hiện hữu được giữ nguyên; bí mật không in ra terminal.
-2. Kiểm tra cấu hình, build image; dừng ứng dụng để cập nhật offline và khởi động PostgreSQL/Redis.
-3. Chạy riêng công cụ tạo khóa, chuẩn bị DB, kiểm cutover và migration email. Khóa hiện hữu được giữ nguyên. Chỉ bật ứng dụng sau khi preflight đạt; lỗi giữ các writer ở trạng thái dừng.
+1. Tạo `.env` từ [`.env.example`](../../.env.example) nếu chưa có. Khởi tạo mật khẩu database, khóa Community, Redis ACL và chứng chỉ RPC ngoài repo. Giữ nguyên file và khóa hiện hữu.
+2. Kiểm tra cấu hình và build image. Nếu dịch vụ đang chạy, kiểm tra nguồn dữ liệu, checksum đã áp và khóa trước khi dừng. Máy mới chưa có schema sẽ được khởi tạo ở bước kế tiếp.
+3. Khởi động PostgreSQL và Redis, chuẩn bị khóa, tạo database khi cần, kiểm tra cutover và áp migration. Kiểm tra lại schema và khóa rồi mã hóa tin nhắn cũ. Nếu migration lỗi, các dịch vụ ghi dữ liệu vẫn dừng.
 4. Chạy `make check`: đợi giao diện và các endpoint health trả HTTP 200, kiểm tra PostgreSQL nhận kết nối và cấu hình Nginx hợp lệ. Lệnh thất bại nếu một bước không đạt.
 
-Nếu đã có `.env` nhưng thiếu `COMMUNITY_OPERATION_KEY`, tạo khóa bằng `openssl rand -base64 32`, thêm vào file dưới dạng `COMMUNITY_OPERATION_KEY=<khóa-vừa-tạo>`, rồi chạy lại. Giữ nguyên file này cùng volume dữ liệu qua những lần chạy.
+**Cấu hình một lần trên máy.** Sau `make init` hoặc `python ops/compose.py init`, mở `.env` ở gốc repo. Nếu đã có file cũ, giữ nguyên và thêm những biến cần dùng từ mẫu. Khi chuyển máy, giữ đúng tên project, khóa và volume của bộ dữ liệu. Máy mới tự sinh khóa Community trong thư mục secret. Máy đã có `COMMUNITY_OPERATION_KEY` tiếp tục dùng khóa cũ.
+
+| Biến trong `.env` | Mặc định | Khi cần thay đổi |
+|---|---|---|
+| `COMPOSE_PROJECT_NAME` | `scdc` | Chọn project khác, kèm cổng và thư mục secret riêng |
+| `SCDC_MODERATION` | `0` | Đặt `1` để kiểm duyệt và gửi ảnh. Lần đầu có thể tải mô hình |
+| `SCDC_MEDIA_CLOUD` | `0` | Điền [`.env.livekit-cloud`](../../services/Media/README.md) riêng rồi đặt `1` |
+| `SCDC_SAMPLE` | `0` | Đặt `1` để chạy service mẫu |
+| `SCDC_DEV_TOKENS` | `false` | Đặt `true` để thử xác minh hoặc reset khi tắt SMTP |
+| `SCDC_WEB_ORIGIN`, `SCDC_OBSERVE_ORIGIN` | `http://localhost:3000`, `http://localhost:5080` | Đổi đích kiểm tra khi đã đổi cổng |
+
+Khi thêm dịch vụ, chạy lại `setup` để chuẩn bị image và tài nguyên. Các lần `up` sau đọc cùng file. Lệnh và biến terminal được ưu tiên hơn file. Ví dụ, `make up ENGINE=docker SAMPLE=0` tắt Sample cho lần chạy đó. Với PowerShell, đặt `$env:SCDC_SAMPLE = "0"` trước `python ops/compose.py up`, rồi dùng `Remove-Item Env:SCDC_SAMPLE` để các lệnh sau đọc lại file. Xem [thứ tự ưu tiên và tùy chọn Make](../../ops/README.md#service-configuration).
 
 Xem trạng thái sau khi dựng:
 
@@ -63,7 +81,7 @@ Xem trạng thái sau khi dựng:
 make status
 ```
 
-Chín container runtime phải đang chạy: WebClient/Nginx, Identity, Community, Messaging (`chat-service`), hai PostgreSQL, Redis, Collector và OpenObserve. Các công cụ dùng `run --rm` nên không để lại container job đã thoát. Service mẫu chỉ bật khi dùng `SAMPLE=1`. Job `messaging-cursor-keygen` sao chép key ring cũ đúng một lần sang volume riêng để DM cursor tiếp tục giải mã được. LiveKit thuộc S1-07, chưa có trong stack này.
+Chín dịch vụ mặc định chạy được khi chưa có tài khoản LiveKit hoặc SMTP và không tải mô hình. Job `messaging-cursor-keygen` sao chép key ring cũ đúng một lần để giữ cursor.
 
 | Dịch vụ | Địa chỉ |
 |---|---|
@@ -76,7 +94,8 @@ Chín container runtime phải đang chạy: WebClient/Nginx, Identity, Communit
 | Health Nginx, alias API, API | `http://localhost:3000/healthz`, `/health`, `/api/v1/health` |
 | Endpoint thử JWT S1-06 (`SAMPLE=1`) | `http://localhost:3000/sample/protected`; cần bearer access token do Identity cấp |
 | OpenObserve local | `http://localhost:5080`; mặc định `root@scdc.local` / `ScdcObserve!2026Local` trên volume mới |
-| API trực tiếp để debug | `http://localhost:5026` |
+| HTTPS qua gateway | `https://localhost:3443` |
+| Vite khi sửa giao diện | `http://localhost:5173` |
 | PostgreSQL | `localhost:5432` |
 | PostgreSQL Identity riêng | `127.0.0.1:5433`, database `scdc_identity`; admin/runtime password qua Compose secrets |
 | Identity trực tiếp để debug | `http://127.0.0.1:5027`; các luồng ứng dụng đi qua gateway |
@@ -135,7 +154,7 @@ Host Community có chế độ `CommunityHost__Integrated=true` để chạy wor
 
 ### Community dev — bước 3 S3-10
 
-Compose mặc định chạy thêm `community-service`; PostgreSQL chứa hai database `scdc_chat` (Messaging và bản lưu nguồn cũ) và `scdc_community` (Community). Identity tiếp tục dùng instance riêng. `make init` thêm chứng chỉ Community bằng CA hiện có, giữ các chứng chỉ cũ; password runtime và HMAC nhận từ `.env` nằm ngoài repo trong `SCDC_COMMUNITY_DB_SECRET_DIR`.
+Compose mặc định chạy thêm `community-service`; PostgreSQL chứa hai database `scdc_chat` (Messaging và bản lưu nguồn cũ) và `scdc_community` (Community). Identity tiếp tục dùng instance riêng. `make init` thêm chứng chỉ Community bằng CA hiện có, giữ các chứng chỉ cũ; mật khẩu runtime và khóa HMAC nằm trong thư mục `SCDC_COMMUNITY_DB_SECRET_DIR` ngoài repo.
 
 Với volume cũ, dừng writer và làm [runbook chuyển Community](../../database/postgres/community/README.md) trước khi `make up`. Job `community-database-init` chỉ tạo đích rỗng; `community-cutover-gate` trong preflight từ chối nguồn còn ghi hoặc transfer chưa khớp. Volume mới được entrypoint chép seed Community sang database riêng trước khi có request. Không chạy initializer này bằng tay trên dữ liệu cũ.
 
@@ -147,7 +166,7 @@ Chạy browser hồi quy trên stack thử riêng: `python3 scripts/test_gateway
 
 ### Nginx trước API hiện tại — S1-02
 
-Container `web-client` vừa phục vụ file build React vừa làm gateway. Trình duyệt dùng cùng địa chỉ cổng 3000 cho giao diện, REST `/api/v1` và SignalR `/hubs/chat`. Cổng 5026 phục vụ debug API trực tiếp; các kiểm chứng gateway phải đi qua WebClient.
+Container `web-client` phục vụ bản build React và làm gateway. Trình duyệt dùng cùng địa chỉ cổng 3000 cho giao diện, REST `/api/v1`, SignalR `/hubs/chat` và `/hubs/media` khi bật Media. Messaging chỉ mở cổng nội bộ. Gateway chờ `/api/v1/health/identity/access` trả 200 trước khi khởi động.
 
 [Cấu hình Nginx](../../clients/WebClient/nginx.conf) được chép thành template trong image. Khi container bắt đầu chạy, entrypoint của image Nginx điền DNS lấy từ `/etc/resolv.conf`. Gateway phân giải lại `chat-service` với cache 5 giây để khôi phục sau khi API được tạo lại và đổi IP. Chạy `nginx -t` **trong container đã khởi động**, sau bước điền template:
 
@@ -167,7 +186,11 @@ npm --prefix clients/WebClient ci
 python3 scripts/test_gateway.py --engine docker
 ```
 
+Để kiểm tra nhanh ba API, cookie HttpOnly, refresh và SignalR qua gateway và Vite, chạy `make test ENGINE=docker`. Lệnh gọi `scripts/test_gateway.py --gateway-grep "Identity cookie"`. Hai ca này dùng HTTP và WebSocket trực tiếp nên chỉ cần các gói Node đã cài. Vite dùng cổng loopback trống để tránh trùng phiên dev tại 5173. Kiểm tra Media riêng bằng `python3 scripts/test_media_cloud.py --engine docker --control-only` với trình duyệt Playwright. Chế độ này kiểm tra điều khiển cuộc gọi, không cần tài khoản LiveKit.
+
 Bộ này cần thêm Python 3. Dùng `--engine podman` nếu chọn Podman. Script build [stack thử riêng](../../tests/compose/compose.gateway-test.yaml), khởi tạo khóa DM và chạy project E2E `gateway`. Mỗi lần chạy có project `scdc-gateway-<mã-lần-chạy>`, database `scdc_gateway_test` và volume riêng; chỉ Nginx được publish ở `127.0.0.1:15310`. Bộ kiểm thử thử lại API sau restart, chủ động đổi IP container API và service mẫu, giữ nguyên container Nginx; kiểm tra service mẫu vẫn trả health khi monolith dừng. Kết quả nằm trong `artifacts/gateway/`; stack và volume thử được dọn khi kết thúc.
+
+Xem [kết quả kiểm thử ISSUE-003 trên Docker Desktop](../records/verification/environment/issue-003-2027-01-01.md) để đối chiếu các bước preflight, lỗi migration và đọc lại lịch sử tin nhắn.
 
 Đổi cổng hoặc giữ stack để điều tra lỗi sau khi đã cài dependency:
 
@@ -219,10 +242,10 @@ Chỉ dừng container của host cần debug sau khi đã chuẩn bị cấu h�
 ```bash
 cd clients/WebClient
 npm ci
-SCDC_DEV_API_TARGET=http://localhost:3000 npm run dev -- --port 5173 --strictPort
+npm run dev
 ```
 
-Phần này cần Node.js 24 và npm. Giữ gateway Compose ở cổng 3000; Vite ở 5173 chuyển tiếp `/api`, `/hubs` và `/swagger` qua gateway để tới đúng ba host. Các kiểm tra Nginx và service mẫu vẫn thực hiện trên stack Compose.
+Phần này cần Node.js 24 và npm. Mở `http://localhost:5173`. Vite chuyển `/api`, `/hubs` và `/swagger` qua `http://127.0.0.1:3000`. Nếu đổi cổng gateway, đặt `SCDC_DEV_API_TARGET` thành URL gateway trước khi chạy Vite. Với Media, đặt thêm `VITE_MEDIA_ENABLED=true`. Dùng cùng tên host trên trình duyệt để giữ cookie HttpOnly khi chuyển qua lại giữa hai cổng.
 
 <a id="short-commands"></a>
 
@@ -237,19 +260,20 @@ Các lệnh trong [Makefile](../../Makefile) chạy từ gốc repo. Thêm `ENGI
 | Lệnh | Tác dụng |
 |---|---|
 | `make setup` | Tạo cấu hình khi chưa có, build, khởi chạy và kiểm tra toàn bộ stack |
-| `make up` | Dừng ứng dụng, kiểm preflight rồi bật runtime bằng image hiện có; không build/migrate |
+| `make up` | Kiểm tra trước khi dừng ứng dụng và trước khi bật lại bằng image hiện có |
 | `make migrate` | Dừng writer, kiểm cutover và áp migration owner; giữ ứng dụng dừng để đối chiếu |
-| `make preflight` | Kiểm cutover và checksum migration đã áp, không nâng cấp dữ liệu |
-| `make config` | Kiểm cấu hình runtime và công cụ |
+| `make preflight` | Kiểm tra chỉ đọc trên hạ tầng đang chạy, gồm cutover, checksum đã áp và khóa |
+| `make config` | Kiểm cấu hình đã ghép của runtime và công cụ, không gọi `init` |
 | `make build` | Build lại image; chạy `make up` sau đó để cập nhật container |
 | `make check` | Kiểm tra health, kết nối PostgreSQL và cấu hình Nginx |
+| `make test` | Chạy hai ca gateway và Vite trên project Testing riêng, không gọi `init` của Development |
 | `make status` | Xem container, gồm hai job tạo khóa đã thoát |
 | `make logs` | Xem 100 dòng cuối của mọi service |
 | `make logs SERVICE=chat-service` | Xem log của một service; thay tên bằng `postgres`, `otel-collector`, `openobserve` khi cần |
 | `make down` | Dừng stack, giữ volume |
 | `make docs-check` | Kiểm tra link và anchor tài liệu; cần Python 3 |
 
-Kiểm tra một stack khác trên cùng máy bằng `COMPOSE_ARGS="-p scdc-demo"` và `ENV_FILE=.env.demo`; dùng cùng giá trị cho mọi lệnh. `make check` dùng các cổng local trong bảng địa chỉ; tùy chọn project không tự đổi cổng. `SCDC_WEB_ORIGIN` và `SCDC_OBSERVE_ORIGIN` đổi địa chỉ health khi dùng cổng riêng. `DEV=0` dùng image đã build; `SAMPLE=1` bật demo mẫu. Makefile dành cho môi trường phát triển, không tự chạy kiểm thử trên database ứng dụng.
+Kiểm tra một stack khác trên cùng máy bằng `COMPOSE_ARGS="-p scdc-demo"` và `ENV_FILE=.env.demo`; dùng cùng giá trị cho mọi lệnh. `make check` dùng các cổng local trong bảng địa chỉ; tùy chọn project không tự đổi cổng. `SCDC_WEB_ORIGIN` và `SCDC_OBSERVE_ORIGIN` đổi địa chỉ health khi dùng cổng riêng. Bật demo mẫu bằng `SAMPLE=1`. Dùng `make test` để kiểm tra trên dữ liệu thử độc lập.
 
 <a id="docs-sync"></a>
 
@@ -278,12 +302,12 @@ Backend đọc `appsettings.json`; launch profile `http` bật Development và n
 | `Authentication:Jwt:Issuer` / `Audience` | `SCDC` / `SCDC.WebClient`, dùng chung cho bên cấp và bên xác minh |
 | `Authentication:Jwt:PublicKeyDirectory` / `KeyIds` | Thư mục public key SPKI và danh sách ID tin cậy; file `<kid>.pub.pem`, nạp khi khởi động |
 | `Modules:Identity:PrivateKeyPath` / `SigningKeyId` | File private key PKCS#8 chỉ cấp cho Identity và key ID đang ký. Setup khởi tạo trong volume bền qua công cụ `identity-keygen` |
-| `Modules:Identity:ExposeDevelopmentTokens` | `true` trong Development, dùng token trả về để thử xác minh/reset; giá trị mặc định `false` |
+| `Modules:Identity:ExposeDevelopmentTokens` | Mặc định `false`. Chỉ chọn `SCDC_DEV_TOKENS=true` trong Development khi tắt SMTP |
 | `Modules:Community:Operations:ActiveKeyId` / `Keys:<id>` | ID active và key base64 ít nhất 32 byte ngẫu nhiên; giữ key cũ cho operation còn lưu, xem [mục 8](#community-configuration) |
 | `Modules:Community:KeyRingPath` | Thư mục keyring bền, API đọc/ghi được; giữ qua restart để cursor vẫn đọc được |
 | `Modules:Identity:UserSearch:CursorKeyRingPath` / `ApplicationName` | Keyring bảo vệ cursor tìm người/inbox/lịch sử DM; provider riêng với Community, giữ qua restart. Compose lưu trong `identity-user-search-keys` |
 | `Modules:Messaging:FingerprintKeyDirectory` / `ActiveFingerprintKeyId` | Thư mục chứa `<keyId>.key` dạng byte, tối thiểu 32 byte ngẫu nhiên; thiếu khóa chặn gửi/retry. Setup tạo khóa qua công cụ `messaging-keygen`, giữ trong volume `scdc-messaging-keys` |
-| `Cors:AllowedOrigins` | Local hiện có `http://localhost:3000`, `http://localhost:5173`; Vite của repo mặc định 3000 |
+| `Cors:AllowedOrigins` | Gateway ở `http://localhost:3000`, Vite ở `http://localhost:5173` |
 
 Thời hạn token, phiên và khóa đăng nhập xem [Tài khoản](../features/accounts/README.md). Khi đặt bằng biến môi trường, thay `:` bằng `__`, ví dụ `ConnectionStrings__Identity`. Host là địa chỉ publish của database khi chạy trên máy; Compose dùng `identity-postgres` cho Identity và `postgres` cho Community/Messaging. Mỗi pool mặc định tối đa 20 kết nối; có thể đặt `Maximum Pool Size`. Runtime Identity/Community mới đọc password file theo [runbook Identity](../../database/postgres/identity/README.md) và [Community](../../database/postgres/community/README.md); password nguồn trong `.env` không thay cho secret của đích sau cutover. Tài khoản `scdc` chỉ dùng quản trị/migration.
 
@@ -312,13 +336,11 @@ Lệnh có thể chạy lại và không ghi đè khóa hiện hữu; private fi
 ## 3. Tạo tài khoản để tích hợp
 
 1. Đăng ký qua form hoặc `POST /api/v1/auth/register` với `username`, `displayName`, `email`, `password`.
-2. Trong Development, lấy `developmentVerificationToken` từ response đăng ký và gửi `POST /api/v1/auth/verify-email` với `{ "token": "..." }`.
+2. Dùng liên kết trong email khi bật SMTP. Khi chạy với token thử, lấy `developmentVerificationToken` từ response đăng ký và gửi `POST /api/v1/auth/verify-email` với `{ "token": "..." }`.
 3. Đăng nhập bằng email hoặc username. Dùng `accessToken` làm Bearer token khi gọi endpoint yêu cầu xác thực.
 4. Quên mật khẩu dùng `POST /api/v1/auth/forgot-password`; response Development có thể chứa `developmentResetToken`. Dùng token đó cùng `newPassword` ở endpoint reset.
 
-Token Development chỉ để thử trên máy. Nền chưa có gửi lại email hay worker email; phần này ở nhánh `feat/identity@60f4db3` ([hiện trạng](../features/accounts/email-links.md#status)).
-
-Image không chứa `appsettings.Development.json`; Compose local bật `Modules__Identity__ExposeDevelopmentTokens` trực tiếp để luồng xác minh này dùng được. Khi debug bằng launch profile `http`, cấu hình Development được đọc từ file trên máy.
+Chọn cách xác minh **trước khi đăng ký**. Mặc định SMTP và token thử đều tắt. Trên máy phát triển riêng, dùng `make up SCDC_DEV_TOKENS=true` hoặc đặt `$env:SCDC_DEV_TOKENS = "true"` trước `python ops/compose.py up`. Cấu hình SMTP tắt token thử. Sau khi thử, đặt lại `SCDC_DEV_TOKENS=false` trong `.env`, bỏ biến ghi đè ở terminal và chạy lại `up`.
 
 Frontend quản lý phiên trong [api.js](../../clients/WebClient/src/api.js): có Web Locks thì đồng bộ phiên giữa các tab và chỉ một tab làm mới token; không có thì mỗi tab giữ token riêng. Hàm gọi API mặc định thử lại sau 401; các thao tác mở DM, gửi, sửa, xóa dùng `retry: false`. Gửi lại tin do người dùng bấm (DEC-021); kết nối lại thì tự bù dữ liệu qua REST.
 
@@ -424,10 +446,11 @@ Script kiểm tra link và anchor trong tài liệu hiện hành và các README
 | Hiện tượng | Kiểm tra / xử lý |
 |---|---|
 | API không khởi động | Kiểm tra connection string, cặp khóa RSA, key ID, môi trường và log; khởi động PostgreSQL trước |
-| Compose báo thiếu `COMMUNITY_OPERATION_KEY` | `make setup` chỉ tạo `.env` khi file chưa có; nếu file hiện hữu thiếu khóa thì bổ sung khóa, rồi chạy lại |
+| Khóa Community không khớp hoặc bộ secret thiếu file | Kiểm tra `SCDC_COMMUNITY_DB_SECRET_DIR`, project và `COMMUNITY_OPERATION_KEY` trong file cũ. Khôi phục đúng bộ khóa đi cùng dữ liệu trước khi chạy lại `init` |
 | Công cụ chuẩn bị báo lỗi | Xem log ngay trong lệnh `make setup`; công cụ dùng `run --rm`. Writer không được bật khi một bước thất bại |
-| Trùng cổng 3000/5026/5432 | Kiểm tra service Compose và tiến trình local, dừng thành phần trùng trước khi chạy |
-| Gateway trả 502 khi vừa khởi động | Chờ hai API sẵn sàng; xem `docker compose logs --tail=100 chat-service identity-service community-service web-client` |
+| Trùng cổng 3000/5173/5432 | Giữ 3000 cho gateway và 5173 cho Vite. Kiểm tra tiến trình đang chiếm cổng trước khi chạy |
+| Checksum migration khác trên Windows | Kiểm tra `git ls-files --eol database/postgres/migrations`. Các file SQL cần có `i/lf` và `w/lf` theo [quy tắc Git](../../.gitattributes). Nếu còn CRLF, đối chiếu với bản Git và bảo toàn chỉnh sửa cục bộ trước khi chuyển về LF. Không sửa checksum đã ghi trong database. |
+| Gateway trả 502 hoặc Identity khởi động lại | Chạy `make config`, `make logs SERVICE=identity-service` và kiểm tra ba URL readiness trong bảng trên. Nếu chỉ dùng `compose.yaml`, chuyển sang lệnh dev để nạp `compose.dev.yaml`. Ngoài Development cần HTTPS và chứng thư email hợp lệ ngay cả khi SMTP tắt |
 | OpenObserve chưa có log hoặc trace | Kiểm tra khoảng thời gian, organization `default`, stream `scdc`; xem `make logs SERVICE=otel-collector` và `make logs SERVICE=openobserve` |
 | Login tài khoản seed thất bại | Seed không chứa password đăng nhập thực; tạo và xác minh tài khoản qua API |
 | Login trả 403 | Xem `errorCode`; chưa xác minh cần hoàn tất verify, không tự coi mọi 403 là phiên hết hạn |

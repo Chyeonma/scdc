@@ -1,6 +1,8 @@
 # Development/demo opt-in. Worker still runs inside identity-service.
 services:
   identity-service:
+    environment:
+      Modules__Identity__ExposeDevelopmentTokens: "false"
     env_file:
     - ./services/Identity/compose.email.env
     secrets:

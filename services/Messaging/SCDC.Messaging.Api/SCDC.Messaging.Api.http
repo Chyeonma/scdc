@@ -1,4 +1,4 @@
-@SCDC_Api_HostAddress = http://localhost:5026
+@SCDC_Api_HostAddress = http://localhost:3000
 
 GET {{SCDC_Api_HostAddress}}/api/v1/health
 Accept: application/json

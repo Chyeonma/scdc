@@ -18,7 +18,7 @@ Media là service .NET riêng, gồm Api/Application/Domain/Infrastructure, có 
 make setup ENGINE=docker MEDIA_CLOUD=1
 ```
 
-Những lần khởi động sau dùng `make up ENGINE=docker MEDIA_CLOUD=1`; sửa source thì `make build ENGINE=docker MEDIA_CLOUD=1` trước. `MEDIA_CLOUD=0` giữ cấu hình ba service mặc định; frontend mặc định không hiện nút gọi. Khi phát hành prebuilt image, build WebClient với `VITE_MEDIA_ENABLED=true` để dùng profile Cloud.
+Muốn lưu lựa chọn này, đặt `SCDC_MEDIA_CLOUD=1` trong `.env` ở gốc theo [mẫu](../../.env.example). Các lần sau dùng `make up ENGINE=docker` hoặc `python ops/compose.py up` với `ENGINE=docker`. Nếu sửa mã nguồn hoặc thay đổi trạng thái Media, chạy lại `setup` để build WebClient với giá trị `VITE_MEDIA_ENABLED` tương ứng. Khi không lưu lựa chọn, truyền `MEDIA_CLOUD=1` cho từng lệnh Make cần Media. Giữ thông tin xác thực trong `.env.livekit-cloud`.
 
 `make init` giữ nguyên CA, các chứng chỉ và mật khẩu database hiện có; thêm chứng chỉ Media bằng cùng CA. Cloud URL/key/secret được đọc từ file env bị Git bỏ qua rồi đưa vào file Compose secrets. Thư mục mặc định `~/.local/share/scdc/media-cloud-secrets`, có thể đổi bằng `SCDC_MEDIA_SECRET_DIR`. Đổi file đầu vào bằng `SCDC_LIVEKIT_ENV_FILE`.
 

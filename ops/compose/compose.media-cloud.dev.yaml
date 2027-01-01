@@ -1,5 +1,7 @@
 services:
   media-service:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
     build:
       context: .
       dockerfile: services/Media/SCDC.Media.Api/Dockerfile

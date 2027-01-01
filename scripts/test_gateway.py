@@ -16,6 +16,22 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def gateway_environment(project, artifact, engine, port, projects):
+    env = os.environ.copy()
+    # Docker Compose and the WebClient must not pick up the developer's project or .env.
+    for name in ("COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES",
+                 "COMPOSE_ARGS", "SCDC_ENV_FILE", "SCDC_DEV_API_TARGET", "SCDC_DEV_TOKENS",
+                 "SCDC_MODERATION", "SCDC_MEDIA_CLOUD", "SCDC_SAMPLE", "SCDC_WEB_ORIGIN", "SCDC_OBSERVE_ORIGIN",
+                 "SCDC_LIVEKIT_ENV_FILE", "SCDC_EMAIL_SENDER", "COMMUNITY_OPERATION_KEY",
+                 "IDENTITY_DB_PASSWORD", "COMMUNITY_DB_PASSWORD", "MESSAGING_DB_PASSWORD"):
+        env.pop(name, None)
+    env.update(COMPOSE_DISABLE_ENV_FILE="1", GATEWAY_WEB_PORT=str(port),
+               SCDC_GATEWAY_URL=f"http://127.0.0.1:{port}", SCDC_GATEWAY_DATABASE="scdc_gateway_test",
+               SCDC_GATEWAY_PROJECT=project, SCDC_GATEWAY_ENGINE=engine, SCDC_GATEWAY_ARTIFACTS=str(artifact),
+               GATEWAY_IDENTITY_DEVELOPMENT_TOKENS="false" if projects == ["identity"] else "true")
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', choices=['docker', 'podman'], default='docker')
@@ -31,17 +47,13 @@ def main():
     project = 'scdc-gateway-' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S') + f'-{os.getpid()}'
     artifact = ROOT / 'artifacts/gateway' / project
     artifact.mkdir(parents=True)
-    origin = f'http://127.0.0.1:{args.port}'
-    env = dict(os.environ, GATEWAY_WEB_PORT=str(args.port), SCDC_GATEWAY_URL=origin,
-               SCDC_GATEWAY_DATABASE='scdc_gateway_test', SCDC_GATEWAY_PROJECT=project,
-               SCDC_GATEWAY_ENGINE=args.engine, SCDC_GATEWAY_ARTIFACTS=str(artifact))
-    if args.projects == ['identity']:
-        env['GATEWAY_IDENTITY_DEVELOPMENT_TOKENS'] = 'false'
+    env = gateway_environment(project, artifact, args.engine, args.port, args.projects)
+    origin = env['SCDC_GATEWAY_URL']
     compose = [args.engine, 'compose', '-p', project, '-f', str(ROOT / 'tests/compose/compose.gateway-test.yaml')]
 
-    def run(command, name, timeout=600):
+    def run(command, name, timeout=600, cwd=ROOT):
         print(name, flush=True)
-        result = subprocess.run(command, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout)
+        result = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
         output = result.stdout + result.stderr
         (artifact / (name.replace(' ', '-') + '.log')).write_text(output)
         if result.returncode:
@@ -111,10 +123,11 @@ def main():
                     env[key] = run([args.engine, 'inspect', container_id, '--format', '{{.Name}}'], 'name ' + service).strip().lstrip('/')
                 for action in ['Setup', 'Fixtures']:
                     run([sys.executable, 'scripts/dm-acceptance/mvp-local.py', '-Action', action, '-Run', env['DM_MVP_RUN']], 'DM MVP ' + action)
-            command = ['npm', '--prefix', 'clients/WebClient', 'run', 'test:e2e', '--', browser_project]
+            # Invoke the locked Playwright CLI directly. Windows npm.cmd needs a shell.
+            command = ['node', 'node_modules/@playwright/test/cli.js', 'test', '--project', browser_project]
             if browser_project == 'gateway' and args.gateway_grep:
                 command += ['--grep', args.gateway_grep]
-            run(command, 'browser ' + browser_project, timeout=1200)
+            run(command, 'browser ' + browser_project, timeout=1200, cwd=ROOT / 'clients/WebClient')
         passed = True
     finally:
         try:

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { enterBrowserSession } from './browserSession.js';
 
 const password = 'MergeMvp!Test2026';
-const sessionKey = 'scdc.chat.session.v1';
 
 async function account(request) {
   const username = `m${randomUUID().replaceAll('-', '').slice(0, 18)}`;
@@ -45,11 +45,8 @@ test('Community navigation and persisted realtime DM work in the same MVP host',
 
   const receiverContext = await browser.newContext();
   try {
-    await receiverContext.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), {
-      key: sessionKey, session: peer.session,
-    });
     const receiver = await receiverContext.newPage();
-    await receiver.goto('/#home');
+    await enterBrowserSession(receiver, peer.session, '/#home');
     await receiver.locator('.dm-list .dm-item').filter({ hasText: owner.username }).click();
     await expect(receiver.getByRole('status', { name: 'Đã kết nối cập nhật', exact: true })).toBeVisible();
     const message = `Merged DM ${randomUUID()}`;

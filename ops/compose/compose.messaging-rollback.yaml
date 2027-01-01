@@ -4,5 +4,6 @@ services:
   chat-service:
     image: ${SCDC_MESSAGING_ROLLBACK_IMAGE:?Set a verified standalone Messaging API image tag or digest}
     build: !reset null
-    env_file:
-    - ./services/Messaging/compose.rollback.env
+    environment:
+      ConnectionStrings__Messaging: "Host=postgres;Port=5432;Database=${SCDC_MESSAGING_SOURCE_DATABASE:-scdc_chat};Username=scdc_messaging;Password=${MESSAGING_DB_PASSWORD:-scdc_messaging_dev}"
+      ConnectionStrings__MessagingPasswordFile: ""

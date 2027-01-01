@@ -8,10 +8,13 @@ import subprocess
 import tempfile
 import unittest
 
+from ops.compose import Stack
+
 ROOT = Path(__file__).resolve().parents[2]
+COMPOSE = ["docker", "compose"] if shutil.which("docker") else ["docker-compose"]
 
 
-@unittest.skipUnless(shutil.which("docker"), "Docker Compose CLI is required to resolve configuration")
+@unittest.skipUnless(shutil.which(COMPOSE[0]), "Docker Compose CLI is required to resolve configuration")
 class ServiceEnvironmentTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -31,7 +34,7 @@ class ServiceEnvironmentTests(unittest.TestCase):
         )
 
     def resolve(self, *overlays, tools=False):
-        command = ["docker", "compose", "--project-directory", str(ROOT), "--env-file", str(self.env_file),
+        command = [*COMPOSE, "--project-directory", str(ROOT), "--env-file", str(self.env_file),
                    "-f", str(ROOT / "compose.yaml")]
         for path in overlays:
             command += ["-f", str(ROOT / path)]
@@ -40,6 +43,119 @@ class ServiceEnvironmentTests(unittest.TestCase):
         result = subprocess.run(command + ["config", "--format", "json"], env=self.environment,
                                 text=True, capture_output=True, check=True)
         return json.loads(result.stdout)["services"]
+
+    def stack(self, **overrides):
+        env = dict(self.environment, COMPOSE=" ".join(COMPOSE), SCDC_ENV_FILE=str(self.env_file))
+        return Stack(environment={**env, **overrides})
+
+    def test_template_selects_only_development_defaults(self):
+        self.env_file.write_bytes((ROOT / ".env.example").read_bytes())
+        stack = self.stack()
+        config = stack.resolved_config()
+        self.assertEqual(config["name"], "scdc")
+        self.assertEqual(len(config["services"]), 9)
+        self.assertFalse(stack.sample or stack.media or stack.moderation)
+        identity = config["services"]["identity-service"]["environment"]
+        self.assertEqual(identity["Modules__Identity__ExposeDevelopmentTokens"], "false")
+        self.assertNotIn("COMMUNITY_OPERATION_KEY", self.env_file.read_text())
+
+    def test_options_use_compose_interpolation_and_shell_can_turn_them_off(self):
+        self.env_file = self.directory / "demo options.env"
+        self.env_file.write_text(
+            'COMPOSE_PROJECT_NAME=scdc-demo\nSCDC_SAMPLE="1" # demo\nSCDC_MODERATION=1\n'
+            "SCDC_MEDIA_CLOUD=${SCDC_MODERATION}\nSCDC_DEV_TOKENS=true\n"
+            "SCDC_WEB_ORIGIN=http://localhost:3001\nSCDC_OBSERVE_ORIGIN=http://localhost:5081\n"
+            "COMPOSE_ARGS=-f missing.yaml\nSCDC_ROLLBACK=1\nSCDC_MESSAGING_ROLLBACK=1\n")
+        before = self.env_file.read_bytes()
+        stack = self.stack()
+        self.assertEqual(stack.overrides, [])
+        self.assertEqual(stack.options["SCDC_WEB_ORIGIN"], "http://localhost:3001")
+        self.assertEqual(stack.options["SCDC_OBSERVE_ORIGIN"], "http://localhost:5081")
+        config = stack.resolved_config()
+        self.assertEqual(config["name"], "scdc-demo")
+        self.assertTrue({"sample-service", "moderation", "media-service"} <= config["services"].keys())
+        token = "Modules__Identity__ExposeDevelopmentTokens"
+        self.assertEqual(config["services"]["identity-service"]["environment"][token], "true")
+        stack = self.stack(SCDC_MEDIA_CLOUD="0", SCDC_SAMPLE="0", SCDC_MODERATION="0",
+                           SCDC_DEV_TOKENS="false", SCDC_WEB_ORIGIN="http://localhost:3999")
+        services = stack.resolved_config()["services"]
+        self.assertEqual(len(services), 9)
+        self.assertEqual(services["identity-service"]["environment"][token], "false")
+        self.assertEqual(stack.options["SCDC_WEB_ORIGIN"], "http://localhost:3999")
+        self.assertEqual(self.env_file.read_bytes(), before)
+
+    def test_invalid_feature_is_rejected_without_echoing_the_file(self):
+        self.env_file.write_text("SCDC_SAMPLE=invalid-sentinel\n")
+        with self.assertRaisesRegex(ValueError, "SCDC_SAMPLE") as error:
+            self.stack()
+        self.assertNotIn("sentinel", str(error.exception))
+
+    def test_inspection_never_bootstraps_a_missing_file(self):
+        self.env_file = self.directory / "uninitialized.env"
+        for action in ("config", "preflight"):
+            with self.assertRaisesRegex(RuntimeError, "Run init"):
+                self.stack().execute(action)
+            self.assertFalse(self.env_file.exists())
+
+    def test_messaging_rollback_overrides_runtime_password_file_and_image(self):
+        self.environment.update(SCDC_MESSAGING_ROLLBACK_IMAGE="example.invalid/messaging:test",
+                                SCDC_MESSAGING_SOURCE_DATABASE="legacy", MESSAGING_DB_PASSWORD="test #$ value")
+        chat = self.resolve("compose.dev.yaml", "ops/compose/compose.messaging-rollback.yaml")["chat-service"]
+        self.assertEqual(chat["image"], self.environment["SCDC_MESSAGING_ROLLBACK_IMAGE"])
+        self.assertNotIn("build", chat)
+        self.assertEqual(chat["environment"]["ConnectionStrings__MessagingPasswordFile"], "")
+        connection = chat["environment"]["ConnectionStrings__Messaging"].replace("$$", "$")
+        self.assertIn("Database=legacy;Username=scdc_messaging;Password=test #$ value", connection)
+
+    def test_only_database_owner_receives_each_runtime_password(self):
+        expected = {"identity-service": "identity_database_password",
+                    "community-service": "community_database_password",
+                    "chat-service": "messaging_database_password",
+                    "media-service": "media_database_password"}
+        for layers in [(), ("compose.dev.yaml", "ops/compose/compose.media-cloud.yaml",
+                            "ops/compose/compose.moderation.yaml")]:
+            services = self.resolve(*layers)
+            for service, password in expected.items():
+                if service == "media-service" and not layers:
+                    continue
+                mounts = {s["source"] for s in services[service]["secrets"] if "_database_" in s["source"]}
+                self.assertEqual(mounts, {password}, service)
+
+    def test_dev_tokens_are_explicit_and_smtp_disables_them(self):
+        def tokens(*layers):
+            return self.resolve(*layers)["identity-service"]["environment"]["Modules__Identity__ExposeDevelopmentTokens"]
+        self.assertEqual(tokens("compose.dev.yaml"), "false")
+        self.environment["SCDC_DEV_TOKENS"] = "true"
+        self.assertEqual(tokens("compose.dev.yaml"), "true")
+        self.assertEqual(tokens(), "false")
+        self.assertEqual(tokens("compose.dev.yaml", "ops/compose/compose.email.yaml"), "false")
+
+    def test_gateway_waits_for_identity_access_readiness(self):
+        services = self.resolve("compose.dev.yaml")
+        self.assertEqual(services["web-client"]["depends_on"]["identity-service"]["condition"], "service_healthy")
+        self.assertIn("/api/v1/health/identity/access", services["identity-service"]["healthcheck"]["test"][-1])
+        self.assertFalse(services["chat-service"].get("ports"))
+
+    def test_moderation_and_media_can_each_run_without_the_other(self):
+        base = self.resolve("compose.dev.yaml")
+        self.assertNotIn("moderation", base)
+        self.assertNotIn("media-service", base)
+        self.assertNotIn("Moderation__Url", base["chat-service"]["environment"])
+        self.assertEqual(base["identity-service"]["environment"]["Modules__Identity__Email__Enabled"], "false")
+        for api in ("identity-service", "community-service", "chat-service"):
+            self.assertEqual(base[api]["environment"]["ASPNETCORE_ENVIRONMENT"], "Development")
+
+        ai = self.resolve("compose.dev.yaml", "ops/compose/compose.moderation.yaml")
+        self.assertEqual(set(ai) - set(base), {"moderation"})
+        self.assertEqual(ai["chat-service"]["environment"]["Moderation__Url"], "http://moderation:8091/")
+
+        media = self.resolve("compose.dev.yaml", "ops/compose/compose.media-cloud.yaml",
+                             "ops/compose/compose.media-cloud.dev.yaml")
+        self.assertEqual(set(media) - set(base), {"media-service", "media-postgres"})
+        self.assertEqual(media["media-service"]["environment"]["ASPNETCORE_ENVIRONMENT"], "Development")
+        self.assertNotIn("Moderation__Url", media["chat-service"]["environment"])
+        self.assertIn("media-service", media["web-client"]["depends_on"])
+        self.assertEqual(media["web-client"]["build"]["args"]["VITE_MEDIA_ENABLED"], "true")
 
     def test_local_moderation_and_cloud_share_the_gateway_without_extra_host_ports(self):
         services = self.resolve("compose.dev.yaml", "ops/compose/compose.media-cloud.yaml",
@@ -97,6 +213,7 @@ class ServiceEnvironmentTests(unittest.TestCase):
         services = self.resolve("compose.dev.yaml", "ops/compose/compose.sample.yaml",
                                 "ops/compose/compose.email.yaml", "ops/compose/compose.community-rollback.yaml")
         identity = services["identity-service"]["environment"]
+        self.assertEqual(services["sample-service"]["environment"]["ASPNETCORE_ENVIRONMENT"], "Development")
         self.assertEqual(identity["ASPNETCORE_ENVIRONMENT"], "Development")
         self.assertEqual(identity["Modules__Identity__Email__Enabled"], "true")
         self.assertEqual(identity["Modules__Identity__ExposeDevelopmentTokens"], "false")
@@ -108,6 +225,7 @@ class ServiceEnvironmentTests(unittest.TestCase):
         self.assertNotIn("build", services["community-service"])
         web = services["web-client"]["environment"]
         self.assertEqual(web["SCDC_SAMPLE_ENABLED"], "true")
+        self.assertEqual(web["SCDC_HEALTH_UPSTREAM"], "sample-service:8080/health")
         self.assertEqual(web["SCDC_COMMUNITY_UPSTREAM"], "community-service:8080")
 
     def test_stack_env_and_shell_interpolation_preserve_special_characters(self):

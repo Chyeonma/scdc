@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 case "$#:${1:-}" in
-  '0:'|'1:--check') ;;
-  *) echo 'Usage: migrate-admission.sh [--check]' >&2; exit 2 ;;
+  '0:'|'1:--check'|'1:--check-upgrade') ;;
+  *) echo 'Usage: migrate-admission.sh [--check|--check-upgrade]' >&2; exit 2 ;;
 esac
 # Runtime upgrades run after the frozen baseline has been transferred/cut over.
 # The same script is also the final entrypoint on a fresh isolated preview DB.
@@ -13,9 +13,10 @@ for migration in 2026113009:20261130_com-w09_admission.sql 2026113010:20261130_c
   version=${migration%%:*}
   migration_path=$migration_dir/${migration#*:}
   checksum=$(sha256sum "$migration_path" | cut -d ' ' -f 1)
-  if [ "${1:-}" = --check ]; then
-    ready=$(psql -XAt -v ON_ERROR_STOP=1 -v version="$version" -v checksum="$checksum" <<'SQL'
-SELECT EXISTS(SELECT 1 FROM community.schema_migrations WHERE module='community' AND version=:'version'::integer AND checksum=:'checksum');
+  if [ "$#" -eq 1 ]; then
+    ready=$(psql -XAt -v ON_ERROR_STOP=1 -v mode="$1" -v version="$version" -v checksum="$checksum" <<'SQL'
+SELECT COALESCE((SELECT checksum IS NOT DISTINCT FROM :'checksum' FROM community.schema_migrations
+  WHERE module='community' AND version=:'version'::integer), :'mode' = '--check-upgrade');
 SQL
 )
     test "$ready" = t || { echo 'Community admission schema is not current; run make migrate before starting writers.' >&2; exit 1; }

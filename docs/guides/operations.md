@@ -48,12 +48,14 @@ Trên production phải kiểm tra cấu hình thật sự được nạp: đún
 Lệnh chỉ để quan sát **stack phát triển trên máy** (từ thư mục gốc repo):
 
 ```bash
-docker compose ps
-curl --fail --silent --show-error http://localhost:5026/api/v1/health
+make status ENGINE=docker
 curl --fail --silent --show-error http://localhost:3000/healthz
+curl --fail --silent --show-error http://localhost:3000/api/v1/health/identity/access
+curl --fail --silent --show-error http://localhost:3000/api/v1/health/community/access
+curl --fail --silent --show-error http://localhost:3000/api/v1/health/access
 ```
 
-Hai endpoint chỉ cho biết tiến trình và proxy còn sống. Muốn kiểm tra DB và hành trình thì dùng tài khoản thử. Đối với stack dev hiện hành, chạy `make check` hoặc `make check ENGINE=podman` theo [hướng dẫn phát triển](development.md#setup).
+`/healthz` cho biết Nginx đang chạy. Cả ba đường dẫn kiểm tra quyền phải trả 200. Chạy `make check ENGINE=docker` hoặc `make check ENGINE=podman` theo [hướng dẫn phát triển](development.md#setup) và dùng tài khoản thử để kiểm tra đăng nhập.
 
 <a id="service-extraction"></a>
 

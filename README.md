@@ -49,7 +49,7 @@ Phân công hiện hành nằm tại [kế hoạch](docs/project/planning.md#tea
 | [CI](.github/workflows/ci.yml) | Build và chạy test backend, frontend trên mỗi pull request; [hướng dẫn](docs/guides/continuous-integration.md). |
 | [docs](docs/README.md) | Tài liệu sản phẩm, thiết kế hệ thống và hướng dẫn làm việc. |
 
-Môi trường phát triển mặc định chạy Identity, Community, Messaging và [Moderation](services/Moderation/README.md). Media dùng LiveKit Cloud và được bật riêng. Messaging dùng database `scdc_messaging`; nguồn `scdc_chat/messaging` lưu dữ liệu cũ phục vụ cutover. Xem [kiến trúc hiện tại](docs/system/architecture.md#current).
+Đồ án duy trì hai môi trường. **Development** dùng để lập trình và demo với dữ liệu lưu trên máy. **Testing** dùng cho kiểm thử và CI với dữ liệu riêng. Identity, Community và Messaging là ba API chính. Messaging dùng database `scdc_messaging`, nguồn `scdc_chat/messaging` giữ dữ liệu cũ phục vụ chuyển đổi. Xem [kiến trúc hiện tại](docs/system/architecture.md#current).
 
 ## Khởi chạy
 
@@ -59,27 +59,38 @@ Cần Git, Make, Python 3, Docker hoặc Podman với Compose, OpenSSL và curl.
 make setup
 ```
 
-Mặc định dùng Podman; Docker dùng `make setup ENGINE=docker`. Lệnh tự tạo `.env` khi chưa có, build, khởi chạy và kiểm tra stack; Luồng setup tạo khóa, chuẩn bị DB và kiểm tra cutover trước khi bật ứng dụng. Các lần sau dùng `make up`; `make down` giữ dữ liệu. Chi tiết tại [hướng dẫn dựng môi trường tối thiểu](docs/guides/development.md#setup).
+Make mặc định dùng Podman. Với Docker, chạy `make setup ENGINE=docker`. Lệnh tạo cấu hình và khóa còn thiếu, build, chuẩn bị database rồi kiểm tra các dịch vụ. Các lần sau dùng `make up ENGINE=docker`. Lệnh `make down ENGINE=docker` giữ lại dữ liệu demo. Xem [hướng dẫn dựng môi trường](docs/guides/development.md#setup).
 
-Tại http://localhost:3000, AI tự kiểm tra văn bản, ảnh và chữ trong ảnh. Lần đầu, nếu thiếu mô hình trong `.local/ai/models`, Compose cần Internet để tải dữ liệu, chuẩn bị OCR và huấn luyện bộ phân loại văn bản. Bước này có thể mất nhiều phút. Những lần sau hệ thống dùng lại mô hình có sẵn.
+Mở gateway tại [localhost:3000](http://localhost:3000). Khi sửa giao diện, chạy thêm `npm --prefix clients/WebClient run dev` sau khi cài các gói. Vite dùng cổng 5173 và chuyển API, SignalR qua gateway. Dùng Make hoặc Python để nạp cấu hình Development và chạy các bước kiểm tra trước khi bật ứng dụng.
+
+Lần đầu, `init` tạo `.env` ở gốc theo [`.env.example`](.env.example). Chỉ cần sửa `.env` khi muốn lưu tùy chọn demo cho các lần chạy sau. Make và Python đều đọc file này. Giá trị trên dòng lệnh hoặc trong terminal được ưu tiên. `test` dùng cấu hình riêng.
+
+Mặc định chạy chín dịch vụ, tắt [Moderation](services/Moderation/README.md), Media, SMTP và token thử. Bật `SCDC_MODERATION=1` khi cần kiểm duyệt và gửi ảnh. Lần đầu có thể cần tải mô hình. Khi demo đăng ký không dùng email thật, chạy `make up ENGINE=docker SCDC_DEV_TOKENS=true` trước khi tạo tài khoản. Xem [các tùy chọn demo](ops/README.md#service-configuration).
 
 ### Windows với Docker Desktop
 
-Chọn Linux containers trong Docker Desktop. Cài Python 3 và thêm OpenSSL vào `PATH`. Nếu dùng OpenSSL của Git for Windows, thêm thư mục `mingw64\bin` trong nơi cài Git.
+Chọn Linux containers trong Docker Desktop. Cài Python 3 và kiểm tra bằng `Get-Command docker, python, openssl, curl.exe` trong PowerShell. Nếu thiếu lệnh, mở lại terminal sau khi cài đặt hoặc thêm thư mục chứa file thực thi vào `PATH`. Với Docker Desktop cài riêng cho tài khoản, kiểm tra `$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin`. Với OpenSSL của Git for Windows, kiểm tra `usr\bin` hoặc `mingw64\bin` tại nơi cài Git.
 
 ```powershell
 $env:ENGINE = "docker"
+docker info
+docker compose version
 python ops/compose.py init
+python ops/compose.py config
 python ops/compose.py setup
 python ops/compose.py check
 ```
 
 Mở [http://localhost:3000](http://localhost:3000). Bản dựng mặc định dùng các cổng host 3000, 3443, 5027, 5028, 5080, 5432 và 5433. Máy khác cần tự tạo `.env`, khóa và volume riêng bằng các lệnh trên.
 
-Sau khi pull trên máy đã có dữ liệu, chạy `python ops/compose.py build`, `python ops/compose.py migrate` rồi `python ops/compose.py up` với cùng project Docker, `.env` và volume. Bước `migrate` mã hóa các tin nhắn cũ trong database đang phục vụ.
+Khi nâng cấp, thử trước trên bản sao dữ liệu cùng khóa gốc. Giữ nguyên project Docker, `.env` và volume qua các bước `python ops/compose.py build`, `python ops/compose.py migrate`, `python ops/compose.py up` và `python ops/compose.py check`. Bước `migrate` dừng các dịch vụ ghi, mã hóa tin nhắn cũ cùng lịch sử chỉnh sửa và chờ lệnh `up` để mở lại.
 
-Giá trị cấu hình container nằm trong file `compose*.env` của từng service; xem [cấu hình theo owner](ops/README.md#service-configuration). Các lệnh Compose chạy từ gốc repo. `make setup` ghép `compose.yaml` với `compose.dev.yaml`, gọi công cụ chuẩn bị riêng; `make up` chỉ mở ứng dụng sau preflight. Xem [cách tổ chức Compose](ops/README.md). Script kiểm thử tự chọn file trong `tests/compose/`. Cách bật email và chạy các cấu hình bổ sung trong `ops/compose/` nằm trong [hướng dẫn phát triển](docs/guides/development.md#setup) và README của từng service.
+Các file `compose*.env` của từng dịch vụ chứa cấu hình mặc định. Các giá trị thay đổi theo cách chạy nằm trong [cấu hình Compose](ops/README.md#service-configuration). Xem [hướng dẫn phát triển](docs/guides/development.md#setup) để bật email, Media và các tùy chọn khác.
+
+### Testing
+
+Cài Node.js 24 và các gói bằng `npm --prefix clients/WebClient ci`. Chạy `make test ENGINE=docker` hoặc `python ops/compose.py test` khi đã đặt `ENGINE=docker`. Lệnh kiểm tra ba API, đăng nhập bằng cookie HttpOnly, refresh và SignalR qua gateway và Vite. Không cần khởi tạo Development hay cài trình duyệt cho hai ca này. Project thử tự dọn sau khi chạy. Xem [kiểm thử trên máy](docs/guides/development.md#testing) và [CI](docs/guides/continuous-integration.md).
 
 ### Chạy AI và gọi nhóm cùng lúc
 
-Sau khi [cấu hình LiveKit Cloud](services/Media/README.md), chạy `make setup ENGINE=docker MEDIA_CLOUD=1` rồi mở http://localhost:3000. Giữ `MEDIA_CLOUD=1` cho các lệnh tiếp theo. Nếu đang dùng project riêng ở cổng 3001, xem [hướng dẫn cho project scdc-ai](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).
+Sau khi [cấu hình LiveKit Cloud](services/Media/README.md), chạy `make setup ENGINE=docker SCDC_MODERATION=1 MEDIA_CLOUD=1` rồi mở http://localhost:3000. Giữ cả hai cờ cho các lệnh tiếp theo. Nếu đang dùng project riêng ở cổng 3001, xem [hướng dẫn cho project scdc-ai](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).

@@ -1,12 +1,12 @@
 """The supported startup commands must fail closed before enabling any writer."""
 
 import importlib.util
+import io
 import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -14,18 +14,30 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("compose_operations", ROOT / "ops/compose.py")
 operations = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(operations)
+GATEWAY_SPEC = importlib.util.spec_from_file_location("gateway_runner", ROOT / "scripts/test_gateway.py")
+gateway = importlib.util.module_from_spec(GATEWAY_SPEC)
+GATEWAY_SPEC.loader.exec_module(gateway)
 
 
 class RecordingStack(operations.Stack):
-    def __init__(self, fail=None, **environment):
-        super().__init__(environment=environment)
+    def __init__(self, fail=None, running=False, **environment):
+        with patch.object(operations, "development_options", return_value=environment):
+            super().__init__(environment=environment)
         self.calls = []
         self.fail = fail
+        self.running = running
+        self.identity = {"ASPNETCORE_ENVIRONMENT": "Development",
+                         "Modules__Identity__Email__PublicOrigin": "http://localhost:3000"}
 
-    def run(self, *arguments, tools=False, quiet=False):
+    def run(self, *arguments, tools=False, quiet=False, capture=False):
         self.calls.append((arguments, tools))
         if arguments == self.fail:
             raise subprocess.CalledProcessError(17, arguments)
+        if arguments[0] == "config" and capture:
+            document = {"services": {"identity-service": {"environment": self.identity}}}
+            return SimpleNamespace(stdout=json.dumps(document).encode())
+        if arguments[0] == "ps":
+            return SimpleNamespace(stdout=b"web-client\nidentity-service\n" if self.running else b"")
 
 
 def tool(name, *arguments):
@@ -33,8 +45,17 @@ def tool(name, *arguments):
 
 
 class ComposeOperationsTests(unittest.TestCase):
-    def test_development_includes_moderation_and_reuses_local_weights(self):
+    def test_development_starts_without_optional_services_or_model_downloads(self):
         stack = RecordingStack()
+        self.assertEqual([Path(p).name for p in stack.command if p.endswith(".yaml")],
+                         ["compose.yaml", "compose.dev.yaml"])
+        with patch.object(stack, "prepare_models") as prepare:
+            stack.execute("setup")
+            stack.execute("up")
+            prepare.assert_not_called()
+
+    def test_moderation_is_opt_in_and_reuses_local_weights(self):
+        stack = RecordingStack(SCDC_MODERATION="1")
         self.assertIn(str(ROOT / "ops/compose/compose.moderation.yaml"), stack.command)
         with tempfile.TemporaryDirectory() as folder, patch.object(operations, "ROOT", Path(folder)):
             stack.prepare_models()
@@ -47,10 +68,10 @@ class ComposeOperationsTests(unittest.TestCase):
             stack.prepare_models()
             self.assertEqual(stack.calls, [])
         self.assertFalse(RecordingStack(SCDC_MODERATION="0").moderation)
-        self.assertFalse(RecordingStack(SCDC_DEV="0").moderation)
+        self.assertFalse(RecordingStack(SCDC_MESSAGING_ROLLBACK="1", SCDC_MODERATION="1").moderation)
 
-    def test_cloud_profile_adds_media_and_stops_it_before_any_database_gates(self):
-        stack = RecordingStack(SCDC_MEDIA_CLOUD="1")
+    def test_cloud_profile_checks_before_stopping_and_again_before_restart(self):
+        stack = RecordingStack(running=True, SCDC_MEDIA_CLOUD="1")
         stack.execute("up")
         files = [p for p in stack.command if p.endswith('.yaml')]
         self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), files)
@@ -58,12 +79,38 @@ class ComposeOperationsTests(unittest.TestCase):
         calls = [args for args, _ in stack.calls]
         self.assertIn(('stop', *operations.WRITERS, 'media-service'), calls)
         self.assertIn(('up', '-d', '--no-build', *operations.INFRASTRUCTURE, 'media-postgres'), calls)
-        self.assertLess(calls.index(('stop', *operations.WRITERS, 'media-service')), calls.index(tool('identity-cutover-gate')))
+        stop = calls.index(('stop', *operations.WRITERS, 'media-service'))
+        self.assertIn(tool('identity-cutover-gate'), calls[:stop])
+        self.assertIn(tool('identity-cutover-gate'), calls[stop+1:])
 
-    def test_cloud_prebuilt_runtime_does_not_include_development_build_configuration(self):
-        stack = RecordingStack(SCDC_MEDIA_CLOUD="1", SCDC_DEV="0")
-        self.assertIn(str(ROOT / 'ops/compose/compose.media-cloud.yaml'), stack.command)
-        self.assertNotIn(str(ROOT / 'ops/compose/compose.media-cloud.dev.yaml'), stack.command)
+    def test_removed_dev_switch_cannot_silently_select_production(self):
+        with self.assertRaisesRegex(ValueError, "SCDC_DEV"):
+            RecordingStack(SCDC_DEV="0")
+
+    def test_testing_runs_the_isolated_gateway_without_initializing_development(self):
+        with patch.object(operations.os, "environ", {"ENGINE": "docker", "SCDC_DEV": "0"}), \
+                patch.object(operations, "Stack") as development, patch.object(operations.subprocess, "run") as run:
+            self.assertEqual(operations.main(["test"]), 0)
+            run.assert_called_once_with([operations.sys.executable, str(ROOT / "scripts/test_gateway.py"),
+                                         "--engine", "docker", "--gateway-grep", "Identity cookie"],
+                                        cwd=ROOT, check=True)
+            self.assertNotEqual(operations.main(["test", "-p", "scdc"]), 0)
+            self.assertEqual(run.call_count, 1)
+            development.assert_not_called()
+
+    def test_testing_ignores_dev_project_credentials_and_optional_features(self):
+        dev = {"COMPOSE_PROJECT_NAME": "scdc", "COMPOSE_ENV_FILES": ".env", "COMPOSE_ARGS": "-p scdc",
+               "SCDC_DEV_TOKENS": "true", "SCDC_MODERATION": "1", "SCDC_MEDIA_CLOUD": "1",
+               "SCDC_SAMPLE": "1", "SCDC_WEB_ORIGIN": "http://localhost:3000",
+               "SCDC_OBSERVE_ORIGIN": "http://localhost:5080", "COMMUNITY_OPERATION_KEY": "dev-only",
+               "IDENTITY_DB_PASSWORD": "dev-only", "SCDC_EMAIL_SENDER": "dev@example.test"}
+        with patch.object(gateway.os, "environ", dev):
+            for suite, tokens in [("identity", "false"), ("gateway", "true")]:
+                env = gateway.gateway_environment("scdc-gateway-123", ROOT, "docker", 15310, [suite])
+                self.assertFalse(dev.keys() & env.keys())
+                self.assertEqual(env["COMPOSE_DISABLE_ENV_FILE"], "1")
+                self.assertTrue(env["SCDC_GATEWAY_DATABASE"].endswith("_test"))
+                self.assertEqual(env["GATEWAY_IDENTITY_DEVELOPMENT_TOKENS"], tokens)
 
     def setUp(self):
         printing = patch("builtins.print")
@@ -76,8 +123,10 @@ class ComposeOperationsTests(unittest.TestCase):
         calls = [args for args, _ in stack.calls]
         positions = [calls.index(args) for args in [
             ("build",), ("stop", *operations.WRITERS),
-            tool("identity-keygen"), tool("messaging-keygen"), tool("messaging-cursor-keygen"),
-            tool("community-database-init"), tool("messaging-database-init"), tool("identity-cutover-gate"), tool("messaging-cutover-gate"),
+            tool("identity-keygen"), tool("messaging-cursor-keygen"),
+            tool("community-database-init"), tool("messaging-database-init"),
+            tool("messaging-keygen", "--check-bootstrap"), tool("messaging-keygen"),
+            tool("identity-cutover-gate"), tool("messaging-cutover-gate"),
             tool("community-cutover-gate"), tool("identity-email-migration"),
             tool("identity-account-migration"),
             tool("community-admission-migration"),
@@ -88,7 +137,17 @@ class ComposeOperationsTests(unittest.TestCase):
             ("up", "-d", "--no-build", "--remove-orphans"),
         ]]
         self.assertEqual(positions, sorted(positions))
-        self.assertTrue(all(tools for args, tools in stack.calls if args[0] == "run"))
+        self.assertTrue(all(tools for args, tools in stack.calls if args[0] == "run" and "--entrypoint" not in args))
+
+    def test_isolated_media_setup_with_prebuilt_hosts_runs_all_runtime_upgrades(self):
+        stack = RecordingStack(SCDC_MEDIA_CLOUD="1", SCDC_MODERATION="0")
+        stack.execute("setup", skip_build=True)
+        calls = [args for args, _ in stack.calls]
+        self.assertFalse(any(args[0] == "build" for args in calls))
+        self.assertIn(tool("community-admission-migration"), calls)
+        self.assertIn(tool("community-admission-migration", "--check"), calls)
+        self.assertIn(tool("chat-service", "--encrypt-message-storage"), calls)
+        self.assertEqual(calls[-1], ("up", "-d", "--no-build", "--remove-orphans"))
 
     def test_up_checks_existing_database_without_preparing_or_migrating(self):
         stack = RecordingStack()
@@ -103,21 +162,117 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertLess(calls.index(("stop", *operations.WRITERS)), calls.index(tool("identity-cutover-gate")))
         self.assertEqual(calls[-1], ("up", "-d", "--no-build", "--remove-orphans"))
 
-    def test_failed_gate_or_schema_check_leaves_all_writers_stopped(self):
+    def test_running_stack_survives_early_check_failure(self):
         for failure in [tool("messaging-cutover-gate"), tool("identity-cutover-gate"), tool("community-cutover-gate"),
-                        tool("identity-email-migration", "--check"), tool("identity-account-migration", "--check"), tool("community-admission-migration", "--check")]:
+                        tool("identity-email-migration", "--check"), tool("identity-account-migration", "--check"),
+                        tool("community-admission-migration", "--check"), tool("messaging-keygen", "--check")]:
             with self.subTest(failure=failure):
-                stack = RecordingStack(fail=failure)
+                stack = RecordingStack(fail=failure, running=True)
                 with self.assertRaises(subprocess.CalledProcessError):
                     stack.execute("up")
                 calls = [args for args, _ in stack.calls]
-                self.assertIn(("stop", *operations.WRITERS), calls)
-                self.assertNotIn(("up", "-d", "--no-build", "--remove-orphans"), calls)
+                self.assertFalse(any(args[0] in ("stop", "up") for args in calls))
+                self.assertNotIn(tool("moderation-prepare"), calls)
+
+    def test_compatible_pending_migration_is_allowed_but_drift_prevents_shutdown(self):
+        for action in ("setup", "migrate"):
+            for name in ("identity-email-migration", "identity-account-migration", "community-admission-migration"):
+                with self.subTest(action=action, migration=name):
+                    stack = RecordingStack(fail=tool(name, "--check-upgrade"), running=True)
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        stack.execute(action)
+                    self.assertFalse(any(args[0] in ("stop", "up") for args, _ in stack.calls))
+        stack = RecordingStack(running=True)
+        stack.execute("migrate")
+        calls = [args for args, _ in stack.calls]
+        stop = calls.index(("stop", *operations.WRITERS))
+        self.assertIn(tool("identity-email-migration", "--check-upgrade"), calls[:stop])
+        self.assertIn(tool("identity-email-migration", "--check"), calls[stop + 1:])
+
+    def test_missing_content_key_cannot_be_replaced_over_encrypted_storage(self):
+        stack = RecordingStack(running=True)
+        with patch.object(stack, "tool", side_effect=[subprocess.CalledProcessError(42, "missing key"),
+                                                     subprocess.CalledProcessError(1, "encrypted")]) as check:
+            with self.assertRaises(subprocess.CalledProcessError):
+                stack.check_messaging_keys("--check-upgrade")
+            self.assertEqual(check.call_args.args, ("messaging-cutover-gate", "--require-plaintext"))
+
+    def test_config_is_read_only_and_checks_effective_identity_settings(self):
+        stack = RecordingStack()
+        stack.execute("config")
+        self.assertEqual([args[0] for args, _ in stack.calls], ["config", "config"])
+        for mode in ("Staging", "Production"):
+            with self.subTest(mode=mode):
+                stack = RecordingStack(running=True)
+                stack.identity["DOTNET_ENVIRONMENT"] = mode
+                with self.assertRaisesRegex(ValueError, "HTTPS"):
+                    stack.execute("up")
+                stack.identity["Modules__Identity__Email__PublicOrigin"] = "https://app.example.test"
+                with self.assertRaisesRegex(ValueError, "certificate"):
+                    stack.execute("up")
+                self.assertFalse(any(args[0] != "config" for args, _ in stack.calls))
+                stack.identity["Modules__Identity__Email__KeyCertificatePath"] = "/run/secrets/cert"
+                stack.execute("config")
+
+    def test_config_does_not_log_credentials_or_create_secrets(self):
+        stack = operations.Stack(environment={"SCDC_ENV_FILE": "sentinel-secret.env"})
+        with patch.object(operations.subprocess, "run", side_effect=subprocess.CalledProcessError(
+                1, "config", stderr=b"sentinel-secret")) as run, patch("sys.stderr", new_callable=io.StringIO) as err:
+            with self.assertRaises(RuntimeError) as caught:
+                stack.execute("config")
+            self.assertNotIn("sentinel-secret", str(caught.exception) + err.getvalue())
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs["stdout"], subprocess.PIPE)
+
+    def test_check_origins_reject_credentials_before_logging_or_starting_services(self):
+        stack = RecordingStack(SCDC_WEB_ORIGIN="http://test:sentinel@localhost:3000")
+        for action in ("config", "up", "check"):
+            with self.assertRaisesRegex(ValueError, "SCDC_WEB_ORIGIN") as caught:
+                stack.execute(action)
+            self.assertNotIn("sentinel", str(caught.exception))
+        self.assertEqual(stack.calls, [])
+
+    def test_invalid_origin_port_fails_before_shutdown_without_echoing_input(self):
+        for port in ("invalid-port", "65536"):
+            stack = RecordingStack(running=True)
+            stack.identity["Modules__Identity__Email__PublicOrigin"] = "http://localhost:" + port
+            with self.assertRaisesRegex(ValueError, "PublicOrigin") as caught:
+                stack.execute("up")
+            self.assertNotIn(port, str(caught.exception))
+            self.assertFalse(any(args[0] != "config" for args, _ in stack.calls))
+
+    def test_failed_identity_file_check_keeps_all_writers_serving(self):
+        stack = RecordingStack(running=True)
+        stack.execute("preflight")
+        check = next(args for args, _ in stack.calls if "--entrypoint" in args and "identity-service" in args)
+        self.assertIn("Modules__Identity__Email__KeyCertificatePath", check[-1])
+        stack = RecordingStack(fail=check, running=True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            stack.execute("up")
+        self.assertFalse(any(args[0] in ("stop", "up") for args, _ in stack.calls))
+
+    def test_make_inspection_does_not_depend_on_init(self):
+        lines = (ROOT / "Makefile").read_text(encoding="utf-8").splitlines()
+        for target in ("config", "preflight"):
+            self.assertIn(target + ":", lines)
+
+    def test_missing_runtime_secret_is_rejected_before_stopping_services(self):
+        stack = RecordingStack(running=True)
+        config = stack.resolved_config()
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder) / "missing"
+            config["secrets"] = {"identity_database_password": {"file": str(missing)}}
+            with patch.object(stack, "resolved_config", return_value=config):
+                with self.assertRaisesRegex(RuntimeError, "identity_database_password"):
+                    stack.execute("up")
+            self.assertFalse(missing.exists())
+            self.assertFalse(any(args[0] in ("up", "stop") for args, _ in stack.calls))
 
     def test_failed_migration_never_starts_writers(self):
-        stack = RecordingStack(fail=tool("identity-email-migration"))
+        stack = RecordingStack(fail=tool("identity-email-migration"), running=True)
         with self.assertRaises(subprocess.CalledProcessError):
             stack.execute("setup")
+        self.assertIn((("stop", *operations.WRITERS), False), stack.calls)
         self.assertNotIn((("up", "-d", "--no-build", "--remove-orphans"), False), stack.calls)
 
     def test_migrate_finishes_with_writers_stopped(self):
@@ -137,7 +292,7 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("identity-cutover-gate"), tool("messaging-cutover-gate"), tool("community-cutover-gate"),
             tool("identity-email-migration", "--check"),
             tool("identity-account-migration", "--check"),
-            tool("community-admission-migration", "--check"),
+            tool("community-admission-migration", "--check"), tool("messaging-keygen", "--check"),
         ])
 
     def test_rollback_uses_rollback_gate_and_never_prepares_or_migrates(self):
@@ -154,11 +309,12 @@ class ComposeOperationsTests(unittest.TestCase):
                 stack.execute(action)
             self.assertEqual(stack.calls, [])
 
-    def test_prebuilt_images_are_supported_without_development_file(self):
-        stack = RecordingStack(SCDC_DEV="0")
+    def test_up_reuses_built_images_with_development_settings(self):
+        stack = RecordingStack()
         stack.execute("up")
-        self.assertFalse(any(part.endswith("compose.dev.yaml") for part in stack.command))
+        self.assertIn(str(ROOT / "compose.dev.yaml"), stack.command)
         self.assertNotIn((("build",), False), stack.calls)
+        self.assertIn((("up", "-d", "--no-build", "--remove-orphans"), False), stack.calls)
 
     def test_tool_and_runtime_commands_keep_project_env_file_and_override_order(self):
         config_path = ROOT / "config with spaces.env"
@@ -183,7 +339,8 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertEqual(stack.calls, [(("down", "--remove-orphans"), False)])
 
     def test_main_returns_nonzero_for_a_failed_operation(self):
-        with patch.object(operations.Stack, "execute", side_effect=subprocess.CalledProcessError(17, "gate")):
+        with patch.object(operations, "development_options", return_value={}), \
+                patch.object(operations.Stack, "execute", side_effect=subprocess.CalledProcessError(17, "gate")):
             self.assertEqual(operations.main(["up"]), 17)
 
     def test_messaging_rollback_checks_its_own_data_gate_without_migrating(self):
