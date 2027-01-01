@@ -8,7 +8,7 @@
   --accent: var(--chat-accent);
   --text-muted: var(--chat-muted);
   min-height: 0;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   background: var(--chat-bg);
 }
@@ -136,8 +136,8 @@
    FULL-BLEED DISCORD-STYLE CHANNEL WORKSPACE (LOCKED VIEWPORT, ZERO PAGE SCROLL)
    ============================================================================ */
 .community-shell .community-workspace.is-channels-fullscreen {
-  height: 100dvh;
-  max-height: 100dvh;
+  height: 100%;
+  max-height: 100%;
   overflow: hidden;
 }
 
