@@ -72,3 +72,30 @@ Qua cổng 3000, Nginx trả 200 ở `/healthz` nhưng `/api/v1/health/identity/
 - Nâng cấp trên bản sao dữ liệu cũ giữ nguyên volume và khóa `content-v1.key` nếu đã có. Đọc được tin nhắn và lịch sử chỉnh sửa sau migration. Nếu migration thất bại, các dịch vụ ghi vẫn dừng.
 
 Xem [hướng dẫn Development và Testing](../../guides/development.md#setup) và [hồ sơ kiểm thử trên Docker Desktop](../../records/verification/environment/issue-003-2027-01-01.md).
+
+## ISSUE-004 · Chuẩn hóa cấu hình dịch vụ và hạ tầng
+
+**Tiếp nối [ISSUE-003 tại 7d4121a](https://github.com/Chyeonma/scdc/commit/7d4121a672aff0f46d7b04015c38582b906f91ab)**
+
+ISSUE-003 đã thống nhất cách chạy Development và Testing. Khi lập trình hoặc demo, thành viên có thể lưu tùy chọn trong một file `.env` ở gốc. Việc còn lại là giúp người sửa code biết mỗi tham số được khai báo ở đâu, dịch vụ nào đọc nó và giá trị nào có hiệu lực khi chạy.
+
+**Hiện trạng**
+
+- Identity, Community và Messaging dùng cả `appsettings.json` và `compose.env`. Một số giá trị JWT xuất hiện ở nhiều nơi. Riêng Messaging có `appsettings.Development.json` cho CORS và Redis khi debug trực tiếp.
+- Media đặt một số giá trị mặc định trong C#. Moderation đọc cấu hình từ Dockerfile và mã Python. WebClient nhận cờ Media khi build, còn Nginx đọc địa chỉ dịch vụ khi container khởi động.
+- File env của PostgreSQL nằm cạnh SQL và script trong `database/`, tham số Redis nằm trong `compose.yaml`, còn Collector và OpenObserve đã có thư mục riêng trong `ops/`.
+
+**Phạm vi xử lý**
+
+1. Lập bảng tra cứu cấu hình cho từng API, WebClient, Moderation, Sample và hạ tầng. Ghi nơi khai báo chính, giá trị mặc định, cách ghi đè, nơi sử dụng và khi nào cần build lại hoặc tạo lại container. Chỉ ghi tên và đường dẫn của secret.
+2. Giữ `.env.example` làm mẫu chung cho Development. Chuẩn hóa tên và nhóm biến trong `compose.env` của từng dịch vụ theo xác thực, database, Redis, RPC, lưu trữ và telemetry. Giữ chính sách nghiệp vụ trong cấu hình ứng dụng. Với Media và Moderation, chỉ tách các tham số thực sự cần điều chỉnh sang `appsettings.json` hoặc `config.py`.
+3. Rà soát các giá trị lặp giữa JSON, YAML, Dockerfile và code. Trước khi bỏ một khai báo, kiểm tra cả chạy qua Compose và debug trực tiếp, đặc biệt là JWT, CORS và Redis. Giữ cách bật Media khi build WebClient và định tuyến qua gateway.
+4. Chuyển cấu hình vận hành PostgreSQL sang `ops/postgres/`, tách tham số Redis vào `ops/redis/redis.conf`. Giữ schema, migration, seed và phân quyền dữ liệu trong `database/`. Cập nhật các đường dẫn trong Compose, script, test và tài liệu. Giữ riêng quyền của API, công cụ quản trị, preview và rollback.
+5. Cập nhật [hướng dẫn cấu hình](../../../ops/README.md#service-configuration) và [hướng dẫn phát triển](../../guides/development.md#setup). Giữ hai môi trường, các lệnh Make và Python hiện có, tên project, volume và khóa đã cấp. Việc tổ chức lại các tầng mã nguồn và hợp đồng thuộc ISSUE-002.
+
+**Tiêu chí hoàn thành**
+
+- Có thể tra được nơi đổi thời hạn token, endpoint Redis, cổng gateway, giới hạn bộ nhớ Redis và cờ Media. Các biến đổi tên có hướng dẫn chuyển đổi. Không cần thêm file cấu hình cá nhân để chạy chín dịch vụ mặc định.
+- Có kiểm thử đối chiếu cấu hình trước và sau khi sắp xếp lại cho stack mặc định, Moderation, Media, Sample, SMTP, preview và rollback. Giá trị terminal vẫn ghi đè `.env`, kể cả `0` và `false`. SMTP vẫn tắt token thử.
+- Trên Docker, `init`, `config`, `setup`, `preflight`, `up` và `check` đạt với dữ liệu mới và khi dùng lại volume. Ba API kiểm tra quyền trả 200. Đăng nhập, refresh cookie và SignalR hoạt động qua gateway và Vite.
+- Testing chạy độc lập, tự dọn tài nguyên thử và giữ nguyên dữ liệu Development. Mỗi API chỉ nhận mật khẩu database của mình. Kiểm thử xác nhận cấu hình sai bị chặn trước khi dừng dịch vụ và đầu ra không lộ secret.
