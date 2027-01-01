@@ -9,6 +9,7 @@ internal sealed class MessagingAccessFailure(Error error) : Exception("Messaging
     public Error Error { get; } = error;
 }
 internal class MessagingUnavailableException(Exception inner) : Exception("Messaging persistence is temporarily unavailable.", inner);
+internal sealed class MessagingTransactionTimeoutException(Exception inner) : MessagingUnavailableException(inner);
 internal sealed class MessagingLockContentionException(Exception inner) : MessagingUnavailableException(inner);
 internal sealed class DirectConversationRaceException(Exception inner) : Exception("The direct conversation was created concurrently.", inner);
 internal interface IMessagingAuthority

@@ -33,6 +33,22 @@ def tool(name, *arguments):
 
 
 class ComposeOperationsTests(unittest.TestCase):
+    def test_development_includes_moderation_and_reuses_local_weights(self):
+        stack = RecordingStack()
+        self.assertIn(str(ROOT / "ops/compose/compose.moderation.yaml"), stack.command)
+        with tempfile.TemporaryDirectory() as folder, patch.object(operations, "ROOT", Path(folder)):
+            stack.prepare_models()
+            self.assertIn((tool("moderation-prepare"), True), stack.calls)
+            models = Path(folder) / ".local/ai/models"
+            models.mkdir(parents=True)
+            for name in ("image.onnx", "det.onnx", "vi.onnx", "vi.yml", "svm.joblib"):
+                (models / name).write_bytes(b"fixture")
+            stack.calls.clear()
+            stack.prepare_models()
+            self.assertEqual(stack.calls, [])
+        self.assertFalse(RecordingStack(SCDC_MODERATION="0").moderation)
+        self.assertFalse(RecordingStack(SCDC_DEV="0").moderation)
+
     def test_cloud_profile_adds_media_and_stops_it_before_any_database_gates(self):
         stack = RecordingStack(SCDC_MEDIA_CLOUD="1")
         stack.execute("up")
@@ -68,6 +84,7 @@ class ComposeOperationsTests(unittest.TestCase):
             tool("identity-email-migration", "--check"),
             tool("identity-account-migration", "--check"),
             tool("community-admission-migration", "--check"),
+            tool("chat-service", "--encrypt-message-storage"),
             ("up", "-d", "--no-build", "--remove-orphans"),
         ]]
         self.assertEqual(positions, sorted(positions))
@@ -108,6 +125,8 @@ class ComposeOperationsTests(unittest.TestCase):
         stack.execute("migrate")
         self.assertIn((("stop", *operations.WRITERS), False), stack.calls)
         self.assertIn((tool("identity-email-migration"), True), stack.calls)
+        self.assertLess(stack.calls.index((tool("messaging-keygen"), True)),
+                        stack.calls.index((tool("chat-service", "--encrypt-message-storage"), True)))
         self.assertNotIn((("up", "-d", "--no-build", "--remove-orphans"), False), stack.calls)
 
     def test_standalone_preflight_is_read_only_and_does_not_stop_apps(self):
@@ -142,15 +161,16 @@ class ComposeOperationsTests(unittest.TestCase):
         self.assertNotIn((("build",), False), stack.calls)
 
     def test_tool_and_runtime_commands_keep_project_env_file_and_override_order(self):
+        config_path = ROOT / "config with spaces.env"
         stack = operations.Stack(["-p", "isolated-test"], environment={
-            "COMPOSE": "podman compose", "SCDC_ENV_FILE": "/tmp/config with spaces.env",
+            "COMPOSE": "podman compose", "SCDC_ENV_FILE": str(config_path),
             "COMPOSE_ARGS": "-f '/tmp/overlay with spaces.yaml'", "SCDC_SAMPLE": "1",
         })
         with patch.object(operations.subprocess, "run") as run:
             stack.tool("identity-cutover-gate")
             command = run.call_args.args[0]
             self.assertEqual(command[:2], ["podman", "compose"])
-            self.assertIn("/tmp/config with spaces.env", command)
+            self.assertIn(str(config_path), command)
             self.assertIn("/tmp/overlay with spaces.yaml", command)
             self.assertLess(command.index(str(ROOT / "ops/compose/compose.prepare.yaml")),
                             command.index("/tmp/overlay with spaces.yaml"))

@@ -15,12 +15,13 @@ internal interface IGroupData
     Task<List<Guid>> ReadActiveMembersAsync(Guid id, CancellationToken token);
     Task<List<Guid>> ReadAllMembersAsync(Guid id, CancellationToken token);
     Task<List<GroupSummary>> ListMemberGroupsAsync(Guid actor, Guid? after, int count, CancellationToken token);
+    Task RenameAsync(Guid id, string name, CancellationToken token);
 }
 internal interface IGroupMessageData : IMessagingTransactions
 {
     Task<bool> LockGroupMemberAsync(Guid actor, Guid space, bool write, CancellationToken token);
-    Task<bool> HasLiveMessageAsync(Guid space, Guid message, CancellationToken token);
-    Task SetLikeAsync(Guid message, Guid actor, bool liked, CancellationToken token);
+    Task<Guid?> ReadLiveAuthorAsync(Guid space, Guid message, CancellationToken token);
+    Task SetReactionAsync(Guid message, Guid actor, string emoji, bool added, CancellationToken token);
     Task<Dictionary<Guid, MessageLikes>> ReadLikesAsync(Guid[] messages, Guid actor, CancellationToken token);
 }
 internal interface IGroupAccessData

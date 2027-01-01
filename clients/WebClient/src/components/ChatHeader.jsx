@@ -1,4 +1,5 @@
 import React from 'react';
+import { ConnectionIndicator } from './ConnectionIndicator.jsx';
 
 export function ChatHeader({
   title,
@@ -17,6 +18,8 @@ export function ChatHeader({
   statusDot = null,
   onBack,
   onOpenProfile,
+  showConnectionStatus,
+  onGroupSettings,
   onCall,
   callLabel = 'Gọi thoại / video',
   canCall = false,
@@ -30,18 +33,23 @@ export function ChatHeader({
           ? <button className="chat-header__icon chat-avatar-button" type="button" aria-label={`Xem hồ sơ ${title}`} onClick={onOpenProfile}>{icon}</button>
           : <span className="chat-header__icon" aria-hidden="true">{icon}</span>}
         <div className="chat-header__title-wrapper">
-          <h1 className="chat-header__title">
-            {title}
-            {isDirectMessage && statusDot && (
-              <span className="status-dot-inline" style={{ backgroundColor: statusDot }} />
-            )}
-          </h1>
+          <div className="chat-header__title-line">
+            <h1 className="chat-header__title">
+              {title}
+              {isDirectMessage && statusDot && (
+                <span className="status-dot-inline" style={{ backgroundColor: statusDot }} />
+              )}
+            </h1>
+            {showConnectionStatus && <ConnectionIndicator className="dm-connection-state" state={connectionState} />}
+          </div>
           {topic && <span className="chat-header__topic" title={topic}>{topic}</span>}
         </div>
       </div>
 
       {/* Action Toolbar */}
       <div className="chat-header__actions">
+        {onGroupSettings && <button className="chat-tool" type="button" title="Cài đặt nhóm"
+          aria-label="Cài đặt nhóm" onClick={onGroupSettings}><span aria-hidden="true">⚙</span></button>}
         {isDirectMessage && onCall && <button type="button" className="media-call-button"
           onClick={onCall} disabled={!canCall} aria-label={callLabel} title={callLabel}>{callLabel}</button>}
         {/* Realtime Connection Status Pill */}

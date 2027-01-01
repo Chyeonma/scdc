@@ -35,7 +35,13 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
             ["Modules:Identity:Email:KeyRingPath"] = EmailKeyRingPath,
             ["Modules:Community:Operations:ActiveKeyId"] = "test",
             ["Modules:Community:Operations:Keys:test"] = CommunityKey,
-            ["Modules:Community:KeyRingPath"] = CommunityKeyRingPath
+            ["Modules:Community:KeyRingPath"] = CommunityKeyRingPath,
+            ["Modules:Messaging:Realtime:MaxConnectionsPerUser"] = "128",
+            ["Modules:Messaging:RateLimits:ConnectPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:MessageWritesPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:MessageReadsPerMinute"] = "2000",
+            ["Modules:Messaging:RateLimits:ReactionWritesPerMinute"] = "1000",
+            ["Modules:Messaging:RateLimits:ReactionReadsPerMinute"] = "2000"
         })));
         builder.ConfigureServices((context, services) =>
         {
@@ -47,9 +53,17 @@ public sealed class SCDCWebApplicationFactory : WebApplicationFactory<ApiProgram
                 var messaging = options.CustomizeProblemDetails;
                 options.CustomizeProblemDetails = context =>
                 {
-                    if (context.HttpContext.Request.Path.StartsWithSegments("/api/v1/servers")
-                        || context.HttpContext.Request.Path.StartsWithSegments("/api/v1/invites")
-                        || context.HttpContext.Request.Path.StartsWithSegments("/api/v1/member-invitations"))
+                    var path = context.HttpContext.Request.Path;
+                    var segments = path.Value?.Trim('/').Split('/');
+                    var isChannelMessages = segments is { Length: >= 7 }
+                        && segments[0].Equals("api", StringComparison.OrdinalIgnoreCase)
+                        && segments[1].Equals("v1", StringComparison.OrdinalIgnoreCase)
+                        && segments[2].Equals("servers", StringComparison.OrdinalIgnoreCase)
+                        && segments[4].Equals("channels", StringComparison.OrdinalIgnoreCase)
+                        && segments[6].Equals("messages", StringComparison.OrdinalIgnoreCase);
+                    if ((path.StartsWithSegments("/api/v1/servers") && !isChannelMessages)
+                        || path.StartsWithSegments("/api/v1/invites")
+                        || path.StartsWithSegments("/api/v1/member-invitations"))
                         CommunityApi::SCDC.Community.Api.Errors.ApiProblemDetailsFactory.Enrich(context.ProblemDetails, context.HttpContext);
                     else messaging?.Invoke(context);
                 };

@@ -25,7 +25,7 @@ Phạm vi v1 gồm:
 |---|---|
 | [Tài khoản](docs/features/accounts/README.md) | Đăng ký, xác minh email, đăng nhập và quản lý hồ sơ, mật khẩu, phiên đăng nhập. |
 | [Cộng đồng](docs/features/community/README.md) | Tạo và tham gia server. Quản lý thành viên, phòng và quyền truy cập. |
-| [Nhắn tin](docs/features/messaging/README.md) | Nhắn riêng giữa hai người hoặc trao đổi trong phòng. Xem lịch sử, sửa và xóa tin nhắn. |
+| [Nhắn tin](docs/features/messaging/README.md) | Gửi văn bản và ảnh trong chat riêng, nhóm và phòng cộng đồng. Xem lịch sử, sửa tin văn bản và xóa tin nhắn. |
 | [Thoại và video](docs/features/media/README.md) | Gọi riêng hoặc tham gia phòng thoại. Sử dụng micro, camera và chia sẻ màn hình. |
 
 ## Phân công và phần bổ sung
@@ -49,7 +49,7 @@ Phân công hiện hành nằm tại [kế hoạch](docs/project/planning.md#tea
 | [CI](.github/workflows/ci.yml) | Build và chạy test backend, frontend trên mỗi pull request; [hướng dẫn](docs/guides/continuous-integration.md). |
 | [docs](docs/README.md) | Tài liệu sản phẩm, thiết kế hệ thống và hướng dẫn làm việc. |
 
-Backend hiện có ba host nghiệp vụ Identity, Community và Messaging, mỗi service dùng database riêng trên dev. Messaging đã chuyển sang `scdc_messaging` ngày 2026-11-29; nguồn `scdc_chat/messaging` giữ dữ liệu và khóa tài khoản ghi cũ. Code đã vào main qua [PR #64](https://github.com/Chyeonma/scdc/pull/64); xem [hồ sơ](docs/records/verification/architecture/s3-07-s3-08-2026-11-29.md). Media chưa tích hợp vào `main`. [Kiến trúc hiện tại](docs/system/architecture.md#current) phân biệt phần đã chạy với [mục tiêu bốn service v1](docs/system/architecture.md#target).
+Môi trường phát triển mặc định chạy Identity, Community, Messaging và [Moderation](services/Moderation/README.md). Media dùng LiveKit Cloud và được bật riêng. Messaging dùng database `scdc_messaging`; nguồn `scdc_chat/messaging` lưu dữ liệu cũ phục vụ cutover. Xem [kiến trúc hiện tại](docs/system/architecture.md#current).
 
 ## Khởi chạy
 
@@ -61,8 +61,25 @@ make setup
 
 Mặc định dùng Podman; Docker dùng `make setup ENGINE=docker`. Lệnh tự tạo `.env` khi chưa có, build, khởi chạy và kiểm tra stack; Luồng setup tạo khóa, chuẩn bị DB và kiểm tra cutover trước khi bật ứng dụng. Các lần sau dùng `make up`; `make down` giữ dữ liệu. Chi tiết tại [hướng dẫn dựng môi trường tối thiểu](docs/guides/development.md#setup).
 
+Tại http://localhost:3000, AI tự kiểm tra văn bản, ảnh và chữ trong ảnh. Lần đầu, nếu thiếu mô hình trong `.local/ai/models`, Compose cần Internet để tải dữ liệu, chuẩn bị OCR và huấn luyện bộ phân loại văn bản. Bước này có thể mất nhiều phút. Những lần sau hệ thống dùng lại mô hình có sẵn.
+
+### Windows với Docker Desktop
+
+Chọn Linux containers trong Docker Desktop. Cài Python 3 và thêm OpenSSL vào `PATH`. Nếu dùng OpenSSL của Git for Windows, thêm thư mục `mingw64\bin` trong nơi cài Git.
+
+```powershell
+$env:ENGINE = "docker"
+python ops/compose.py init
+python ops/compose.py setup
+python ops/compose.py check
+```
+
+Mở [http://localhost:3000](http://localhost:3000). Bản dựng mặc định dùng các cổng host 3000, 3443, 5027, 5028, 5080, 5432 và 5433. Máy khác cần tự tạo `.env`, khóa và volume riêng bằng các lệnh trên.
+
+Sau khi pull trên máy đã có dữ liệu, chạy `python ops/compose.py build`, `python ops/compose.py migrate` rồi `python ops/compose.py up` với cùng project Docker, `.env` và volume. Bước `migrate` mã hóa các tin nhắn cũ trong database đang phục vụ.
+
 Giá trị cấu hình container nằm trong file `compose*.env` của từng service; xem [cấu hình theo owner](ops/README.md#service-configuration). Các lệnh Compose chạy từ gốc repo. `make setup` ghép `compose.yaml` với `compose.dev.yaml`, gọi công cụ chuẩn bị riêng; `make up` chỉ mở ứng dụng sau preflight. Xem [cách tổ chức Compose](ops/README.md). Script kiểm thử tự chọn file trong `tests/compose/`. Cách bật email và chạy các cấu hình bổ sung trong `ops/compose/` nằm trong [hướng dẫn phát triển](docs/guides/development.md#setup) và README của từng service.
 
 ### Chạy AI và gọi nhóm cùng lúc
 
-Chuẩn bị [mô hình kiểm duyệt](services/Moderation/README.md) và [cấu hình LiveKit Cloud](services/Media/README.md). Tại thư mục gốc, chạy `MEDIA_CLOUD=1 ./scripts/ai-local.sh setup` rồi mở http://localhost:3001. Xem [cách chạy lại và chuyển chế độ](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).
+Sau khi [cấu hình LiveKit Cloud](services/Media/README.md), chạy `make setup ENGINE=docker MEDIA_CLOUD=1` rồi mở http://localhost:3000. Giữ `MEDIA_CLOUD=1` cho các lệnh tiếp theo. Nếu đang dùng project riêng ở cổng 3001, xem [hướng dẫn cho project scdc-ai](services/Moderation/README.md#chạy-ai-cùng-gọi-nhóm).

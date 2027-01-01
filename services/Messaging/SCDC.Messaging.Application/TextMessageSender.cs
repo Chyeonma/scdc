@@ -14,13 +14,18 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
         for (var attempt = 0; ; attempt++)
         {
             try { return await SendOnceAsync(command, cancellationToken); }
+            catch (MessagingTransactionTimeoutException) when (attempt == 0 && !cancellationToken.IsCancellationRequested)
+            {
+                // SQLSTATE 25P04 confirms the transaction was aborted. Keep the client ID.
+                data.ClearChanges();
+            }
             catch (MessagingLockContentionException) when (attempt < 2)
             {
                 // PostgreSQL confirmed a lock timeout and rolled the transaction back.
                 // Re-read hints and acquire a fresh permit; never retry ambiguous connection/commit failures.
                 data.ClearChanges();
             }
-            catch (MessagingLockContentionException) { return Unavailable(); }
+            catch (MessagingUnavailableException) { return Unavailable(); }
         }
     }
 
@@ -78,8 +83,7 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
             if (validated.Error is not null) return Fail(validated.Error);
             var content = validated.Content!;
             // NUL is excluded by TextContent. Preserve fingerprints for all existing text-only sends.
-            var fingerprintInput = command.Image is null ? content
-                : content + "\0" + Convert.ToHexString(SHA256.HashData(command.Image));
+            var fingerprintInput = Review.FingerprintInput(content, command.Image);
             var operation = await data.ReadSendOperationAsync(command.ConversationId, command.ActorId, command.ClientMessageId, cancellationToken);
             TextMessage message;
             MessageReply? reply = null;
@@ -159,7 +163,6 @@ internal sealed class TextMessageSender(IMessageData data, IMessagingAuthority a
 
         }
         catch (MessagingAccessFailure e) { return Fail(e.Error); }
-        catch (MessagingUnavailableException e) when (e is not MessagingLockContentionException) { return Unavailable(); }
     }
     private static Result<MessageResponse> Fail(Error error) => Result.Failure<MessageResponse>(error);
     private static Result<MessageResponse> NotFound() => Fail(Error.NotFound("RESOURCE_NOT_FOUND", "The requested conversation is not available."));

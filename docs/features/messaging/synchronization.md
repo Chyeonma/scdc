@@ -2,7 +2,7 @@
 
 Trang này mô tả cách client tải lịch sử tin, nhận tin mới qua realtime, bù dữ liệu khi kết nối lại, và cách server ngừng gửi tin khi người dùng mất quyền. Áp dụng chung cho DM và tin phòng.
 
-**Trạng thái:** DM trong nền `900e226` đã có đủ: lịch sử có cursor, Hub, worker outbox, tự kết nối lại và bù nhiều trang, tải lại các trang tin cũ. Bằng chứng xem [DM-MVP](../../records/verification/messaging/DM-MVP.md) và [kiểm tra hợp nhất 2026-10-13](../../records/verification/messaging/merge-2026-10-13.md). Đây là bằng chứng trên một ứng dụng duy nhất; tin phòng và cơ chế giữa các service v1 chưa có.
+**Trạng thái:** DM trong nền `900e226` đã có đủ: lịch sử có cursor, Hub, worker outbox, tự kết nối lại và bù nhiều trang, tải lại các trang tin cũ ([DM-MVP](../../records/verification/messaging/DM-MVP.md), [kiểm tra hợp nhất 2026-10-13](../../records/verification/messaging/merge-2026-10-13.md)). Trên nhánh v1 `feat/channel-messaging`, tin phòng đã có lịch sử có cursor, `SubscribeChannel`/`UnsubscribeChannel`, worker outbox `ChannelMessageChanged` và bù nhiều trang khi kết nối lại qua mTLS giữa các service ([hồ sơ COM-W04](../../records/verification/messaging/com-w04-2026-12-02.md)).
 
 Quyền DM xem [nhắn tin riêng](direct-messaging.md#permissions). Tin phòng kiểm tra thêm phòng và epoch thành viên, xem [tin phòng](channel-messaging.md#channel-admission).
 

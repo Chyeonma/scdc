@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using SCDC.Messaging.Domain;
+using SCDC.Messaging.Infrastructure.Security;
 
 namespace SCDC.Messaging.Infrastructure.Persistence;
 
-internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> options) : DbContext(options)
+internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> options, MessageContentEncryption encryption) : DbContext(options)
 {
+    internal MessageContentEncryption ContentEncryption => encryption;
     public DbSet<ChatSpace> Spaces => Set<ChatSpace>();
     public DbSet<DirectConversation> DirectConversations => Set<DirectConversation>();
     public DbSet<GroupConversation> GroupConversations => Set<GroupConversation>();
@@ -72,7 +75,8 @@ internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> op
         message.Property(m => m.ConversationSequence).HasColumnName("conversation_sequence");
         message.Property(m => m.Version).HasColumnName("version");
         message.Property(m => m.Metadata).HasColumnName("metadata").HasColumnType("jsonb");
-        message.Property(m => m.Content).HasColumnName("content");
+        message.Property(m => m.Content).HasColumnName("content")
+            .HasConversion(value => encryption.Protect(value!), value => encryption.Unprotect(value!));
         message.Property(m => m.ReplyToMessageId).HasColumnName("reply_to_message_id");
         message.Property(m => m.CreatedAt).HasColumnName("created_at");
         message.Property(m => m.EditedAt).HasColumnName("edited_at");
@@ -102,4 +106,10 @@ internal sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> op
         outbox.Property(o => o.OccurredAt).HasColumnName("occurred_at");
         outbox.Property(o => o.AvailableAt).HasColumnName("available_at");
     }
+}
+
+internal sealed class MessagingModelCacheKeyFactory : IModelCacheKeyFactory
+{
+    public object Create(DbContext context, bool designTime) =>
+        (context.GetType(), (context as MessagingDbContext)?.ContentEncryption, designTime);
 }

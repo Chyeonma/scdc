@@ -65,6 +65,11 @@ export function getChannelOperation(actorId, serverId, clientOperationId, signal
 export function updateChannel(actorId, serverId, channelId, body, signal, actorMembershipId) {
   return api(channelPath(serverId, channelId), { actorId, method: 'PATCH', body, signal, retry: false, actorMembershipId });
 }
+export function deleteChannel(actorId, serverId, channelId, expectedVersion, signal, actorMembershipId) {
+  return api(`${channelPath(serverId, channelId)}?${new URLSearchParams({ expectedVersion })}`, {
+    actorId, method: 'DELETE', signal, retry: false, actorMembershipId, expectedStatus: 204,
+  });
+}
 export function getChannelAccess(actorId, serverId, channelId, signal) {
   return api(`${channelPath(serverId, channelId)}/access`, { actorId, signal });
 }
@@ -74,4 +79,44 @@ export function replaceChannelAccess(actorId, serverId, channelId, body, signal,
 
 export function getAccessChange(actorId, serverId, operationId, signal) {
   return api(`/servers/${encodeURIComponent(serverId)}/access-operations/${encodeURIComponent(operationId)}`, { actorId, signal });
+}
+
+export function getChannelMessages(actorId, serverId, channelId, { before = null, after = null, through = null, limit = 50, signal } = {}) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  for (const [key, value] of Object.entries({ before, after, through })) {
+    if (value !== null && value !== undefined) query.set(key, value);
+  }
+  return api(`${channelPath(serverId, channelId)}/messages?${query}`, { actorId, signal });
+}
+
+export function sendChannelMessage(actorId, serverId, channelId, clientMessageId, content, { signal, image, confirmed } = {}) {
+  // Never automatically retry message POSTs; only explicit user retry reuses clientMessageId.
+  return api(`${channelPath(serverId, channelId)}/messages`, {
+    actorId,
+    method: 'POST',
+    body: { clientMessageId, content, image, confirmed },
+    signal,
+    retry: false,
+  });
+}
+
+export function editChannelMessage(actorId, serverId, channelId, messageId, content, expectedVersion, { signal, confirmed } = {}) {
+  // Never automatically retry message PATCH mutations; reconcile state on uncertain/conflict outcomes.
+  return api(`${channelPath(serverId, channelId)}/messages/${encodeURIComponent(messageId)}`, {
+    actorId,
+    method: 'PATCH',
+    body: { content, expectedVersion, confirmed },
+    signal,
+    retry: false,
+  });
+}
+
+export function deleteChannelMessage(actorId, serverId, channelId, messageId, expectedVersion, { signal } = {}) {
+  const query = new URLSearchParams({ expectedVersion: String(expectedVersion) });
+  return api(`${channelPath(serverId, channelId)}/messages/${encodeURIComponent(messageId)}?${query}`, {
+    actorId,
+    method: 'DELETE',
+    signal,
+    retry: false,
+  });
 }

@@ -39,7 +39,7 @@ def initialize(directory, env_file):
             raise ValueError('Media secret files must not be symlinks')
         if not target.exists():
             descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-            with os.fdopen(descriptor, 'w') as output:
+            with os.fdopen(descriptor, 'w', encoding="utf-8", newline="\n") as output:
                 output.write(secrets.token_hex(32))
         if len(target.read_text().strip()) < 32:
             raise ValueError('Existing Media database credential is invalid; restore it instead of rotating it')
@@ -52,7 +52,7 @@ def initialize(directory, env_file):
             continue
         temporary = directory / (name + '.new-' + secrets.token_hex(6))
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-        with os.fdopen(descriptor, 'w') as output:
+        with os.fdopen(descriptor, 'w', encoding="utf-8", newline="\n") as output:
             output.write(value)
         os.replace(temporary, target)
 

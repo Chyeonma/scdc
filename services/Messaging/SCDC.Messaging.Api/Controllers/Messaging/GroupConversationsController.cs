@@ -11,7 +11,7 @@ namespace SCDC.Messaging.Api.Controllers.Messaging;
 [Authorize]
 [Route("api/v1/group-conversations")]
 public sealed class GroupConversationsController(CreateGroupHandler create, ListGroupsHandler list,
-    ITextMessageSender sender, IMessageHistory history, IMessageMutator mutator)
+    ManageGroupHandler manage, ITextMessageSender sender, IMessageHistory history, IMessageMutator mutator)
     : ConversationMessagesController(sender, history, mutator)
 {
     protected override ConversationKind Kind => ConversationKind.Group;
@@ -30,8 +30,17 @@ public sealed class GroupConversationsController(CreateGroupHandler create, List
         CancellationToken token = default) =>
         FromResult(await list.HandleAsync(new(Actor(), limit, cursor), token));
 
+    [HttpPatch("{id:guid}")]
+    public async Task<ActionResult<GroupSummary>> Rename(Guid id, RenameGroupRequest request, CancellationToken token) =>
+        FromResult(await manage.RenameAsync(Actor(), id, request.Name, request.ExpectedName, token));
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken token) =>
+        FromNoContentResult(await manage.DeleteAsync(Actor(), id, token));
+
     private AuthenticatedSession Actor() => new(User.GetUserId(), User.GetSessionId(),
         Guid.Parse(User.FindFirst("sst")!.Value), User.GetAccessExpiresAt());
 }
 
 public sealed record CreateGroupRequest(Guid Id, string? Name, IReadOnlyList<Guid>? MemberIds);
+public sealed record RenameGroupRequest(string? Name, string? ExpectedName);

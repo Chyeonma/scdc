@@ -1,12 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getAccessToken, getDirectMessages, sendDirectMessage, editDirectMessage, deleteDirectMessage,
-  getGroupMessageLikes, setGroupMessageLike, sessionStore } from '../api.js';
+import { getAccessToken, getDirectMessages, sendDirectMessage, editDirectMessage, deleteDirectMessage, sessionStore } from '../api.js';
 import { validateDmText } from '../dmTextPolicy.js';
 import { mergeDmLatestPage, mergeDmMessages } from '../dmHistory.js';
+import { MessageActions, MessageReactions } from './MessageActions.jsx';
+import { TypingIndicator, useTypingUsers } from './TypingIndicator.jsx';
+import { useMessageReactions } from '../useMessageReactions.js';
 import { createDmOperation, sendDmOperation } from '../dmSendOperation.js';
 import { createDmRealtime } from '../dmRealtime.js';
 import { recoverDmHistory } from '../dmRecovery.js';
-import { ModeratedContent, ImagePicker, guarded, hasImage } from './ModeratedContent.jsx';
+import { ModeratedContent, ImagePicker, guarded, hasImage, moderationErrors } from './ModeratedContent.jsx';
 import { initials } from './ServerRail.jsx';
 
 const dayFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full' });
@@ -17,38 +19,23 @@ function messageDay(value) {
   return Number.isFinite(time) ? dayFormat.format(time) : null;
 }
 
-function mergeLikes(state, rows, revision) {
-  const result = { ...state.likes };
-  for (const row of rows) {
-    if (row.likes && (result[row.id]?.revision ?? -1) <= revision)
-      result[row.id] = { ...row.likes, revision };
-  }
-  return result;
-}
-
 const errors = {
-  CONFIRMATION_REQUIRED: 'Nội dung có thể nhạy cảm. Bạn có muốn gửi kèm cảnh báo?',
-  CONTENT_REJECTED: 'Không thể gửi nội dung này. Hãy kiểm tra lại tin nhắn hoặc ảnh.',
-  MODERATION_UNAVAILABLE: 'Chưa kiểm tra được nội dung. Hãy thử lại sau.',
-  INVALID_IMAGE: 'Ảnh không hợp lệ. Hãy chọn ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB.',
+  ...moderationErrors,
   CONTENT_EMPTY: 'Nhập nội dung có ký tự hiển thị.',
   CONTENT_INVALID: 'Nội dung chứa Unicode không hợp lệ hoặc NUL.',
   CONTENT_TOO_LONG: 'Nội dung vượt quá 2.000 đơn vị UTF-16.',
 };
 
 // Mounted once per actor. All drafts and operation states live only in memory.
-export function DmChat({ actorId, author, conversation, groupMode, threadOpen, onStart, onOpenProfile, onCommitted, onConnectionState }) {
+export function DmChat({ actorId, author, conversation, groupMode, threadOpen, onStart, onOpenProfile, notify, onCommitted, onConnectionState }) {
   const [spaces, setSpaces] = useState({});
   const spacesRef = useRef({});
   const active = useRef(true);
   const requests = useRef(new Set());
-  const pendingLikes = useRef(new Map());
-  const likesRevision = useRef(0);
-  const typingTimers = useRef(new Map());
-  const [typingUsers, setTypingUsers] = useState([]);
   const locked = useRef(new Map());
   const historyRequest = useRef(null);
   const historyGeneration = useRef(0);
+  const inFlightLatest = useRef(null);
   const timeline = useRef(null);
   const composer = useRef(null);
   const scrollChange = useRef(null);
@@ -60,9 +47,11 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
   const [connectionState, setConnectionState] = useState('offline');
   const [connectAttempt, setConnectAttempt] = useState(0);
   const id = conversation?.id;
+  const { users: typingUsers, clearTyping, resetTyping, receiveTyping } = useTypingUsers(id, actorId);
   const group = conversation?.spaceType === 2;
   const selectedId = useRef(id); selectedId.current = id;
   const state = spaces[id] || { draft: '', rows: [] };
+  const reactions = useMessageReactions(id ? `/${group ? 'group-conversations' : 'direct-conversations'}/${encodeURIComponent(id)}/messages` : null, actorId, state.rows);
   const validation = validateDmText(state.image && !state.draft.trim() ? '[Ảnh]' : state.draft);
   const peerUnavailable = conversation?.user?.availability === 'unavailable';
   const update = (space, change) => {
@@ -70,56 +59,19 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
     spacesRef.current = next; setSpaces(next);
   };
 
-  function clearTyping(userId) {
-    clearTimeout(typingTimers.current.get(userId));
-    typingTimers.current.delete(userId);
-    setTypingUsers(users => users.includes(userId) ? users.filter(user => user !== userId) : users);
-  }
-
-  async function changeLikes(space, messageId, liked) {
-    const key = `${space}/${messageId}`;
-    const mutation = liked !== undefined;
-    const existing = pendingLikes.current.get(key);
-    if (existing) {
-      if (!mutation) { existing.refresh = true; return; }
-      if (existing.mutation) return;
-      existing.controller.abort();
-    }
-    const controller = new AbortController();
-    const task = { controller, mutation, refresh: false };
-    requests.current.add(controller);
-    pendingLikes.current.set(key, task);
-    const options = { signal: controller.signal, expectedActorId: actorId };
-    if (mutation) update(space, s => ({ ...s, likeBusy: { ...s.likeBusy, [messageId]: true }, mutationError: null }));
-    try {
-      const result = mutation
-        ? await setGroupMessageLike(space, messageId, liked, options)
-        : await getGroupMessageLikes(space, messageId, options);
-      if (!active.current || controller.signal.aborted) return;
-      const revision = ++likesRevision.current;
-      update(space, s => ({ ...s, likes: { ...s.likes, [messageId]: { ...result, revision } } }));
-    } catch {
-      if (mutation && active.current && !controller.signal.aborted)
-        update(space, s => ({ ...s, mutationError: 'Không lưu được lượt thích. Hãy thử lại.' }));
-    } finally {
-      requests.current.delete(controller);
-      if (pendingLikes.current.get(key) === task) pendingLikes.current.delete(key);
-      if (mutation && active.current) update(space, s => ({ ...s, likeBusy: { ...s.likeBusy, [messageId]: false } }));
-      if (task.refresh && active.current && !controller.signal.aborted && selectedId.current === space)
-        void changeLikes(space, messageId);
-    }
-  }
   useEffect(() => {
     active.current = true;
     const live = createDmRealtime({ getToken: getAccessToken,
       isCurrent: () => active.current && sessionStore.getSnapshot()?.user?.id === actorId,
-      onState: status => { setConnectionState(status); onConnectionState?.(status); },
+      onState: status => {
+        if (status === 'offline') resetTyping();
+        setConnectionState(status);
+        onConnectionState?.(status);
+      },
       onProblem: problem => update(problem.conversationId, s => ({ ...s, realtimeError: problem.errorCode })),
       onRevoked: event => {
         historyGeneration.current++; historyRequest.current?.abort();
-        typingTimers.current.forEach(timer => clearTimeout(timer));
-        typingTimers.current.clear();
-        setTypingUsers([]);
+        resetTyping();
         if (event.scope === 'conversation') update(event.conversationId, () => ({ draft: '', rows: [], historyError: 'RESOURCE_NOT_FOUND' }));
         else {
           requests.current.forEach(request => request.abort()); spacesRef.current = {}; setSpaces({});
@@ -137,30 +89,52 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
   }, []);
 
   useEffect(() => {
-    setTypingUsers([]);
+    inFlightLatest.current = null;
+    if (id && !spacesRef.current[id]?.historyLoaded) {
+      void loadHistory(false);
+    }
     void realtime.current?.select(id, {
-      loadHistory: () => loadHistory(false),
+      loadHistory: () => loadHistory(false, { silent: Boolean(spacesRef.current[id]?.historyLoaded) }),
       onMessage: event => {
         if (event.message.author?.id === actorId && locked.current.get(id) === event.message.clientMessageId) locked.current.delete(id);
         update(id, s => ({ ...s, rows: mergeDmMessages(s.rows, [event.message]) }));
-        if (group) clearTyping(event.message.author?.id);
+        clearTyping(event.message.author?.id);
         onCommitted?.();
       },
-      onTyping: group ? ({ userId }) => {
-        if (userId === actorId) return;
-        clearTimeout(typingTimers.current.get(userId));
-        typingTimers.current.set(userId, setTimeout(() => clearTyping(userId), 4600));
-        setTypingUsers(users => users.includes(userId) ? users : [...users, userId]);
-      } : undefined,
-      onLikesChanged: group ? ({ messageId }) => void changeLikes(id, messageId) : undefined,
+      group,
+      onTyping: receiveTyping,
+      onLikesChanged: group ? (event) => void reactions.refreshNow.current?.(event?.messageId) : undefined,
+      onReactionsChanged: (event) => void reactions.refreshNow.current?.(event?.messageId),
     });
     return () => {
       historyGeneration.current++;
+      inFlightLatest.current = null;
       historyRequest.current?.abort();
-      typingTimers.current.forEach(timer => clearTimeout(timer));
-      typingTimers.current.clear();
     };
   }, [id, actorId, group, connectAttempt]);
+
+  useEffect(() => {
+    if (!id) return undefined;
+    const poll = (recoveryOnly) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const cached = spacesRef.current[id];
+      if (!cached || cached.historyLoading || cached.historyError === 'RESOURCE_NOT_FOUND' || locked.current.has(id)) return;
+      const needsRecovery = !cached.historyLoaded || Boolean(cached.historyError) || connectionState !== 'online';
+      if (recoveryOnly && !needsRecovery) return;
+      void loadHistory(false, { silent: true });
+    };
+    const fastTimer = window.setInterval(() => poll(true), 3500);
+    const steadyTimer = window.setInterval(() => poll(false), 12000);
+    const onWake = () => poll(false);
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearInterval(fastTimer);
+      window.clearInterval(steadyTimer);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+    };
+  }, [id, actorId, group, connectionState]);
   useLayoutEffect(() => {
     const change = scrollChange.current;
     const node = timeline.current;
@@ -184,53 +158,66 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
     setShowLatest(distance > 220);
   }
 
-  async function loadHistory(older) {
+  async function loadHistory(older, { silent = false } = {}) {
     const space = id;
     const cached = spacesRef.current[space] || { rows: [] };
     if (!space || older && (!cached.nextCursor || cached.historyLoading)) return false;
+    if (!older && inFlightLatest.current
+      && inFlightLatest.current.space === space
+      && inFlightLatest.current.generation === historyGeneration.current) {
+      return inFlightLatest.current.promise;
+    }
+    if (silent && cached.historyLoading) return false;
     historyRequest.current?.abort();
     const generation = ++historyGeneration.current;
     const request = new AbortController(); historyRequest.current = request; requests.current.add(request);
-    const reactionSnapshot = ++likesRevision.current;
     const beforeScroll = older && timeline.current ? { top: timeline.current.scrollTop, height: timeline.current.scrollHeight } : null;
-    update(space, s => ({ ...s, historyLoading: true, historyError: null }));
-    try {
-      const current = () => active.current && !request.signal.aborted && generation === historyGeneration.current
-        && sessionStore.getSnapshot()?.user?.id === actorId;
-      if (!older && cached.historyLoaded) {
-        const done = await recoverDmHistory({ cache: cached, isCurrent: current,
-          read: parameters => getDirectMessages(space, { ...parameters, group, signal: request.signal, expectedActorId: actorId }),
-          merge: items => {
-            if (items.some(m => m.author?.id === actorId && m.clientMessageId === locked.current.get(space))) locked.current.delete(space);
-            update(space, s => ({ ...s, rows: mergeDmMessages(s.rows, items),
-              likes: group ? mergeLikes(s, items, reactionSnapshot) : s.likes }));
-          },
-          progress: progress => update(space, s => ({ ...s, ...progress })),
-        });
-        if (!done || !current()) return false;
-        update(space, s => ({ ...s, historyLoading: false, historyError: null, realtimeError: null }));
+    if (!silent) update(space, s => ({ ...s, historyLoading: true, historyError: null }));
+    const execute = async () => {
+      try {
+        const current = () => active.current && !request.signal.aborted && generation === historyGeneration.current
+          && sessionStore.getSnapshot()?.user?.id === actorId;
+        if (!older && cached.historyLoaded) {
+          const done = await recoverDmHistory({ cache: cached, isCurrent: current,
+            read: parameters => getDirectMessages(space, { ...parameters, group, signal: request.signal, expectedActorId: actorId }),
+            merge: items => {
+              if (items.some(m => m.author?.id === actorId && m.clientMessageId === locked.current.get(space))) locked.current.delete(space);
+              update(space, s => ({ ...s, rows: mergeDmMessages(s.rows, items) }));
+            },
+            progress: progress => update(space, s => ({ ...s, ...progress })),
+          });
+          if (!done || !current()) return false;
+          update(space, s => ({ ...s, historyLoading: false, historyError: null, realtimeError: null }));
+          return true;
+        }
+        const page = await getDirectMessages(space, { before: older ? cached.nextCursor : null,
+          group, signal: request.signal, expectedActorId: actorId });
+        if (!active.current || request.signal.aborted || generation !== historyGeneration.current
+          || sessionStore.getSnapshot()?.user?.id !== actorId) return false;
+        const node = timeline.current;
+        scrollChange.current = { id: space, older, top: beforeScroll?.top ?? node?.scrollTop ?? 0,
+          height: beforeScroll?.height ?? node?.scrollHeight ?? 0 };
+        update(space, s => ({ ...s, rows: older ? mergeDmMessages(s.rows, page.items) : mergeDmLatestPage(s.rows, page),
+          nextCursor: page.nextCursor, resumeCursor: older ? s.resumeCursor : page.resumeCursor,
+          throughSequence: page.throughSequence, historyLoading: false, historyLoaded: true, historyError: null, realtimeError: null }));
+        if (!older) realtime.current?.flush();
         return true;
-      }
-      const page = await getDirectMessages(space, { before: older ? cached.nextCursor : null,
-        group, signal: request.signal, expectedActorId: actorId });
-      if (!active.current || request.signal.aborted || generation !== historyGeneration.current
-        || sessionStore.getSnapshot()?.user?.id !== actorId) return false;
-      const node = timeline.current;
-      scrollChange.current = { id: space, older, top: beforeScroll?.top ?? node?.scrollTop ?? 0,
-        height: beforeScroll?.height ?? node?.scrollHeight ?? 0 };
-      update(space, s => ({ ...s, rows: older ? mergeDmMessages(s.rows, page.items) : mergeDmLatestPage(s.rows, page),
-        likes: group ? mergeLikes(s, page.items, reactionSnapshot) : s.likes,
-        nextCursor: page.nextCursor, resumeCursor: older ? s.resumeCursor : page.resumeCursor,
-        throughSequence: page.throughSequence, historyLoading: false, historyLoaded: true, historyError: null, realtimeError: null }));
-      if (!older) realtime.current?.flush();
-      return true;
-    } catch (error) {
-      if (!active.current || request.signal.aborted || generation !== historyGeneration.current) return;
-      if (beforeScroll) scrollChange.current = { id: space, older: true, ...beforeScroll };
-      update(space, s => ({ ...s, historyLoading: false, historyError: error?.problem?.errorCode
-        || error?.errorCode || 'Không tải được lịch sử.', failedOlder: older }));
-      return false;
-    } finally { requests.current.delete(request); }
+      } catch (error) {
+        if (!active.current || request.signal.aborted || generation !== historyGeneration.current) return;
+        if (beforeScroll) scrollChange.current = { id: space, older: true, ...beforeScroll };
+        update(space, s => ({ ...s, historyLoading: false, historyError: error?.problem?.errorCode
+          || error?.errorCode || 'Không tải được lịch sử.', failedOlder: older }));
+        return false;
+      } finally { requests.current.delete(request); }
+    };
+    if (!older) {
+      const promise = execute().finally(() => {
+        if (inFlightLatest.current?.promise === promise) inFlightLatest.current = null;
+      });
+      inFlightLatest.current = { space, generation, promise };
+      return promise;
+    }
+    return execute();
   }
 
   async function send(existing = null, confirmed = false) {
@@ -316,19 +303,15 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
   </div>;
   const busy = state.rows.some(row => row.status === 'sending');
   const unresolved = state.rows.some(row => row.status === 'error');
-  const typingName = typingUsers.length === 1
-    ? state.rows.find(row => row.author?.id === typingUsers[0])?.author?.displayName
-    : null;
   function selectReply(row) {
-    update(id, s => ({ ...s, actionMenu: null, replyDraft: {
+    update(id, s => ({ ...s, replyDraft: {
       id: row.id, authorUserId: row.author?.id, authorName: row.author?.displayName || row.author?.username,
       content: guarded(row) ? 'Nội dung có cảnh báo' : row.content,
     }, draftRevision: (s.draftRevision || 0) + 1 }));
     composer.current?.focus();
   }
   return <>
-    <div className="dm-history-actions"><span role="status" className="dm-connection-state" data-state={connectionState}>
-        {connectionState === 'online' ? 'Đã kết nối cập nhật' : connectionState === 'connecting' ? 'Đang kết nối cập nhật…' : connectionState === 'recovering' ? 'Đang đồng bộ tin nhắn…' : 'Chưa kết nối cập nhật'}</span>
+    <div className="dm-history-actions">
         {connectionState === 'offline' && <button type="button" onClick={() => setConnectAttempt(n => n + 1)}>Kết nối lại</button>}
         <button type="button" className="chat-tool" aria-label="Làm mới tin nhắn" title="Làm mới tin nhắn"
           disabled={state.historyLoading} onClick={() => loadHistory(false)}>↻</button>
@@ -338,6 +321,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
         {state.nextCursor && <button className="chat-load-older" type="button" disabled={state.historyLoading} onClick={() => loadHistory(true)}>Tải tin cũ hơn</button>}
         {state.realtimeError && <p className="chat-notice" role="alert">Không mở được kết nối cập nhật ({state.realtimeError}).</p>}
         {state.mutationError && <p className="chat-notice" role="alert">{state.mutationError}</p>}
+        {reactions.error && <p className="chat-notice" role="alert">{reactions.error}</p>}
         {state.historyError && <div className="chat-notice" role="alert">Không tải được lịch sử ({state.historyError}). Tin đang xem được giữ lại.
           <button type="button" onClick={() => loadHistory(state.historyError === 'CURSOR_INVALID' ? false : state.failedOlder)}>Thử tải lại</button></div>}
         {state.rows.length === 0 && !state.historyError && !state.realtimeError && <div className="timeline-empty chat-empty">
@@ -348,9 +332,10 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
         <div className="chat-message-list">
           {state.rows.map((row, index) => {
             const mine = row.author?.id === actorId;
-            const likes = state.likes?.[row.id];
             const actionable = row.id && !row.deletedAt;
-            const actionsOpen = state.actionMenu === row.id;
+            const react = actionable && !mine ? emoji => void reactions.toggle(row, emoji) : undefined;
+            const reactionValues = reactions.values[row.id];
+            const reactionBusy = reactions.busy?.has(row.id);
             const name = row.author?.displayName || row.author?.username || 'Người dùng';
             const day = messageDay(row.createdAt);
             const newDay = day && day !== messageDay(state.rows[index - 1]?.createdAt);
@@ -364,25 +349,6 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
                   {row.author && <button className="chat-avatar chat-avatar-button" type="button" aria-label={`Xem hồ sơ ${name}`}
                     onClick={() => onOpenProfile(row.author)}>{initials(name)}</button>}
                   <div className="chat-message-body">
-                    {actionable && <div className="chat-message-menu" onBlur={event => {
-                      if (actionsOpen && !event.currentTarget.contains(event.relatedTarget))
-                        update(id, s => ({ ...s, actionMenu: null }));
-                    }}>
-                      <button type="button" className="chat-message-more" aria-label="Tùy chọn tin nhắn" aria-expanded={actionsOpen}
-                        onClick={() => update(id, s => ({ ...s, actionMenu: actionsOpen ? null : row.id }))}>⋯</button>
-                      <div role="group" aria-label="Thao tác tin nhắn" className={`chat-message-tools${actionsOpen ? ' is-open' : ''}`}>
-                        <button type="button" onClick={() => selectReply(row)}>Trả lời</button>
-                        {group && <button type="button" aria-label={likes?.likedByMe ? 'Bỏ thích tin nhắn' : 'Thích tin nhắn'}
-                          title={likes?.likedByMe ? 'Bỏ thích' : 'Thích'} aria-pressed={likes?.likedByMe ?? false}
-                          disabled={state.likeBusy?.[row.id]} onClick={() => void changeLikes(id, row.id, !likes?.likedByMe)}>👍</button>}
-                        {mine && <>
-                          {!hasImage(row) && <button type="button" disabled={!!state.mutationBusy} onClick={() => update(id, s => ({ ...s, actionMenu: null,
-                            edit: { id: row.id, text: row.content, version: row.version }, deleting: null, mutationError: null }))}>Sửa</button>}
-                          <button type="button" disabled={!!state.mutationBusy} onClick={() => update(id, s => ({ ...s, actionMenu: null,
-                            deleting: { id: row.id, version: row.version }, edit: null, mutationError: null }))}>Xóa</button>
-                        </>}
-                      </div>
-                    </div>}
                     <div className="chat-message-meta"><strong>{mine ? 'Bạn' : name}</strong>
                       {day && <time dateTime={row.createdAt}>{timeFormat.format(Date.parse(row.createdAt))}</time>}
                       {row.editedAt && !row.deletedAt && <small>Đã sửa</small>}
@@ -392,10 +358,20 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
                       <span>{replyText || 'Không có bản xem trước.'}</span>
                     </div>}
                     <ModeratedContent key={row.version} row={row} group={group} actorId={actorId} />
-                    {(mine || row.status !== 'sent' || (group && !row.deletedAt && likes?.count > 0)) && <div className="chat-message-footer">
-                      {group && !row.deletedAt && likes?.count > 0 && <span className="chat-like-count" aria-label={`${likes.count} lượt thích`}>👍 {likes.count}</span>}
+                    {(actionable || mine || row.status !== 'sent') && <div className="chat-message-footer">
+                      {actionable && <MessageReactions values={reactionValues} onReact={react} busy={reactionBusy} />}
                       {(mine || row.status !== 'sent') && <small role="status" className="chat-send-state">{row.status === 'sent' ? 'Đã gửi' : row.status === 'sending' ? 'Đang gửi…' : `Gửi chưa được xác nhận: ${row.error}`}</small>}
                       {row.status === 'error' && <button type="button" disabled={busy} onClick={() => send(row)}>Thử gửi lại</button>}
+                      {actionable && <MessageActions content={guarded(row) ? null : row.content} own={mine} notify={notify}
+                        onReply={mine ? undefined : () => selectReply(row)}
+                        onReact={react} reactions={reactionValues} reactionBusy={reactionBusy}
+                        mutationBusy={Boolean(state.mutationBusy)}
+                        onEdit={mine && !hasImage(row) ? () => update(id, s => ({ ...s,
+                          edit: { id: row.id, text: row.content, version: row.version }, deleting: null, mutationError: null,
+                        })) : undefined}
+                        onDelete={mine ? () => update(id, s => ({ ...s,
+                          deleting: { id: row.id, version: row.version }, edit: null, mutationError: null,
+                        })) : undefined} />}
                     </div>}
                     {state.edit && state.edit.id === row.id && !row.deletedAt && <div className="dm-message-editor">
                       <textarea aria-label="Sửa nội dung tin nhắn" autoFocus value={state.edit.text} disabled={!!state.mutationBusy}
@@ -429,12 +405,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
           ...s, replyDraft: null, draftRevision: (s.draftRevision || 0) + 1,
         }))}>×</button>
       </div>}
-      {group && <div className="chat-typing" role="status">
-        {typingUsers.length > 0 && <>
-          <span className="chat-typing__dots" aria-hidden="true"><i /><i /><i /></span>
-          <span>{typingName ? `${typingName} đang nhập` : typingUsers.length === 1 ? 'Có người đang nhập' : `${typingUsers.length} người đang nhập`}</span>
-        </>}
-      </div>}
+      <TypingIndicator users={typingUsers} rows={state.rows} peer={conversation.user} />
       {state.image && <div className="dm-image-draft">{state.image.name}
         <button type="button" disabled={busy} onClick={() => update(id, s => ({ ...s, image: null, confirmSend: false,
           draftRevision: (s.draftRevision || 0) + 1, validationError: null }))}>Bỏ ảnh</button>
@@ -447,7 +418,7 @@ export function DmChat({ actorId, author, conversation, groupMode, threadOpen, o
         value={state.draft} disabled={busy || peerUnavailable} onChange={e => {
           const draft = e.target.value;
           update(id, s => ({ ...s, draft, confirmSend: false, draftRevision: (s.draftRevision || 0) + 1, validationError: null }));
-          if (group && draft.trim()) realtime.current?.reportTyping(id);
+          if (draft.trim()) realtime.current?.reportTyping(id);
         }}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !composing.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !window.matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } }} />

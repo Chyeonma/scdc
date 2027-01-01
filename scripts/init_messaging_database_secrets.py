@@ -27,7 +27,7 @@ def initialize(directory: Path) -> None:
                 raise ValueError('Invalid existing database secret')
         else:
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, 'w') as stream:
+            with os.fdopen(descriptor, 'w', encoding="utf-8", newline="\n") as stream:
                 stream.write(secrets.token_urlsafe(48) + '\n')
         # Individual secret mounts must be readable by the non-root app UID.
         path.chmod(0o444)

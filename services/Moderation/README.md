@@ -72,9 +72,17 @@ cd services/Moderation
 ../../.local/ai-venv/bin/python benchmark.py
 ```
 
+## Chạy cùng SCDC ở cổng 3000
+
+Chạy `make setup ENGINE=docker` từ gốc repo. Các lần tiếp theo dùng `make up ENGINE=docker`. Khi cập nhật máy đã có dữ liệu, giữ nguyên project và các tệp môi trường, làm theo [hướng dẫn cập nhật](../../README.md#khởi-chạy).
+
+Ở chế độ phát triển, Compose tự bật AI cho chat riêng, nhóm và phòng cộng đồng. Nếu thiếu tệp mô hình, công cụ chuẩn bị tải dữ liệu công khai, kiểm tra mã băm và chạy `prepare.sh` trong container riêng. Cần Internet và dung lượng đĩa cho bước này. Khi đủ năm tệp trong `.local/ai/models`, bước chuẩn bị được bỏ qua. Messaging đợi dịch vụ AI sẵn sàng mới khởi động.
+
+Dùng nút **Đính kèm ảnh** để gửi ảnh tĩnh JPG, PNG hoặc WebP tối đa 2 MB, có thể kèm chú thích. Tin nhạy cảm cần người gửi xác nhận. Người nhận có thể mở nội dung bị che hoặc gửi phản hồi. Hệ thống từ chối tin ở mức chặn. Khi kiểm thử riêng các dịch vụ khác, có thể đặt `SCDC_MODERATION=0`. Chế độ đó từ chối gửi ảnh và bỏ qua kiểm duyệt văn bản.
+
 ## Chạy SCDC có AI ở cổng 3001
 
-Dùng Docker Compose hỗ trợ `!override` và `!reset`. Từ gốc repo, sau khi đã chuẩn bị mô hình, chạy lệnh sau cho lần đầu.
+Dùng Docker Compose hỗ trợ `!override` và `!reset`. Từ gốc repo, chạy lệnh sau cho lần đầu.
 
 ```sh
 ./scripts/ai-local.sh setup

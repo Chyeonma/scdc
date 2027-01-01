@@ -33,7 +33,7 @@ def initialize(directory: Path, operation_key: str) -> None:
     else:
         for name, value in zip(FILES, (secrets.token_urlsafe(48), operation_key)):
             fd = os.open(directory/name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-            with os.fdopen(fd, 'w') as stream:
+            with os.fdopen(fd, 'w', encoding="utf-8", newline="\n") as stream:
                 stream.write(value + '\n')
     for name in FILES:
         (directory/name).chmod(0o444)

@@ -20,7 +20,7 @@ def initialize(directory: Path) -> None:
             raise ValueError("Redis secret file must not be a symlink")
         if not path.exists():
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-            with os.fdopen(descriptor, "w") as output:
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as output:
                 output.write(secrets.token_hex(32) + "\n")
         password = path.read_text().strip()
         if len(password) != 64 or any(c not in "0123456789abcdef" for c in password):
@@ -40,7 +40,7 @@ def initialize(directory: Path) -> None:
     if not acl.exists() or acl.read_text() != text:
         temporary = directory / "users.acl.new"
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-        with os.fdopen(descriptor, "w") as output:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as output:
             output.write(text)
         temporary.chmod(0o444)
         temporary.replace(acl)

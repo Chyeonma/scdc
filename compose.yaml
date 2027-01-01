@@ -4,7 +4,8 @@ name: ${COMPOSE_PROJECT_NAME:-scdc}
 services:
   web-client:
     ports:
-    - 3000:80
+    - 127.0.0.1:3000:80
+    - 127.0.0.1:3443:443
     depends_on:
       chat-service:
         condition: service_started
@@ -88,6 +89,9 @@ services:
     image: ${SCDC_IMAGE_PREFIX:-scdc}-chat-service:${SCDC_IMAGE_TAG:-latest}
   postgres:
     image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
     - ./database/postgres/compose.env
     healthcheck:
@@ -99,6 +103,7 @@ services:
       retries: 10
     volumes:
     - scdc-postgres-data:/var/lib/postgresql
+    - ./database/postgres/start-tls.sh:/usr/local/bin/scdc-postgres-tls.sh:ro,z
     - ./database/postgres/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro,z
     - ./database/postgres/init-module-roles.sh:/docker-entrypoint-initdb.d/003-module-roles.sh:ro,z
     - ./database/postgres/module-roles.sql:/opt/scdc/module-roles.sql:ro,z
@@ -114,6 +119,9 @@ services:
     restart: unless-stopped
   identity-postgres:
     image: docker.io/library/postgres:18-alpine
+    entrypoint:
+    - /bin/sh
+    - /usr/local/bin/scdc-postgres-tls.sh
     env_file:
     - ./database/postgres/identity/compose.env
     secrets:
@@ -128,6 +136,7 @@ services:
       retries: 30
     volumes:
     - scdc-identity-postgres-data:/var/lib/postgresql
+    - ./database/postgres/start-tls.sh:/usr/local/bin/scdc-postgres-tls.sh:ro,z
     - ./database/postgres/identity/init.sh:/docker-entrypoint-initdb.d/001-identity.sh:ro,z
     - ./database/postgres/identity:/opt/scdc/identity:ro,z
     restart: unless-stopped
@@ -196,32 +205,32 @@ volumes:
   scdc-identity-postgres-data: null
 secrets:
   redis_acl:
-    file: ${SCDC_REDIS_SECRET_DIR:-${HOME}/.local/share/scdc/redis-secrets}/users.acl
+    file: ${SCDC_REDIS_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/redis-secrets}/users.acl
   redis_reader_password:
-    file: ${SCDC_REDIS_SECRET_DIR:-${HOME}/.local/share/scdc/redis-secrets}/reader.password
+    file: ${SCDC_REDIS_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/redis-secrets}/reader.password
   redis_writer_password:
-    file: ${SCDC_REDIS_SECRET_DIR:-${HOME}/.local/share/scdc/redis-secrets}/writer.password
+    file: ${SCDC_REDIS_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/redis-secrets}/writer.password
   rpc_ca:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/ca.crt
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/ca.crt
   rpc_identity_certificate:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/identity-service.crt
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/identity-service.crt
   rpc_identity_private_key:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/identity-service.key
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/identity-service.key
   rpc_monolith_certificate:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/chat-service.crt
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/chat-service.crt
   rpc_monolith_private_key:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/chat-service.key
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/chat-service.key
   identity_database_admin_password:
-    file: ${SCDC_IDENTITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/identity-database-secrets}/identity_database_admin_password
+    file: ${SCDC_IDENTITY_DB_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/identity-database-secrets}/identity_database_admin_password
   identity_database_password:
-    file: ${SCDC_IDENTITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/identity-database-secrets}/identity_database_password
+    file: ${SCDC_IDENTITY_DB_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/identity-database-secrets}/identity_database_password
   rpc_community_certificate:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/community-service.crt
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/community-service.crt
   rpc_community_private_key:
-    file: ${SCDC_RPC_SECRET_DIR:-${HOME}/.local/share/scdc/rpc-secrets}/community-service.key
+    file: ${SCDC_RPC_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/rpc-secrets}/community-service.key
   community_database_password:
-    file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/community-database-secrets}/community_database_password
+    file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/community-database-secrets}/community_database_password
   community_operation_key:
-    file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME}/.local/share/scdc/community-database-secrets}/community_operation_key
+    file: ${SCDC_COMMUNITY_DB_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/community-database-secrets}/community_operation_key
   messaging_database_password:
-    file: ${SCDC_MESSAGING_DB_SECRET_DIR:-${HOME}/.local/share/scdc/messaging-database-secrets}/messaging_database_password
+    file: ${SCDC_MESSAGING_DB_SECRET_DIR:-${HOME:-${USERPROFILE}}/.local/share/scdc/messaging-database-secrets}/messaging_database_password

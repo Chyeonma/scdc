@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { THEME_PRESETS } from '../src/theme/palette.js';
+import { enterBrowserSession, sessionMetadataKey } from './browserSession.js';
 
 const password = 'SlateFocus!Test2026';
-const sessionKey = 'scdc.chat.session.v1';
 const headers = user => ({ Authorization: `Bearer ${user.session.accessToken}` });
 async function account(request) {
   const username = 'sl_' + randomUUID().replaceAll('-', '').slice(0, 16);
@@ -15,8 +15,7 @@ async function account(request) {
   return { username, session: await loggedIn.json() };
 }
 async function enter(page, user) {
-  await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), { key: sessionKey, session: user.session });
-  await page.goto('/');
+  await enterBrowserSession(page, user.session);
   await expect(page.getByRole('heading', { name: 'Cộng đồng của tôi', exact: true })).toBeVisible();
 }
 async function settings(page) {
@@ -148,7 +147,7 @@ test('DM sends and receives real messages, uses Slate bubbles, edits, replies, d
     await send(a, original); await expect(message(b, original)).toHaveCount(1);
     await expect(message(a, original).locator('.dm-text-content')).toHaveCSS('background-color', 'rgb(118, 193, 246)');
     await expect(message(b, original).locator('.dm-text-content')).toHaveCSS('background-color', 'rgb(47, 58, 73)');
-    await message(a, original).locator('.chat-message-body').hover();
+    await message(a, original).getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
     await message(a, original).getByRole('button', { name: 'Sửa', exact: true }).click();
     await a.getByRole('textbox', { name: 'Sửa nội dung tin nhắn' }).fill(edited);
     await choosePreset(a, '03'); // Changing colours must retain an in-progress message edit.
@@ -160,7 +159,7 @@ test('DM sends and receives real messages, uses Slate bubbles, edits, replies, d
     const reply = 'Reply ' + randomUUID(); await send(b, reply);
     await expect(message(a, reply).locator('.chat-reply-preview')).toContainText(edited);
     await choosePreset(a, '09');
-    await message(a, edited).locator('.chat-message-body').hover();
+    await message(a, edited).getByRole('button', { name: 'Tùy chọn tin nhắn', exact: true }).click();
     await message(a, edited).getByRole('button', { name: 'Xóa', exact: true }).click();
     await a.getByRole('alertdialog', { name: 'Xác nhận xóa tin nhắn' }).getByRole('button', { name: 'Xác nhận xóa', exact: true }).click();
     await expect(b.locator('.dm-text-content.is-deleted')).toHaveCount(1);
@@ -189,9 +188,9 @@ test('group creation, real group messages, likes and replies keep the same palet
     for (const page of [a, b]) await expect(page.locator('.dm-connection-state')).toHaveAttribute('data-state', 'online', { timeout: 20000 });
     const content = 'Group ' + randomUUID(); await send(a, content);
     await expect(message(b, content)).toHaveCount(1);
-    await message(b, content).locator('.chat-message-body').hover();
-    await message(b, content).getByRole('button', { name: 'Thích tin nhắn', exact: true }).click();
-    await expect(message(a, content).getByLabel('1 lượt thích')).toBeVisible();
+    await message(b, content).getByRole('button', { name: 'Thả cảm xúc', exact: true }).click();
+    await message(b, content).getByRole('button', { name: 'Thích', exact: true }).click();
+    await expect(message(a, content).getByLabel('Thích, 1 lượt')).toBeVisible();
     await choosePreset(a, '04');
     await message(b, content).locator('.chat-message-body').hover();
     await message(b, content).getByRole('button', { name: 'Trả lời', exact: true }).click();
@@ -340,7 +339,7 @@ test('all ten PDF palettes switch live while two people keep messaging and draft
       await expect(message(a, text).locator('.dm-text-content')).toHaveCSS('background-color', rgb(preset.colours.outgoing));
       await expect(b.locator('html')).toHaveAttribute('data-theme', 'slate-focus');
       await expect(message(b, text).locator('.dm-text-content')).toHaveCSS('background-color', 'rgb(47, 58, 73)');
-      expect(await a.evaluate(() => JSON.parse(localStorage.getItem('scdc.chat.session.v1')).user.id)).toBe(owner.session.user.id);
+      expect(await a.evaluate(key => JSON.parse(localStorage.getItem(key)).userId, sessionMetadataKey)).toBe(owner.session.user.id);
       await a.screenshot({ path: `../../artifacts/theme/palette-${preset.number}-chat.png` });
     }
     await a.reload();

@@ -118,7 +118,14 @@ test('private direct invitation searches a real recipient and recipient accepts 
     await signIn(member, recipient); await member.getByRole('button', { name: 'Hộp lời mời', exact: true }).click();
     await expect(member.getByRole('heading', { name: room.name })).toBeVisible();
     await member.getByRole('button', { name: 'Nhận lời mời', exact: true }).click();
-    await expect(member.getByText('Bạn là thành viên.', { exact: true })).toBeVisible();
+    const rooms = member.getByRole('heading', { name: 'Phòng cộng đồng', exact: true });
+    await expect(rooms).toBeVisible();
+    await member.reload();
+    await expect(rooms).toBeVisible();
+    await expect(member.getByRole('heading', { name: room.name, exact: true })).toBeVisible();
+    const membership = await request.get(`/api/v1/servers/${room.id}/membership/me`, { headers: headers(recipient) });
+    expect(membership.status()).toBe(200);
+    expect((await membership.json()).membershipId).toBeTruthy();
   } finally { await context.close(); }
 });
 

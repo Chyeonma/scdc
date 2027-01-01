@@ -90,7 +90,7 @@ def main():
   openobserve:
     profiles: [manual-observability]
 ''')
-    env = dict(os.environ, ENGINE=args.engine, COMPOSE=args.engine + ' compose', SCDC_MEDIA_CLOUD='1', MEDIA_CLOUD='1',
+    env = dict(os.environ, ENGINE=args.engine, COMPOSE=args.engine + ' compose', SCDC_MEDIA_CLOUD='1', SCDC_MODERATION='0', MEDIA_CLOUD='1',
                ENV_FILE=str(runtime_env), SCDC_ENV_FILE=str(runtime_env), SCDC_DEV='1',
                SCDC_LIVEKIT_ENV_FILE=str(args.cloud_env.resolve()), SCDC_IMAGE_PREFIX='scdc-media-cloud-test',
                SCDC_MEDIA_URL=f'http://127.0.0.1:{args.port}', SCDC_MEDIA_TEST_PROJECT=project,
